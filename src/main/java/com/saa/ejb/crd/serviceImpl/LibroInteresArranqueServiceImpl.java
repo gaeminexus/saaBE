@@ -590,7 +590,7 @@ public class LibroInteresArranqueServiceImpl implements LibroInteresArranqueServ
                 Map<Long, Double> sinRepartir = new HashMap<>();
                 moraObjetivo.putAll(TopeProvisionMora.repartir(
                     movimientoInteresCuotaDaoService.selectMoraContabilizadaPendientePorPrestamo(corte), candidatas,
-                    movimientoInteresCuotaDaoService.selectCuotaRespaldoMoraPorPrestamo(corte), sinRepartir));
+                    TopeProvisionMora.repartoCompletoActivo() ? movimientoInteresCuotaDaoService.selectCuotaRespaldoMoraPorPrestamo(corte) : null, sinRepartir, corte));
                 for (Map.Entry<Long, Double> e : sinRepartir.entrySet()) {
                     System.out.println("  ⚠ LibroInteresArranqueService - el préstamo " + e.getKey() + " tiene $" + e.getValue()
                         + " de mora contabilizada sin cuota donde provisionarla.");

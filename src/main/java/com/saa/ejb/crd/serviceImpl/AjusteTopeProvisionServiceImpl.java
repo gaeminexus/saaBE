@@ -180,7 +180,7 @@ public class AjusteTopeProvisionServiceImpl implements AjusteTopeProvisionServic
         }
         Map<Long, Double> sinRepartir = new HashMap<>();
         Map<Long, Double> topeRepartido = TopeProvisionMora.repartir(topePorPrestamo, candidatas,
-            movimientoInteresCuotaDaoService.selectCuotaRespaldoMoraPorPrestamo(corte), sinRepartir);
+            TopeProvisionMora.repartoCompletoActivo() ? movimientoInteresCuotaDaoService.selectCuotaRespaldoMoraPorPrestamo(corte) : null, sinRepartir, corte);
         for (Map.Entry<Long, Double> e : sinRepartir.entrySet()) {
             resultado.getAdvertencias().add("El préstamo " + e.getKey() + " tiene $" + e.getValue()
                 + " de mora contabilizada sin cuota donde repartirla (no tiene cuotas candidatas ni provisión de mora).");

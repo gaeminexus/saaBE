@@ -45,6 +45,12 @@ public class CierreCarteraRest {
      * @param solicitud { idEmpresa, anio, mes, usuario, ip, observacion }
      * @return 200 con el CierreCartera calculado; 500 si falta parametrización
      */
+    /** Un rechazo de negocio del cierre (IncomeException con codigo en mayusculas, p. ej. CUOTAS_7_SIN_FECHA: ...) es 400 con el texto; lo inesperado sigue siendo 500. */
+    private static Response.Status estadoDeError(Throwable e) {
+        boolean negocio = e instanceof com.saa.basico.util.IncomeException && e.getMessage() != null && e.getMessage().matches("(?s)^[A-Z][A-Z0-9_]{2,}:.*");
+        return negocio ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR;
+    }
+
     @POST
     @Path("/previsualizar")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -59,7 +65,7 @@ public class CierreCarteraRest {
                     .type(MediaType.APPLICATION_JSON)
                     .build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+            return Response.status(estadoDeError(e))
                     .entity("Error al previsualizar el cierre de cartera: " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
@@ -93,7 +99,7 @@ public class CierreCarteraRest {
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+            return Response.status(estadoDeError(e))
                     .entity("Error al ejecutar el cierre de cartera: " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
@@ -156,7 +162,7 @@ public class CierreCarteraRest {
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+            return Response.status(estadoDeError(e))
                     .entity("Error al reversar el cierre de cartera: " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
