@@ -306,6 +306,8 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         cobro.setRutaRespaldo(d.getRutaRespaldo());
         cobro.setValor(r.aplicadoDesgravamen);
         cobro.setFecha(d.getFechaCredito());
+        // registrarCobro EXIGE la fecha de afectación (contable): hoy (el día que contabilidad aprueba), nunca anterior a la del pago y siempre en un mes abierto.
+        cobro.setFechaAfectacion(LocalDate.now());
         cobro.setObservacion("Desgravamen por fallecimiento (registro " + d.getCodigo() + "), deceso " + d.getFechaDeceso());
         cobro.setUsuario(usuario);
         DetalleRegistroCobroDTO linea = new DetalleRegistroCobroDTO();
@@ -718,6 +720,7 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
             segundo.setRutaRespaldo(d.getRutaRespaldo());
             segundo.setValor(r.exceso);
             segundo.setFecha(d.getFechaCredito());
+            segundo.setFechaAfectacion(LocalDate.now());
             segundo.setObservacion("Exceso del desgravamen por fallecimiento (registro " + d.getCodigo() + ") aplicado al préstamo " + d.getIdPrestamoDestino());
             segundo.setUsuario(usuario);
             DetalleRegistroCobroDTO linea2 = new DetalleRegistroCobroDTO();
