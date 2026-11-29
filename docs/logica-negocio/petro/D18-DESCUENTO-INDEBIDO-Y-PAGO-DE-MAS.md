@@ -21,6 +21,8 @@ El usuario revisa las filas de una carga y marca cada una con su **causa** (`DES
 `SIGUIENTE_CUOTA` y `APORTE` exigen que la carga ya tenga su asiento de aplicación (si no, el pago o aporte se sumaría a ese asiento).
 
 ## Reglas
+**Candidatas y sin aplicar sin PXCA.PRSTCDGO (P5b).** En la base real `CRD.PXCA.PRSTCDGO` está vacío en todas las filas (solo las filas ARCH lo traen), así que ni la candidata ni el sin aplicar dependen de él. La aplicación enlaza la fila con sus pagos por rol de Petro (partícipe) y código de producto de Petro (productos y préstamos del partícipe de ese producto); D18 hace lo mismo: PGPR vigentes de la carga de esos préstamos, APRT de la carga del partícipe (filas AH) y lo que llevó el DSSB. **Candidata** = algo descontado y (sin aplicar > 0, o novedades de carga o financieras). Una fila totalmente aplicada y sin novedades ya no sale (antes salían 2.656 de 2.682 filas de la carga 448).
+
 Una sola marca por fila (para cambiarla, se anula primero); `valor` > 0 y ≤ **sin aplicar de la fila**; `motivo` y `usuario` (validado) obligatorios; la carga debe tener mes y año de afectación y empresa resoluble. **Sin aplicar** = descontado − (PGPR vigentes de la carga sobre el préstamo de la fila, o APRT vigentes de la carga del partícipe en filas AH) − lo que el destino del sobrante (DSSB) llevó fuera de eso. Es una aproximación por (carga, préstamo) y (carga, partícipe): la fila no tiene vínculo directo con sus pagos; en una fila PH con HS el HS cuenta como aplicado y el sin aplicar puede salir menor.
 Rastro en la fila (`CRD.PXCA`): causa, forma, tipo de aporte, préstamo, usuario, fecha, valor, asiento, orden de pago y motivo.
 **Anular**: solo la devolución con la orden sin pagar (anula la orden y el asiento, limpia la marca). Siguiente cuota y aporte ya movieron dinero: se corrigen con el reproceso de la carga. **Reproceso**: anula los asientos D18 y las órdenes no pagadas de la carga (con la propiedad encendida); una devolución ya pagada por Tesorería queda viva.
@@ -35,4 +37,4 @@ Rastro en la fila (`CRD.PXCA`): causa, forma, tipo de aporte, préstamo, usuario
 `CRD_DEVOL_DESCUENTO_FILA` (24 caracteres) cabe en PGTRORGN (length 30) y CXP no valida el origen contra ningún catálogo (es una etiqueta opaca; sin resolutor registrado, la bandeja muestra la clave), así que no hay semilla. Es un origen aparte de `CRD_DEVOLUCION_DESCUENTO` (DSSB) porque CXP no admite dos órdenes vivas del mismo (origen, idOrigen).
 
 ## Pruebas
-`tools/pruebas/correr-pruebas-p3d18.sh` (`P3D18Pruebas`, 35 verificaciones): reglas puras (propiedades, formas, valor contra lo sin aplicar, 30,00 pasa y 30,01 no, anulable). No cubre el EJB (necesita base).
+`tools/pruebas/correr-pruebas-p3d18.sh` (`P3D18Pruebas`, 41 verificaciones): reglas puras (propiedades, formas, valor contra lo sin aplicar, 30,00 pasa y 30,01 no, anulable). No cubre el EJB (necesita base).

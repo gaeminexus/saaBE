@@ -90,8 +90,8 @@ recibido). Antes quedaba pendiente para siempre. Estado nuevo **`NO_ACEPTADO` = 
 
 | Acción | Endpoint | Body | Respuesta |
 |---|---|---|---|
-| Marcar | `POST /SaaBE/rest/dcxp/noAceptar` | `{ "ids": [101, 102], "motivo": "servicio no recibido", "idUsuario": 7 }` | `200 {exito, marcados:[ids], omitidos:[{idDocumentoCxp, motivo}], mensaje}` |
-| Revertir | `POST /SaaBE/rest/dcxp/revertirNoAceptado/{id}` | `{ "idUsuario": 7 }` | `200 {exito, idDocumentoCxp, estadoDocumento, mensaje}` |
+| Marcar | `POST /SaaBE/rest/dcxp/noAceptar` | `{ "ids": [101, 102], "motivo": "servicio no recibido", "usuario": "NOMBRE" }` (o `"idUsuario": 7`; con los dos manda `usuario`, validado como en los demás servicios) | `200 {exito, marcados:[ids], omitidos:[{idDocumentoCxp, motivo}], mensaje}` |
+| Revertir | `POST /SaaBE/rest/dcxp/revertirNoAceptado/{id}` | `{ "usuario": "NOMBRE" }` (o `{ "idUsuario": 7 }`) | `200 {exito, idDocumentoCxp, estadoDocumento, mensaje}` |
 
 - **Motivo obligatorio** (hasta 500 caracteres). `400` sin usuario válido; `409` con `{ "error": "…" }` si falta el motivo o los ids, o
   si al revertir el documento no está en estado 8. Un documento que no se puede marcar **no hace fallar el lote**: vuelve en `omitidos`.
