@@ -132,3 +132,26 @@ Todas nacen **apagadas** (o sin valor) y se encienden una por una, después de l
 - Corregido en los scripts antes del pase (el EAR no cambió): `26_e2-125` graba **19/12/2025** (primer aporte de pensión complementaria) y `17_423` trae la empresa 1236.
 - Se puede encender `saa.cobros.destinoExcedente` después de la prueba con clics del FE. Quedan **apagadas**: `saa.petro.descuentoIndebido`, `saa.cartera.devengoEstadoCuotaAlCorte` (C49e) y `saa.petro.destinoAntesDeCascada`.
 - Los arreglos de código que pidió van en el EAR siguiente (`ear/siguiente`): D18 (sin aplicar neto, pagos de la siguiente cuota por la marca de la fila, anular marca con asiento ya anulado), 4xx en cobros CBCR y en novedad de nómina, observaciones de nómina a 500 bytes, y la validación `saa.cartera.reabrirExigeDesmayorizado` (apagada). Procedimiento al reabrir un mes: desmayorizar antes el período contable del corte (`crd/API-CIERRE-CARTERA.md`, nota C17).
+
+## 7. prod-1130f: prod-1130e + arreglos de su regresión
+
+- **saaBE:** `ear/prod-1130f` = `7bf66f68`. **saaFE:** `main` = `400358c` (sin cambios respecto de 1130e).
+- **Carpeta:** `F:\ears\asoprep\prod-1130f\`. SHA-256: EAR `BA7DCF1D…55593013A`, saaBE.war `3E9913FF…EEA66540954`, SaaFE.war `EF511EE8…51657D398`.
+- **Verificado:** `mvn -q compile` y 57 suites en verde. Nada contra Oracle.
+- **Scripts:** los mismos de prod-1130e, sin nuevos. Si ya se corrieron para 1130e, no se repite ninguno.
+
+**Qué agrega:**
+- D18: sin aplicar neto (tope en lo descontado, el seguro HS cuenta como aplicado), la «siguiente cuota» toma los pagos de la carga por la marca de la fila (ya no deja el asiento en 0/0) y anular una marca con el asiento ya anulado no bloquea el reproceso.
+- 4xx: los rechazos del destino del excedente en CBCR (400/409, equipo 2) y la novedad de nómina sin contrato (409).
+- Observaciones de nómina a 500 bytes (NMNA, PRDN, ODBS).
+- Reabrir la cartera: procedimiento de desmayorizar antes el período del corte (`crd/API-CIERRE-CARTERA.md`, nota C17).
+- Solo se anula el último pago del préstamo, contando los de Petro; un abono con fecha anterior a un pago vigente se rechaza. La fase 2 de cascada D11/D16 se canceló (decisión del líder).
+
+**Propiedades nuevas (apagadas):**
+
+| Propiedad | Para qué | Antes de encender |
+|---|---|---|
+| `saa.cartera.reabrirExigeDesmayorizado` | Rechaza reabrir con el período del corte mayorizado (409 `PERIODO_MAYORIZADO`) | — |
+| `saa.cobros.anularSoloUltimo` | 409 `PAGO_POSTERIOR_VIGENTE` al anular o abonar con pagos posteriores | **No encender en el re-proceso** si se re-procesan abonos D-048 con pagos posteriores ya aplicados |
+
+**Regresión que pide:** con todo apagado, idéntico a 1130e al centavo; D18 encendido contra la carga real (candidatas y lo sin aplicar contra lo descontado, siguiente cuota con desgravamen, anular con asiento anulado); 409 de las dos propiedades nuevas.
