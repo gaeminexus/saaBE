@@ -110,8 +110,8 @@ Todas nacen **apagadas** (o sin valor) y se encienden una por una, después de l
 
 ## 6. prod-1130e: prod-1130d + destino elegible del pago de más
 
-- **saaBE:** `ear/prod-1130e` = `b5184757` (= `ear/siguiente`). **saaFE:** `main` = `400358c`.
-- **Carpeta:** `F:\ears\asoprep\prod-1130e\`. SHA-256: EAR `E424F1D2…47760F7`, saaBE.war `6117573B…16DFE90BF`, SaaFE.war `EF511EE8…51657D398`.
+- **saaBE:** `ear/prod-1130e` = `3bdf3ebc`. **saaFE:** `main` = `400358c`.
+- **Carpeta:** `F:\ears\asoprep\prod-1130e\`. SHA-256: EAR `AE1ED476…24D72264E58`, saaBE.war `5EDD273E…3919E820BBD`, SaaFE.war `EF511EE8…51657D398`.
 - **Verificado:** `mvn -q compile` y 54 suites en verde; `ng build --configuration production` sin errores. Nada contra Oracle.
 
 **Qué agrega** (pedido del líder del 29-nov): cuando un partícipe paga de más, Crédito elige si se **devuelve** (pasivo 2.3.01.15.04, línea 61 de la plantilla 21, con orden de pago a Tesorería), se aplica a la **siguiente cuota** (motor) o va a **aportes** (cesantía o jubilación, sin devengo, solo de un tipo que el partícipe tenga).
@@ -127,3 +127,8 @@ Todas nacen **apagadas** (o sin valor) y se encienden una por una, después de l
 **Prueba adicional del cuadre:** los casos sintéticos del pedido (cuota de 120 = 100 + 20; depósito de 200 con devolución, siguiente cuota y aporte; Petro PH 230 con exigible 120 en los tres destinos; AH 70 con esperado 50; D18 de 30,00 y de 30,01) y, con las tres propiedades apagadas, un cobro y una carga de referencia idénticos al centavo.
 
 **Fuera de alcance:** el excedente devuelto D-010 del reproceso, la re-aplicación del DSSB en el reproceso, y una fila de devolución en el comprobante del cobro.
+
+**Regresión de prod-1130e (29-nov): apta con las propiedades nuevas apagadas.**
+- Corregido en los scripts antes del pase (el EAR no cambió): `26_e2-125` graba **19/12/2025** (primer aporte de pensión complementaria) y `17_423` trae la empresa 1236.
+- Se puede encender `saa.cobros.destinoExcedente` después de la prueba con clics del FE. Quedan **apagadas**: `saa.petro.descuentoIndebido`, `saa.cartera.devengoEstadoCuotaAlCorte` (C49e) y `saa.petro.destinoAntesDeCascada`.
+- Los arreglos de código que pidió van en el EAR siguiente (`ear/siguiente`): D18 (sin aplicar neto, pagos de la siguiente cuota por la marca de la fila, anular marca con asiento ya anulado), 4xx en cobros CBCR y en novedad de nómina, observaciones de nómina a 500 bytes, y la validación `saa.cartera.reabrirExigeDesmayorizado` (apagada). Procedimiento al reabrir un mes: desmayorizar antes el período contable del corte (`crd/API-CIERRE-CARTERA.md`, nota C17).
