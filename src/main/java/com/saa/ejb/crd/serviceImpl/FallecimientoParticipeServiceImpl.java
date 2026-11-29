@@ -189,6 +189,13 @@ public class FallecimientoParticipeServiceImpl implements FallecimientoParticipe
             Long estadoAnterior = entidad.getIdEstado();
             List<Prestamo> vivos = prestamosVivos(entidad.getCodigo());
 
+            // La fecha de congelamiento de cada prestamo vivo (PRSTFCCG): se escribe SIEMPRE; solo se LEE con
+            // saa.crd.fallecimiento.congelarPrestamos encendida (apagada no cambia nada en la cartera).
+            for (Prestamo vivo : vivos) {
+                vivo.setFechaCongelamiento(fechaDeceso);
+                prestamoDaoService.save(vivo, vivo.getCodigo());
+            }
+
             participe.setFechaFallecimiento(fechaDeceso.atStartOfDay());
             participe.setCausaFallecimiento(TextoBytes.truncarBytes(causa != null ? causa.trim() : "", 1900));
             participeDaoService.save(participe, participe.getCodigo());

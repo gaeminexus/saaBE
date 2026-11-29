@@ -1390,6 +1390,13 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
                     && cuota.getFechaVencimiento().toLocalDate().isAfter(fechaCorteDeclaracion);
             }
 
+            // Fallecimiento (saa.crd.fallecimiento.congelarPrestamos, apagada): el interés de las cuotas con vencimiento posterior al
+            // deceso no se provisiona (la misma condonación de cálculo que plazo vencido; rige la fecha más temprana).
+            if (!interesCondonado && prestamo != null && cuota.getFechaVencimiento() != null
+                    && com.saa.ejb.crd.service.ReglaCongelamientoFallecido.interesCondonado(cuota.getFechaVencimiento().toLocalDate(), prestamo.getFechaCongelamiento())) {
+                interesCondonado = true;
+            }
+
             double pendienteInteres = interesCondonado ? 0.0 : Math.max(0.0, redondear(
                 nvl(cuota.getInteres()) + nvl(cuota.getInteresVencido()) - interesPagado - ivPagado));
 

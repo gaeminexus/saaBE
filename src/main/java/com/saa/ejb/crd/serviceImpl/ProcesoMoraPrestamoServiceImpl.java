@@ -260,6 +260,10 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
             throw new IncomeException(ERR_PRESTAMO_NO_ENCONTRADO + ": no existe el préstamo " + idPrestamo);
         }
 
+        // Fallecimiento (saa.crd.fallecimiento.congelarPrestamos, apagada): la mora de un préstamo congelado se calcula como máximo a
+        // la fecha del deceso; las cuotas posteriores no vencen para este cálculo (ni pasan a EN_MORA ni arrastran al préstamo).
+        fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectiva(fecha, prestamo.getFechaCongelamiento());
+
         // DE_PLAZO_VENCIDO(8): ya NO sale temprano (D6/D10, API-PASE-A-PLAZO-VENCIDO.md §10,
         // 2026-09-30 — revierte el criterio del 2026-08-24). El usuario decidió que un préstamo
         // en 8 SIGUE generando mora, así que de acá para abajo se calcula y persiste la mora de
@@ -465,6 +469,7 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
      * </ul>
      */
     private double moraDeCuota(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha, LocalDate desde) {
+        fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectiva(fecha, cuota.getPrestamo() != null ? cuota.getPrestamo().getFechaCongelamiento() : null);
         LocalDate vencimiento = cuota.getFechaVencimiento().toLocalDate();
         LocalDate inicio = vencimiento;
         if (desde != null && desde.isAfter(inicio)) {
@@ -514,6 +519,7 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
         if (cuota == null || cuota.getFechaVencimiento() == null || fecha == null) {
             return 0.0;
         }
+        fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectiva(fecha, cuota.getPrestamo() != null ? cuota.getPrestamo().getFechaCongelamiento() : null);
         long diasMora = ChronoUnit.DAYS.between(cuota.getFechaVencimiento().toLocalDate(), fecha);
         if (diasMora <= 0) {
             return 0.0;

@@ -6,7 +6,7 @@ Diseño aprobado: `DISENO-FALLECIMIENTO-PARTICIPE.md`. Rama `omen1-fallecimiento
 |---|---|
 | `saa.crd.accionFallecimiento` | Registrar el fallecimiento, su previa y el control de cierre de la devolución. Apagada: las rutas responden 409 `ACCION_NO_HABILITADA` y la devolución no agrega avisos. |
 | `saa.crd.sepelioUnico` | `/rvsg` no deja registrar una segunda recepción vigente del mismo fallecido (409 `SEPELIO_YA_REGISTRADO`). Apagada: como hoy. |
-| `saa.crd.fallecimiento.congelarPrestamos` | El congelamiento de interés y mora a la fecha del deceso (§2). **Pendiente de programar**; ver «Congelamiento». |
+| `saa.crd.fallecimiento.congelarPrestamos` | El congelamiento de interés y mora a la fecha del deceso (§2); ver «Congelamiento». |
 | `saa.crd.fallecimiento.limiteCondonacion` | Monto hasta el que se condona sin decisión escrita (§1.2, pendiente). |
 
 ## Antes del EAR
@@ -23,9 +23,14 @@ Con `saa.crd.sepelioUnico` encendida, `POST /rest/rvsg` rechaza con 409 `SEPELIO
 ## Control de la devolución (§1.5)
 Con `saa.crd.accionFallecimiento` encendida, `POST /rest/dvap/registrarParaBeneficiarios` agrega `advertencias` (se omite cuando está vacío) a cada resultado si, después de la devolución, queda saldo en el valor por entregar (tipo 27) o en la cuenta individual salvo los **rendimientos** (tipos 12 y 24, que se quedan), o si el fallecido aún tiene préstamos vivos. **Advierte y no rechaza** (propuesta del BE): la devolución se registra por detalle y puede hacerse en pasos; un rechazo bloquearía una devolución parcial legítima.
 
-## Congelamiento (§2): propuesta aprobada, por programar
-Una columna `PRSTFCCG` y cuatro puntos que leen la MISMA fecha efectiva (un solo helper Java y una sola expresión SQL; en plazo vencido manda la más temprana; el corte histórico solo la aplica si `PRSTFCCG ≤ corte`): la mora (`calcularMoraCuota`/`moraDeCuota` y `moraBruta`), el interés de las cuotas posteriores al deceso (`condonado(corte)` y la provisión ⑦, como D25), y los estados (las cuotas posteriores no pasan a EN_MORA).
-**El interés corrido de la cuota en curso** (entre su último vencimiento y el deceso) **no lo devenga el cierre**: entra por la precancelación a la fecha del deceso al aplicar el desgravamen (`calcularDesgloseConceptos(idPrestamo, fechaDeceso)` = capital + interés hasta esa fecha), igual que cualquier precancelación.
+## Congelamiento (§2): `saa.crd.fallecimiento.congelarPrestamos` (apagada)
+Una columna y cuatro puntos que leen la **misma fecha efectiva** (`ReglaCongelamientoFallecido`: un helper Java y una expresión SQL). `registrarFallecimiento` escribe `CRD.PRST.PRSTFCCG` (la fecha del deceso) en cada préstamo vivo, **siempre**; solo se **lee** con la propiedad encendida (apagada no cambia ni una línea ejecutada ni un String SQL).
+- **Mora, Java:** `ProcesoMoraPrestamoServiceImpl.calcularMoraCuota` y `moraDeCuota` calculan como máximo a la fecha del deceso (lo usan la mora nocturna, la provisión ⑦, los pagos, la precancelación y los memorandos). `calcularMoraPrestamo` trabaja con la fecha efectiva: las cuotas posteriores al deceso no vencen para este cálculo (no pasan a EN_MORA, no arrastran al préstamo a 11, y la mora que ya tuvieran se retira); las vencidas **antes** del deceso quedan como están.
+- **Mora, SQL del cierre:** `moraBruta(corte)` y la rama con `inicioDevengo` usan `LEAST(corte, NVL(p.PRSTFCCG, corte))`.
+- **Interés:** `condonado(corte)` (④ devengo, C27b) une con `OR` la condición «cuota con vencimiento posterior a `PRSTFCCG`», igual que D25 de plazo vencido: no se persiste, solo no se devenga; la provisión ⑦ (`ProvisionInteresServiceImpl.calcularItems`) repite la regla en Java. En plazo vencido (8) rige la fecha **más temprana** de las dos condonaciones; la mora no se condona en plazo vencido, solo la frena el deceso.
+- **Cierre histórico:** un corte anterior al deceso no ve el congelamiento (`LEAST(corte, PRSTFCCG) = corte` y ninguna cuota hasta el corte vence después del deceso): idéntico a hoy.
+- **No se toca:** la provisión de **cartera** por banda de días vencidos (el capital sigue vencido y envejece por cuota: ~30 días por mes y una cuota más cada mes hasta que llegue el desgravamen; la decide el contador), ni el capital.
+- **El interés corrido de la cuota en curso** (entre su último vencimiento y el deceso) **no lo devenga el cierre**: entra por la **precancelación a la fecha del deceso** al aplicar el desgravamen (`calcularDesgloseConceptos(idPrestamo, fechaDeceso)` = capital + interés hasta esa fecha), igual que cualquier precancelación.
 
 ## Pruebas
-`tools/pruebas/correr-pruebas-fallecimiento.sh` (reglas: orígenes, fecha, acta, sepelio único, control de cierre). Sin prueba automática del REST ni de las transacciones (necesitan base).
+`tools/pruebas/correr-pruebas-fallecimiento.sh` (orígenes, fecha, acta, sepelio único, control de cierre) y `correr-pruebas-congelamiento.sh` (fecha efectiva, interés condonado, SQL apagado = el mismo String, cierre anterior al deceso = idéntico). Sin prueba automática del REST ni de las transacciones (necesitan base).

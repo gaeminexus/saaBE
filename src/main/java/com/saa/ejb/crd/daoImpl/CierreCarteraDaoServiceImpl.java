@@ -187,22 +187,27 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
         if (corte == null) {
             return " NVL(d.DTPRMRAA,0) ";
         }
-        return " (CASE WHEN TRUNC(d.DTPRFCVN) < :corte THEN ROUND(NVL(d.DTPRCPTL,0)"
+        // Fallecimiento (saa.crd.fallecimiento.congelarPrestamos, apagada): el corte efectivo es el menor entre el corte y la fecha de
+        // congelamiento del préstamo; apagada, {@code ce} es el mismo ":corte" y el SQL no cambia.
+        String ce = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.sqlCorteEfectivo(":corte");
+        return " (CASE WHEN TRUNC(d.DTPRFCVN) < " + ce + " THEN ROUND(NVL(d.DTPRCPTL,0)"
                 + " * (CASE WHEN NVL(p.PRSTINNM,0) > 0 THEN p.PRSTINNM ELSE 9 END) / 36000"
-                + " * (:corte - TRUNC(d.DTPRFCVN)), 2) ELSE 0 END) ";
+                + " * (" + ce + " - TRUNC(d.DTPRFCVN)), 2) ELSE 0 END) ";
     }
 
     /** Interés condonado de plazo vencido (D25/D27): al corte, solo si la declaración ya existía. */
     private static String condonado(LocalDate corte) {
+        // Fallecimiento (apagada): se une con OR la condición de cuota posterior al deceso (rige la fecha más temprana).
+        boolean fallecido = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.activa();
         if (corte == null) {
-            return CONDONADO_INTERES_PLAZO_VENCIDO;
+            return com.saa.ejb.crd.service.ReglaCongelamientoFallecido.conInteresCondonadoExtra(CONDONADO_INTERES_PLAZO_VENCIDO, fallecido);
         }
-        return " (d.DTPRFCVN > ("
+        return com.saa.ejb.crd.service.ReglaCongelamientoFallecido.conInteresCondonadoExtra(" (d.DTPRFCVN > ("
                 + "   SELECT MIN(v.PLVNFCCR) FROM CRD.PLVN v"
                 + "    WHERE v.PRSTCDGO = p.PRSTCDGO AND v.PLVNESTD IN ("
                 + DeclaracionPlazoVencido.ESTADO_DECLARADA + ", " + DeclaracionPlazoVencido.ESTADO_LIQUIDADA + ")"
                 + "      AND v.PLVNFCCR < :corteSig"
-                + " )) ";
+                + " )) ", fallecido);
     }
 
     /** Fija los parámetros de corte si la consulta es al corte. */
@@ -679,9 +684,9 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
         // fecha del ancla, la mora anterior al ancla (que Delta no tenía en el balance) no se
         // devenga: cuando se cobre irá directo a ingreso como excedente no devengado.
         String bruta = inicioDevengo == null ? moraBruta(corte)
-                : " (CASE WHEN GREATEST(TRUNC(d.DTPRFCVN), :inicioMora) < :corte THEN ROUND(NVL(d.DTPRCPTL,0)"
+                : " (CASE WHEN GREATEST(TRUNC(d.DTPRFCVN), :inicioMora) < " + com.saa.ejb.crd.service.ReglaCongelamientoFallecido.sqlCorteEfectivo(":corte") + " THEN ROUND(NVL(d.DTPRCPTL,0)"
                 + " * (CASE WHEN NVL(p.PRSTINNM,0) > 0 THEN p.PRSTINNM ELSE 9 END) / 36000"
-                + " * (:corte - GREATEST(TRUNC(d.DTPRFCVN), :inicioMora)), 2) ELSE 0 END) ";
+                + " * (" + com.saa.ejb.crd.service.ReglaCongelamientoFallecido.sqlCorteEfectivo(":corte") + " - GREATEST(TRUNC(d.DTPRFCVN), :inicioMora)), 2) ELSE 0 END) ";
         // D-017 (H4): mora BRUTA al corte de cada cuota vencida impaga (fórmula del proceso
         // diario, la misma de calcularMoraCuota) menos lo ya reconocido en el libro MVIC
         // (tipo 5 devengo, del cierre o del excedente de un cobro, menos tipo 6), con fecha

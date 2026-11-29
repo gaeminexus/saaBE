@@ -599,5 +599,16 @@ public class Prestamo implements Serializable {
     public Long getIdPagoProgramado() { return idPagoProgramado; }
     public void setIdPagoProgramado(Long idPagoProgramado) { this.idPagoProgramado = idPagoProgramado; }
 
-}
 
+    /**
+     * PRSTFCCG: fecha de congelamiento del préstamo de un fallecido (la fecha del deceso); nula en todos los demás. La escribe
+     * {@code registrarFallecimiento}; solo la LEE el congelamiento, y solo con {@code saa.crd.fallecimiento.congelarPrestamos}
+     * encendida (DISENO-FALLECIMIENTO-PARTICIPE.md §2). Va como DDL {@code sql/433}, ANTES del EAR.
+     */
+    @Basic
+    @Column(name = "PRSTFCCG")
+    private java.time.LocalDate fechaCongelamiento;
+
+    public java.time.LocalDate getFechaCongelamiento() { return fechaCongelamiento; }
+    public void setFechaCongelamiento(java.time.LocalDate fechaCongelamiento) { this.fechaCongelamiento = fechaCongelamiento; }
+}
