@@ -26,4 +26,11 @@ public interface SaldoContrarioCuentaService {
      * Asiento del mes con fecha del ultimo dia; idempotente; con el periodo contable cerrado no se graba. {@code simular = true} solo calcula.
      */
     ResultadoRegularizacionRedondeos regularizarRedondeos(Long idEmpresa, Long anio, Long mes, String usuario, boolean simular) throws Throwable;
+
+    /**
+     * L-12: la misma regularizacion (simular = false) pero para llamarla desde la MAYORIZACION del periodo: corre en su propia transaccion y NUNCA lanza.
+     * Cualquier problema (sin plantilla alterno 40, sin usuario, periodo ya mayorizado o cerrado) queda en {@code aviso} del resultado y no toca la mayorizacion.
+     * Va ANTES de mayorizar: un periodo MAYORIZADO ya no admite asientos (AsientoServiceImpl.generarAsiento).
+     */
+    ResultadoRegularizacionRedondeos regularizarRedondeosAlMayorizar(Long idEmpresa, Long anio, Long mes, String usuario);
 }

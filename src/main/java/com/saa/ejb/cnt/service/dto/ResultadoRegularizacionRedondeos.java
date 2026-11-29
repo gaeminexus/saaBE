@@ -21,6 +21,8 @@ public class ResultadoRegularizacionRedondeos implements Serializable {
     /** Una linea de texto por movimiento: «D cuenta valor» / «H cuenta valor». */
     private List<String> lineas = new ArrayList<String>();
     private String mensaje;
+    /** L-12: motivo por el que la regularizacion automatica al mayorizar no se hizo (sin plantilla, sin usuario, periodo mayorizado/cerrado); nulo si no hubo problema. */
+    private String aviso;
 
     public Long getIdEmpresa() { return idEmpresa; }
     public void setIdEmpresa(Long idEmpresa) { this.idEmpresa = idEmpresa; }
@@ -42,4 +44,6 @@ public class ResultadoRegularizacionRedondeos implements Serializable {
     public void setLineas(List<String> lineas) { this.lineas = lineas; }
     public String getMensaje() { return mensaje; }
     public void setMensaje(String mensaje) { this.mensaje = mensaje; }
+    public String getAviso() { return aviso; }
+    public void setAviso(String aviso) { this.aviso = aviso; }
 }
