@@ -18,6 +18,7 @@ import com.saa.ejb.rhh.dao.DetalleLiquidacionExternaDaoService;
 import com.saa.ejb.rhh.dao.LiquidacionExternaDaoService;
 import com.saa.ejb.rhh.service.LiquidacionExternaService;
 import com.saa.ejb.rhh.util.RedondeoNomina;
+import com.saa.ejb.rhh.util.RepartoLiquidacionExterna;
 import com.saa.model.cnt.Asiento;
 import com.saa.model.cnt.DetalleAsiento;
 import com.saa.model.cnt.PlanCuenta;
@@ -86,6 +87,16 @@ public class LiquidacionExternaServiceImpl implements LiquidacionExternaService 
 	 */
 	@EJB
 	private LiquidacionExternaService self;
+
+	/** H05 (3): la plantilla de liquidacion de la empresa, para validar el reparto contra la provision traida. */
+	@EJB
+	private com.saa.ejb.rhh.dao.ConfiguracionNominaDaoService configuracionNominaDaoService;
+
+	@EJB
+	private com.saa.ejb.cnt.service.PlantillaService plantillaService;
+
+	@EJB
+	private com.saa.ejb.cnt.dao.DetallePlantillaDaoService detallePlantillaDaoService;
 
 	@PersistenceContext
 	private EntityManager em;
@@ -382,6 +393,13 @@ public class LiquidacionExternaServiceImpl implements LiquidacionExternaService 
 			}
 		}
 
+		// H05 (3), opcion B: con saa.rhh.liquidacionExternaContraProvisionTraida, la cuenta de cada concepto del 2 al 6 tiene que corresponder a la fecha de
+		// salida contra el corte del SAA. Va ANTES de tesoreria (rechazar despues deshaceria un pago); no toca nada si la propiedad esta apagada.
+		List<String> avisosReparto = new ArrayList<>();
+		if (RepartoLiquidacionExterna.contraProvisionTraidaActiva()) {
+			validaRepartoContraProvision(liquidacion, detalles, idEmpresa, avisosReparto);
+		}
+
 		// Idempotencia (§4): si ya existe un pago vigente de este origen y este id, no se
 		// crea otro -- se reusa.
 		List<PagoProgramado> vigentes = pagoProgramadoDaoService
@@ -432,8 +450,58 @@ public class LiquidacionExternaServiceImpl implements LiquidacionExternaService 
 		Map<String, Object> resultado = new LinkedHashMap<>();
 		resultado.put("liquidacion", liquidacion);
 		resultado.put("idPago", idPago);
+		if (!avisosReparto.isEmpty()) {
+			resultado.put("avisos", avisosReparto);
+		}
 		System.out.println("✓ Liquidación externa " + idLiquidacion + " enviada a tesorería | idPago=" + idPago);
 		return resultado;
+	}
+
+	/**
+	 * H05 (3): valida la cuenta de cada linea del 2 al 6 contra la plantilla de liquidacion (por el codigo de la cuenta de cada linea, nunca por un
+	 * numero). Lanza IncomeException con el concepto y las lineas permitidas; los avisos (una linea del SAA sin configurar) no rechazan.
+	 */
+	private void validaRepartoContraProvision(LiquidacionExterna liquidacion, List<DetalleLiquidacionExterna> detalles, Long idEmpresa,
+			List<String> avisos) throws Throwable {
+		java.time.LocalDate corte = RepartoLiquidacionExterna.fechaArranqueSaa();
+		Map<Integer, PlanCuenta> cuentasPorLinea = cuentasDeLasLineas(idEmpresa);
+		for (DetalleLiquidacionExterna detalle : detalles) {
+			if (detalle.getTipoConcepto() == null) {
+				continue;
+			}
+			String error = RepartoLiquidacionExterna.validar(detalle.getTipoConcepto().longValue(),
+					detalle.getCuentaContable() != null ? detalle.getCuentaContable().getCodigo() : null,
+					liquidacion.getFechaSalida(), corte, cuentasPorLinea, avisos);
+			if (error != null) {
+				throw new IncomeException(error);
+			}
+		}
+	}
+
+	/** Las cuentas de las lineas 40 a 46 de la plantilla de liquidacion de la empresa; una linea ausente o con la cuenta marcadora no esta. */
+	private Map<Integer, PlanCuenta> cuentasDeLasLineas(Long idEmpresa) {
+		Map<Integer, PlanCuenta> r = new java.util.HashMap<>();
+		try {
+			com.saa.model.rhh.ConfiguracionNomina configuracion = configuracionNominaDaoService.selectByEmpresa(idEmpresa);
+			if (configuracion == null || configuracion.getPlantillaLiquidacion() == null) {
+				return r;
+			}
+			Long idPlantilla = plantillaService.codigoByAlterno(configuracion.getPlantillaLiquidacion().intValue(), idEmpresa);
+			if (idPlantilla == null || idPlantilla.longValue() == 0L) {
+				return r;
+			}
+			Long marcadora = configuracion.getCuentaMarcadora();
+			for (int linea = 40; linea <= RepartoLiquidacionExterna.LINEA_ANTERIOR; linea++) {
+				com.saa.model.cnt.DetallePlantilla d = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla, linea);
+				PlanCuenta cuenta = d != null ? d.getPlanCuenta() : null;
+				if (cuenta != null && cuenta.getCodigo() != null && (marcadora == null || !marcadora.equals(cuenta.getCodigo()))) {
+					r.put(Integer.valueOf(linea), cuenta);
+				}
+			}
+		} catch (Throwable e) {
+			System.out.println("LiquidacionExterna: no se pudo leer la plantilla de liquidacion: " + e.getMessage());
+		}
+		return r;
 	}
 
 	// REQUIRES_NEW (no REQUIRED): sincronizaLista llama a este metodo A TRAVES de self por
