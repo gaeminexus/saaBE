@@ -161,6 +161,12 @@ public class CierreCarteraRest {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.IncomeException eMayorizado) {
+            // R1130e-b: periodo mayorizado al reabrir la cartera -> 409 con el mensaje; lo demas queda como estaba.
+            if (!com.saa.ejb.crd.service.ReglaReabrirExigeDesmayorizado.esDeEstaRegla(eMayorizado.getMessage())) {
+                return Response.status(estadoDeError(eMayorizado)).entity("Error al reversar el cierre de cartera: " + eMayorizado.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            }
+            return Response.status(Response.Status.CONFLICT).entity(eMayorizado.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return Response.status(estadoDeError(e))
                     .entity("Error al reversar el cierre de cartera: " + e.getMessage())
@@ -194,6 +200,12 @@ public class CierreCarteraRest {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.IncomeException eMayorizado) {
+            // R1130e-b: periodo mayorizado al reabrir la cartera -> 409 con el mensaje; lo demas queda como estaba.
+            if (!com.saa.ejb.crd.service.ReglaReabrirExigeDesmayorizado.esDeEstaRegla(eMayorizado.getMessage())) {
+                return Response.status(Response.Status.BAD_REQUEST).entity("Error al reabrir la cartera: " + eMayorizado.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            }
+            return Response.status(Response.Status.CONFLICT).entity(eMayorizado.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return Response.status(e instanceof com.saa.basico.util.IncomeException
                             ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR)

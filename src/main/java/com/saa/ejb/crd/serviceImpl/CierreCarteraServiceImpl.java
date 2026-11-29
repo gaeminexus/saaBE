@@ -492,6 +492,28 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
         LocalDateTime ahora = LocalDateTime.now();
         List<AsientoCierreCartera> asientos =
                 asientoCierreCarteraDaoService.selectGeneradosByCorrida(idCorrida);
+        // R1130e-b (saa.cartera.reabrirExigeDesmayorizado, apagada): ANTES de tocar nada, ningun asiento del cierre puede estar en un periodo
+        // MAYORIZADO (se reversaria al dia 1 y el corte quedaria contado dos veces). Se mira el periodo de cada asiento que se va a anular.
+        if (com.saa.ejb.crd.service.ReglaReabrirExigeDesmayorizado.activa()) {
+            boolean contabilidadActiva = configuracionContabilidadService.contabilidadActiva();
+            java.util.Set<Long> periodosVistos = new java.util.HashSet<Long>();
+            for (AsientoCierreCartera registro : asientos) {
+                if (registro.getAsiento() == null) {
+                    continue;
+                }
+                com.saa.model.cnt.Asiento asientoCierre = asientoService.selectById(registro.getAsiento());
+                com.saa.model.cnt.Periodo periodoAsiento = asientoCierre != null ? asientoCierre.getPeriodo() : null;
+                if (periodoAsiento == null || !periodosVistos.add(periodoAsiento.getCodigo())) {
+                    continue;
+                }
+                String errorMayorizado = com.saa.ejb.crd.service.ReglaReabrirExigeDesmayorizado.error(contabilidadActiva,
+                    periodoAsiento.getEstado(), com.saa.model.cnt.CierrePeriodoListener.contableCerrado(periodoAsiento),
+                    periodoAsiento.getMes(), periodoAsiento.getAnio());
+                if (errorMayorizado != null) {
+                    throw new IncomeException(errorMayorizado);
+                }
+            }
+        }
         for (AsientoCierreCartera registro : asientos) {
             if (registro.getAsiento() != null) {
                 // anulaAsiento decide solo: anula si el periodo esta abierto y reversa si ya

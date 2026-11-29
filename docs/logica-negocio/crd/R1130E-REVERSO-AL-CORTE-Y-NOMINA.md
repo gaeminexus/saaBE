@@ -7,6 +7,8 @@ Medido en el código: `reversar` exige que el período contable del corte y el d
 
 **Decisión del líder (2026-11-29): opción A.** Antes de reabrir la cartera, se desmayoriza el período contable del corte (`/prdo/desmayorizar`) y se reabre. Así los asientos del corte se anulan y no queda doble conteo; tras el nuevo cierre se vuelve a mayorizar. Descartadas: B (reverso dentro de un período mayorizado, transversal a cnt) y C (cambiar el cierre para contar el ④ una vez). El procedimiento quedó en `API-CIERRE-CARTERA.md` (nota C17).
 
+**Decisión del líder: opción A, y el sistema la exige (R1130e-b, `saa.cartera.reabrirExigeDesmayorizado`, apagada por defecto).** En `reversar` (y por tanto `reabrir`), antes de anular nada, se mira el período contable de cada asiento de cierre de la corrida (el del corte y el del ④): si alguno está MAYORIZADO se rechaza con `PERIODO_MAYORIZADO` y el mensaje con el procedimiento (REST 409). No aplica con la contabilidad de CRD apagada, sin asientos, o con el período cerrado (manda `PERIODO_CERRADO`). Apagada, todo igual que hoy. Pruebas: `tools/pruebas/correr-pruebas-r1130eb.sh` (`R1130ebPruebas`).
+
 ## 2. Nómina: validaciones con 4xx
 `POST` y `PUT` de `/nvnm` (novedad de nómina) devuelven **409 con el mensaje** cuando la validación de negocio falla (p. ej. «El empleado no tiene contrato vigente en el periodo…»), no 500. Sin propiedad: un 500 con el texto de una validación no era un contrato que alguien dependiera de leer.
 
