@@ -285,6 +285,11 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
                 if (diasMora <= 0) {
                     continue;
                 }
+                // C19 (P3-e1): con saa.mora.respetarMoraPagada (apagada) calcular a una fecha PASADA nunca toca una cuota con mora pagada.
+                if (com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.omiteCuotaAFechaPasada(com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.activa(), fecha, LocalDate.now(),
+                        nvl(cuota.getMoraPagado()))) {
+                    continue;
+                }
 
                 // Bug corregido 2026-08-28: la fórmula de mora se extrajo a calcularMoraCuota
                 // (pura, sin persistir) para que la precancelación pueda reusarla con la fecha
@@ -489,6 +494,11 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
             }
             if (nvl(cuota.getCapital()) - nvl(cuota.getCapitalPagado()) <= 0.004) {
                 return redondear(moraBase);
+            }
+            // C19 (P3-e1): con saa.mora.respetarMoraPagada (apagada) la mora pagada queda congelada a la fecha del pago y desde ahi corre solo sobre el capital PENDIENTE de la cuota.
+            if (com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.activa() && inicio.isBefore(fecha)) {
+                return com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.moraTrasCobro(moraBase, nvl(cuota.getCapital()) - nvl(cuota.getCapitalPagado()), tasaDiaria,
+                    ChronoUnit.DAYS.between(inicio, fecha));
             }
         }
         if (!inicio.isBefore(fecha)) {
