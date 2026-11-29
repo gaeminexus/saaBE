@@ -224,7 +224,7 @@ public class GeneracionUnReporteServiceImpl implements GeneracionUnReporteServic
      * {@code @Column(length = 1000)} en la entidad (columna {@code EJRDNVDD}). Si esa columna
      * se agranda algún día, este número también hay que tocarlo.
      */
-    private static final int LIMITE_NOVEDADES_EJRD = 1000;
+    private static final int LIMITE_NOVEDADES_EJRD = 990; // BYTES UTF-8 (la columna mide 1000 bytes), con margen
 
     /**
      * Trunca {@code texto} a {@code limite} caracteres dejando el corte VISIBLE (termina en
@@ -232,9 +232,7 @@ public class GeneracionUnReporteServiceImpl implements GeneracionUnReporteServic
      * tal cual.
      */
     private String truncar(String texto, int limite) {
-        if (texto == null || texto.length() <= limite) {
-            return texto;
-        }
-        return texto.substring(0, limite - 3) + "...";
+        // Por BYTES UTF-8, sin cortar un caracter multibyte por la mitad: ver TextoBytes.
+        return com.saa.ejb.rpr.util.TextoBytes.truncarBytes(texto, limite);
     }
 }
