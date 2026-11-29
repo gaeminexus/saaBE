@@ -4950,3 +4950,28 @@ trabajó con el mismo esquema del §61: un worktree por pedido en `F:\work\equip
 - **Pendiente:** medir la condición en Oracle con los literales `FROM dual` del §6 del diseño, en el ambiente aislado. La
   XE local estaba apagada.
 - **Lección:** un regex con rango en SQL depende de `NLS_SORT`. Se usa una clase POSIX o una comparación sin regex.
+
+## §63 — Lote RRHH del EAR final: #23 y #20 (2026-11-29, madrugada)
+Pedido de `omen-saa-1-arb` por decisión del usuario: «#20 corrige todos los puntos de una vez con el equipo 2». Base
+`origin/ear/siguiente` 539b6112.
+
+**#23, banderas del contrato.** Rama `omen2-rrhh-23`, `2c16af10`, integrada en `ear/siguiente` (01680cb9). En el alta,
+aporte IESS, décimo cuarto y retención en la fuente nacen en «S» si llegan vacíos. Se portó solo ese hunk de
+`e9bec911`. El `e2-119` cuenta los contratos vigentes con alguna bandera nula.
+
+**#20, ítems 9, 17, 18 y 23 del motor de nómina.**
+
+| Parte | Rama | Commit |
+|---|---|---|
+| BE | `omen2-rrhh-20` | `9db264e5` |
+| FE | `omen2-rrhh-20-fe` | `db02e5aa` |
+
+Diseño `rhh/RRHH-20-MOTOR-NOMINA-9-17-18-23.md`, contrato `saaFE/docs/rrh/API-APROBACION-NOVEDADES-NOMINA.md`.
+- 9, 17 y 18 van sin propiedad, con el visto bueno del integrador.
+- El 23 (b) y (c) va detrás de `saa.rhh.aprobacionNovedadSeparada=false`. El permiso es el nodo 1572, que crea el
+  `e2-120`. Hay que asignarlo por pantalla al perfil que autoriza la nómina.
+- **Hallazgos de la revisión:**
+  - **BE:** el interruptor de permisos se leía con `getSingleResult` a través de `DetalleRubroDaoService`, la trampa
+    rollback-only. Se corrigió leyéndolo con `getResultList`.
+  - **FE:** el texto de error del servidor se perdía porque llega sin parsear como JSON.
+  - **Medido:** un contrato que falla a medias deja su NMNA en cero. Cuenta en el detalle y dispara el aviso.
