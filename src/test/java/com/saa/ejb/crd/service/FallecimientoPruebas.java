@@ -132,6 +132,26 @@ public class FallecimientoPruebas {
         verifica("antes del deceso no es posterior", !ReglaFallecimiento.esPosteriorAlDeceso(deceso.minusDays(3).atStartOfDay(), deceso));
         verifica("sin fecha no es posterior", !ReglaFallecimiento.esPosteriorAlDeceso(null, deceso) && !ReglaFallecimiento.esPosteriorAlDeceso(deceso.atStartOfDay(), null));
 
+        // ---- ciclo del registro DSFL: aprobar y rechazar solo desde REGISTRADO; anular desde REGISTRADO o APROBADO
+        verifica("aprobar desde REGISTRADO", ReglaDesgravamenFallecimiento.errorDeTransicion(1L, "aprobar") == null);
+        verifica("rechazar desde REGISTRADO", ReglaDesgravamenFallecimiento.errorDeTransicion(1L, "rechazar") == null);
+        verifica("anular desde REGISTRADO", ReglaDesgravamenFallecimiento.errorDeTransicion(1L, "anular") == null);
+        verifica("anular desde APROBADO (se reversa el cobro)", ReglaDesgravamenFallecimiento.errorDeTransicion(2L, "anular") == null);
+        verifica("no se aprueba lo ya aprobado", ReglaDesgravamenFallecimiento.errorDeTransicion(2L, "aprobar").startsWith("ESTADO_NO_PERMITE"));
+        verifica("no se rechaza lo aprobado", ReglaDesgravamenFallecimiento.errorDeTransicion(2L, "rechazar") != null);
+        verifica("no se anula lo rechazado ni lo anulado", ReglaDesgravamenFallecimiento.errorDeTransicion(3L, "anular") != null && ReglaDesgravamenFallecimiento.errorDeTransicion(4L, "anular") != null);
+        verifica("no se aprueba lo rechazado", ReglaDesgravamenFallecimiento.errorDeTransicion(3L, "aprobar") != null);
+        // ---- lo que contabilidad puede aprobar hoy: sin condonacion y sin exceso
+        verifica("recibido = valor: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(igual) == null);
+        verifica("faltante cubierto con la cuenta individual: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(faltaMedio) == null);
+        verifica("con condonacion: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(condona).startsWith("FLUJO_NO_DISPONIBLE"));
+        verifica("con exceso: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso).startsWith("FLUJO_NO_DISPONIBLE"));
+        // ---- registro desactualizado
+        verifica("el valor a la fecha del deceso no cambio: se aprueba", ReglaDesgravamenFallecimiento.errorDeDesactualizado(1000.0, 1000.004) == null);
+        verifica("el valor cambio: REGISTRO_DESACTUALIZADO", ReglaDesgravamenFallecimiento.errorDeDesactualizado(1000.0, 1000.50).startsWith("REGISTRO_DESACTUALIZADO"));
+        verifica("los tipos y estados del registro", ReglaDesgravamenFallecimiento.TIPO_DESGRAVAMEN == 1L && ReglaDesgravamenFallecimiento.TIPO_DEVOLUCION_POST_DECESO == 2L
+            && ReglaDesgravamenFallecimiento.ESTADO_APROBADO == 2L);
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

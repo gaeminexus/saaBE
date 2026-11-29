@@ -1,14 +1,21 @@
 package com.saa.ejb.crd.service;
 
+import java.util.List;
+
 import com.saa.ejb.crd.service.dto.FallecimientoDtos.PreviaDesgravamen;
+import com.saa.ejb.crd.service.dto.FallecimientoDtos.SolicitudDesgravamen;
+import com.saa.model.crd.DesgravamenFallecimiento;
 
 import jakarta.ejb.Local;
 
 /**
  * El desgravamen que paga la aseguradora por el fallecimiento del partícipe (DISENO-FALLECIMIENTO-PARTICIPE.md §1.2). Detrás de
- * {@code saa.crd.accionFallecimiento} (apagada). Esta interfaz tiene hoy la PREVIA (solo lectura): el reparto de lo recibido contra
- * la deuda a la fecha del deceso, la cuenta individual y la condonación. El registro y su aprobación por contabilidad esperan la
- * autorización de la tabla del registro.
+ * {@code saa.crd.accionFallecimiento} (apagada). La previa es de solo lectura; el registro (CRD.DSFL, tipo 1) lo hace crédito y lo
+ * aprueba contabilidad: al aprobarse invoca, en la MISMA transacción, el cobro de precancelación (CBCR) con su aprobación y su proceso;
+ * si un paso falla se revierte todo.
+ *
+ * <p>Cubierto hoy: lo recibido igual al valor a la fecha del deceso, y el faltante cubierto con la cuenta individual (cesantía y luego
+ * jubilación). La condonación (ACCN) y el exceso (3 destinos) responden {@code FLUJO_NO_DISPONIBLE} al aprobar.</p>
  */
 @Local
 public interface DesgravamenFallecimientoService {
@@ -20,4 +27,20 @@ public interface DesgravamenFallecimientoService {
      * @param valorRecibido lo que pagó la aseguradora; {@code null} o 0 = solo el saldo a la fecha del deceso
      */
     PreviaDesgravamen previaDesgravamen(Long idPrestamo, Double valorRecibido) throws Throwable;
+
+    /** Registra el desgravamen (REGISTRADO): calcula y guarda el reparto, sin tocar contabilidad ni el préstamo. */
+    DesgravamenFallecimiento registrar(Long idPrestamo, SolicitudDesgravamen solicitud) throws Throwable;
+
+    /** Contabilidad aprueba: genera el cobro, lo aprueba y lo procesa en la misma transacción. Todo o nada. */
+    DesgravamenFallecimiento aprobar(Long idRegistro, String usuario) throws Throwable;
+
+    /** Rechaza un registro REGISTRADO. Motivo obligatorio. */
+    DesgravamenFallecimiento rechazar(Long idRegistro, String usuario, String motivo) throws Throwable;
+
+    /** Anula un registro REGISTRADO, o uno APROBADO reversando su cobro. Motivo obligatorio. */
+    DesgravamenFallecimiento anular(Long idRegistro, String usuario, String motivo) throws Throwable;
+
+    DesgravamenFallecimiento selectById(Long idRegistro) throws Throwable;
+
+    List<DesgravamenFallecimiento> porEntidad(Long idEntidad) throws Throwable;
 }

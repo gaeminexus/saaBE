@@ -73,6 +73,7 @@ public interface NombreEntidadesCredito {
 	String BASE_INICIAL_PARTICIPES = "BaseInicialParticipes";
 	String CONYUGE = "Conyuge";
 	String GARANTE_PRESTAMO = "GarantePrestamo";
+	String DESGRAVAMEN_FALLECIMIENTO = "DesgravamenFallecimiento";
 	String REGLA_APROBACION_PRESTAMO = "ReglaAprobacionPrestamo";
 	String NIVEL_APROBACION_PRESTAMO = "NivelAprobacionPrestamo";
 	String USUARIO_NIVEL_APROBACION = "UsuarioNivelAprobacion";

@@ -118,4 +118,27 @@ public final class FallecimientoDtos {
         public double total;
         public List<String> advertencias = new ArrayList<String>();
     }
+
+    /** Cuerpo de POST /prst/{id}/aplicarDesgravamen. */
+    public static class SolicitudDesgravamen {
+        public Double valorRecibido;
+        public java.time.LocalDate fechaCredito;
+        public Long idCuentaBancaria;
+        public String referencia;
+        public String rutaRespaldo;
+        /** OTRO_PRESTAMO, BENEFICIARIOS u OTROS_INGRESOS: obligatorio si lo recibido excede el saldo. */
+        public String destinoExceso;
+        public Long idPrestamoDestino;
+        public String usuarioResponsable;
+        public String motivoCondonacion;
+        public Long idAdjuntoDecision;
+        public String observacion;
+        public String usuario;
+    }
+
+    /** Cuerpo de aprobar, rechazar y anular un registro. */
+    public static class AccionDesgravamen {
+        public String usuario;
+        public String motivo;
+    }
 }

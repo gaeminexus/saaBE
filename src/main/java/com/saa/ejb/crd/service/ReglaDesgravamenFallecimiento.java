@@ -144,4 +144,68 @@ public final class ReglaDesgravamenFallecimiento {
     private static String dos(double v) {
         return String.format(Locale.ROOT, "%.2f", v);
     }
+
+    // ------------------------------------------------------------------ ciclo del registro (CRD.DSFL)
+
+    public static final long TIPO_DESGRAVAMEN = 1L;
+    public static final long TIPO_DEVOLUCION_POST_DECESO = 2L;
+
+    public static final long ESTADO_REGISTRADO = 1L;
+    public static final long ESTADO_APROBADO = 2L;
+    public static final long ESTADO_RECHAZADO = 3L;
+    public static final long ESTADO_ANULADO = 4L;
+
+    public static final String CODIGO_ESTADO = "ESTADO_NO_PERMITE";
+    public static final String CODIGO_FLUJO = "FLUJO_NO_DISPONIBLE";
+    public static final String CODIGO_DESACTUALIZADO = "REGISTRO_DESACTUALIZADO";
+    public static final String CODIGO_CONGELAMIENTO = "CONGELAMIENTO_REQUERIDO";
+    public static final String CODIGO_VIGENTE = "DESGRAVAMEN_YA_REGISTRADO";
+
+    public static String nombreEstado(Long e) {
+        if (e == null) {
+            return "sin estado";
+        }
+        switch (e.intValue()) {
+            case 1: return "REGISTRADO (1)";
+            case 2: return "APROBADO (2)";
+            case 3: return "RECHAZADO (3)";
+            case 4: return "ANULADO (4)";
+            default: return "estado " + e;
+        }
+    }
+
+    /** Aprobar y rechazar solo desde REGISTRADO; anular desde REGISTRADO o APROBADO (la aprobación se reversa). {@code null} si puede. */
+    public static String errorDeTransicion(Long estadoActual, String accion) {
+        boolean ok;
+        if ("anular".equals(accion)) {
+            ok = estadoActual != null && (estadoActual == ESTADO_REGISTRADO || estadoActual == ESTADO_APROBADO);
+        } else {
+            ok = estadoActual != null && estadoActual == ESTADO_REGISTRADO;
+        }
+        return ok ? null : CODIGO_ESTADO + ": el registro está en " + nombreEstado(estadoActual) + " y no admite " + accion + ".";
+    }
+
+    /**
+     * Qué camino de contabilidad cubre hoy el reparto: solo el SIN condonación y SIN exceso (cobro de precancelación, con o sin aportes
+     * de la cuenta individual). La condonación (ACCN) y el exceso (otro préstamo, beneficiarios, otros ingresos) responden
+     * {@code FLUJO_NO_DISPONIBLE} hasta que se programen. {@code null} si el reparto se puede aprobar.
+     */
+    public static String errorDeFlujoNoDisponible(Reparto r) {
+        if (r.condonar > TOLERANCIA) {
+            return CODIGO_FLUJO + ": el reparto incluye una condonación de " + dos(r.condonar) + " (acuerdo de condonación): ese camino todavía no está programado.";
+        }
+        if (r.exceso > TOLERANCIA) {
+            return CODIGO_FLUJO + ": el reparto incluye un exceso de " + dos(r.exceso) + " (destino del exceso): ese camino todavía no está programado.";
+        }
+        return null;
+    }
+
+    /** El valor a la fecha del deceso cambió desde el registro (más de un centavo): hay que volver a registrar. */
+    public static String errorDeDesactualizado(double valorRegistrado, double valorActual) {
+        if (Math.abs(valorRegistrado - valorActual) <= TOLERANCIA) {
+            return null;
+        }
+        return CODIGO_DESACTUALIZADO + ": el valor a la fecha del deceso era " + dos(valorRegistrado) + " al registrar y ahora es " + dos(valorActual)
+            + "; anule el registro y vuelva a registrarlo.";
+    }
 }
