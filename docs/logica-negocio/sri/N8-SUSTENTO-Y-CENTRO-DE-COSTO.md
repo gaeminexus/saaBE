@@ -27,6 +27,29 @@ compra, la carga de documentos y el asiento manual no lo exigen.
   `cnt` y lo comparte `omen-saa-1`. Antes de tocarlo, el ítem 0 dice exactamente dónde y le avisamos al integrador. Si
   prefiere, la regla queda en un helper nuestro y él la engancha.
 
+### ✅ Medición FE (omen-saa-2-fe, 2026-11-28), que cambia el alcance de (b)
+- **Ninguna pantalla de compras de `cxp`** captura el centro de costo, ni por línea ni por documento. Eso incluye la
+  bandeja de Gestión de Documentos (`registrarBD`), el registro por lote de la carga del SRI (`registrarLote`), la
+  bandeja electrónica y la nota de venta o factura manual. La cuenta la pone el backend según el **grupo de producto**.
+- **Tampoco en `tsr`:** ni en los gastos de caja chica ni en los egresos e ingresos.
+- **El asiento manual de `cnt` sí lo captura por línea** (`detalle.centroCosto = {codigo}`), pero solo muestra el
+  selector si la cuenta tiene `naturalezaCuenta.manejaCentroCosto = 1`. Su `validarCentrosCostos()`
+  (`asientos-contables-dinamico.ts:2041-2064`) **existe y nadie lo llama**: hoy no es obligatorio.
+- El catálogo existe: `cnt/service/centro-costo.service.ts`; solo se eligen los de tipo 2 (movimiento).
+
+**Consecuencia:** si el backend exige el centro en las compras, **no se registra ninguna compra**, y el usuario no
+tiene dónde corregirlo. Por eso (b) se parte en dos:
+- **(b1) Asiento manual:** se exige el centro en las líneas cuya cuenta tiene `manejaCentroCosto = 1`. Es el criterio
+  que **ya usa el sistema**, no «cuenta de gasto». En el BE, detrás de la propiedad; en el FE, se conecta
+  `validarCentrosCostos()` al guardar. Puede avanzar ya.
+- **(b2) Compras (cxp) y gastos (tsr):** ⛔ **espera la decisión del usuario sobre de dónde sale el centro.**
+  Alternativas:
+  1. un selector de centro por documento en la bandeja, en el lote y en la factura manual (FE en tres lugares; el BE
+     lo aplica a las líneas de gasto);
+  2. un centro por defecto por grupo de producto (DDL más una pantalla de mantenimiento, sin FE por documento).
+
+  Sin una de las dos, (b2) no se programa.
+
 ### ÍTEM 0, medición antes de programar
 - **Dónde vive el centro de costo:** en las líneas del asiento (`DTAS`, como sugiere `centrosDelAsiento`) o en la
   factura. ¿Quién lo pone? ¿El FE lo manda por línea, o sale de una plantilla?
