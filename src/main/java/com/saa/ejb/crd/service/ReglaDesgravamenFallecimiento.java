@@ -192,7 +192,7 @@ public final class ReglaDesgravamenFallecimiento {
      */
     public static String errorDeFlujoNoDisponible(Reparto r, String destinoExceso) {
         if (r.condonar > TOLERANCIA) {
-            return CODIGO_FLUJO + ": el reparto incluye una condonación de " + dos(r.condonar) + " (acuerdo de condonación): ese camino todavía no está programado.";
+            return CODIGO_FLUJO + ": " + mensajeDelFaltante(r.condonar);
         }
         String d = destinoExceso == null ? "" : destinoExceso.trim();
         if (r.exceso > TOLERANCIA && !DESTINO_BENEFICIARIOS.equalsIgnoreCase(d) && !DESTINO_OTROS_INGRESOS.equalsIgnoreCase(d)
@@ -203,10 +203,35 @@ public final class ReglaDesgravamenFallecimiento {
         return null;
     }
 
+    /**
+     * El faltante que ni lo recibido ni la cuenta individual cubren: este registro NO lo cubre ni lo condona (la precancelación exige la igualdad, así que
+     * no aplica nada), y dice con verdad qué hacer. Lo usan la previa y el aprobar.
+     */
+    public static String mensajeDelFaltante(double faltante) {
+        return "faltante " + dos(faltante) + " después de lo recibido y de la cuenta individual (cesantía y jubilación); este registro no lo cubre y NO aplica nada."
+            + " La condonación todavía no se hace desde aquí: regístrela aparte como un acuerdo de condonación (POST /rest/accn, con su previsualización). Ojo: el préstamo de"
+            + " un fallecido congelado suele estar VIGENTE (2) y el acuerdo solo admite EN_MORA (11) o DE_PLAZO_VENCIDO (8), salvo con saa.acuerdo.vigentesYGarante encendida y el motivo"
+            + " en la observación (mínimo 10 caracteres; si falta, MOTIVO_REQUERIDO); además el acuerdo nunca condona desgravamen ni seguro de incendio (K3).";
+    }
+
     /** El tipo de aporte (CRD.TPAP, por nombre) donde queda el exceso que se entrega a los beneficiarios: lo crea la semilla 434. */
     public static final String TIPO_APORTE_EXCEDENTE = "EXCEDENTE DE DESGRAVAMEN POR ENTREGAR";
     public static final String CODIGO_TIPO_SIN_CUENTA = "TIPO_APORTE_SIN_CUENTA";
     public static final String CODIGO_TIPO_NO_CONFIGURADO = "TIPO_APORTE_NO_CONFIGURADO";
+
+    public static final String CODIGO_EXCESO_MAYOR = "EXCESO_MAYOR_QUE_PRESTAMO_DESTINO";
+
+    /**
+     * El exceso que va a OTRO_PRESTAMO no puede pasar de lo que ese préstamo puede recibir (su valor de precancelación a la fecha del cobro):
+     * lo que sobrara del cobro podría terminar en depósitos por identificar, y eso nunca. {@code null} si cabe.
+     */
+    public static String errorDeExcesoMayorQueElDestino(double exceso, double valorPrecancelacionDestino, Long idPrestamoDestino) {
+        if (exceso <= valorPrecancelacionDestino + TOLERANCIA) {
+            return null;
+        }
+        return CODIGO_EXCESO_MAYOR + ": el exceso (" + dos(exceso) + ") supera lo que el préstamo " + idPrestamoDestino + " puede recibir ("
+            + dos(valorPrecancelacionDestino) + ", su valor de precancelación a la fecha del cobro). Elija BENEFICIARIOS u OTROS_INGRESOS, o parta el exceso en otro registro.";
+    }
 
     /** La referencia de la recepción del exceso: la del comprobante más un sufijo (cada referencia de CRD.RVSG es única). */
     public static String referenciaDelExceso(String referencia) {

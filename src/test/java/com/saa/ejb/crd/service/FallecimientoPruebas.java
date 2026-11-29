@@ -201,6 +201,23 @@ public class FallecimientoPruebas {
         System.clearProperty(ReglaDescuentoIndebidoPetro.PROPIEDAD);
         System.clearProperty(ReglaDescuentoIndebidoPetro.PROPIEDAD_TRES_DESTINOS);
 
+        // ---- el exceso a OTRO_PRESTAMO no pasa de lo que el destino puede recibir (nunca a depositos por identificar)
+        verifica("exceso 100 y destino que recibe 500: cabe", ReglaDesgravamenFallecimiento.errorDeExcesoMayorQueElDestino(100.0, 500.0, 7L) == null);
+        verifica("exceso igual a lo que recibe: cabe", ReglaDesgravamenFallecimiento.errorDeExcesoMayorQueElDestino(500.0, 500.0, 7L) == null);
+        verifica("exceso a un centavo de lo que recibe: cabe (tolerancia)", ReglaDesgravamenFallecimiento.errorDeExcesoMayorQueElDestino(500.01, 500.0, 7L) == null);
+        String sobra = ReglaDesgravamenFallecimiento.errorDeExcesoMayorQueElDestino(600.0, 500.0, 7L);
+        verifica("exceso 600 y destino que recibe 500: EXCESO_MAYOR_QUE_PRESTAMO_DESTINO", sobra != null && sobra.startsWith("EXCESO_MAYOR_QUE_PRESTAMO_DESTINO"));
+        verifica("el mensaje manda elegir BENEFICIARIOS u OTROS_INGRESOS o partir el registro", sobra.contains("BENEFICIARIOS") && sobra.contains("OTROS_INGRESOS") && sobra.contains("parta"));
+        verifica("un destino que ya no debe nada no recibe exceso", ReglaDesgravamenFallecimiento.errorDeExcesoMayorQueElDestino(1.0, 0.0, 7L) != null);
+
+        // ---- el faltante que este registro no cubre: el mensaje tiene que ser cierto y accionable
+        String msjFalta = ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(condona, null);
+        verifica("el faltante dice que NO aplica nada y que el registro no lo cubre", msjFalta.contains("no lo cubre") && msjFalta.contains("NO aplica nada") && msjFalta.contains("100.00"));
+        verifica("dice la propiedad, el codigo y el estado que admite el acuerdo", msjFalta.contains("saa.acuerdo.vigentesYGarante") && msjFalta.contains("MOTIVO_REQUERIDO")
+            && msjFalta.contains("VIGENTE (2)") && msjFalta.contains("EN_MORA (11)") && msjFalta.contains("DE_PLAZO_VENCIDO (8)") && msjFalta.contains("POST /rest/accn"));
+        verifica("recuerda que el acuerdo nunca condona desgravamen ni seguro (K3)", msjFalta.contains("K3"));
+        verifica("la previa y el aprobar dicen lo mismo (una sola fuente)", ReglaDesgravamenFallecimiento.mensajeDelFaltante(100.0).equals(msjFalta.substring(msjFalta.indexOf(": ") + 2)));
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

@@ -186,9 +186,8 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
             p.advertencias.add("El faltante sale de la cuenta individual: primero cesantía y después jubilación; los rendimientos no se tocan.");
         }
         if (r.condonar > 0.0) {
-            p.advertencias.add("Se condonarían " + r.condonar + (r.requiereDecisionEscrita
-                ? ", por encima del límite de " + r.limiteCondonacion + ": exige la decisión escrita del responsable (documento, usuario responsable y motivo)."
-                : " (dentro del límite de " + r.limiteCondonacion + ")."));
+            // La condonación todavía no se aplica desde este registro: la previa lo dice sin rodeos (el límite y la decisión escrita se guardan, pero no se usan aún).
+            p.advertencias.add(ReglaDesgravamenFallecimiento.mensajeDelFaltante(r.condonar));
         }
         if (!ReglaCongelamientoFallecido.activa()) {
             p.advertencias.add("El congelamiento no está encendido (saa.crd.fallecimiento.congelarPrestamos): el préstamo puede haber devengado mora e interés"
@@ -236,6 +235,7 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
             if (destino.getIdEstado() == null || !EstadoPrestamo.esVivo(destino.getIdEstado())) {
                 throw new IncomeException("ESTADO_NO_PERMITE: el préstamo destino " + s.idPrestamoDestino + " no está vivo (estado " + destino.getIdEstado() + ").");
             }
+            exige(ReglaDesgravamenFallecimiento.errorDeExcesoMayorQueElDestino(r.exceso, valorPrecancelacionDe(s.idPrestamoDestino, s.fechaCredito), s.idPrestamoDestino));
         }
         if (desgravamenDao.selectVigenteByPrestamo(idPrestamo) != null) {
             throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_VIGENTE + ": el préstamo " + idPrestamo
@@ -641,6 +641,7 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
             if (destinoPrestamo == null || destinoPrestamo.getIdEstado() == null || !EstadoPrestamo.esVivo(destinoPrestamo.getIdEstado())) {
                 throw new IncomeException("ESTADO_NO_PERMITE: el préstamo destino " + d.getIdPrestamoDestino() + " no está vivo; elija otro destino para el exceso.");
             }
+            exige(ReglaDesgravamenFallecimiento.errorDeExcesoMayorQueElDestino(r.exceso, valorPrecancelacionDe(d.getIdPrestamoDestino(), d.getFechaCredito()), d.getIdPrestamoDestino()));
             SolicitudRegistroCobro segundo = new SolicitudRegistroCobro();
             segundo.setIdEntidad(d.getIdEntidad());
             segundo.setTipoOperacion(CrdTipoOperacionCobro.PAGO_CUOTA);
@@ -668,6 +669,12 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         } else {
             throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_FLUJO + ": el destino " + d.getDestinoExceso() + " del exceso no es conocido.");
         }
+    }
+
+    /** Lo que un préstamo puede recibir a una fecha: su valor de precancelación. */
+    private double valorPrecancelacionDe(Long idPrestamo, LocalDate fecha) throws Throwable {
+        Double v = procesoPagoPrestamoService.simularPrecancelacion(idPrestamo, fecha).getValorTotalPrecancelacion();
+        return v != null ? v : 0.0;
     }
 
     /** El tipo de aporte «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR» (vigente, uno solo); si no existe, nombra la semilla 434. */
