@@ -372,6 +372,25 @@ public class EntidadDaoServiceImpl extends EntityDaoImpl<Entidad> implements Ent
 
 	@Override
 	@SuppressWarnings("unchecked")
+	public Long selectCodigoOtraConIdentificacion(String numeroIdentificacion, Long codigoExcluido) throws Throwable {
+		System.out.println("EntidadDaoServiceImpl.selectCodigoOtraConIdentificacion - excluido: " + codigoExcluido);
+		Query query = em.createQuery(
+			" select e.codigo from Entidad e " +
+			" where  trim(e.numeroIdentificacion) = :numeroIdentificacion " +
+			(codigoExcluido != null ? " and e.codigo <> :codigoExcluido " : "") +
+			" order by e.codigo "
+		);
+		query.setParameter("numeroIdentificacion", numeroIdentificacion);
+		if (codigoExcluido != null) {
+			query.setParameter("codigoExcluido", codigoExcluido);
+		}
+		query.setMaxResults(1);
+		List<Long> result = query.getResultList();
+		return result.isEmpty() ? null : result.get(0);
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
 	public Entidad selectByNumeroIdentificacionYFilial(String numeroIdentificacion, Long codigoFilial) throws Throwable {
 		System.out.println("EntidadDaoServiceImpl.selectByNumeroIdentificacionYFilial: " + numeroIdentificacion
 			+ " - filial " + codigoFilial);

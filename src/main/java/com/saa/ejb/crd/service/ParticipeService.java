@@ -28,4 +28,18 @@ public interface ParticipeService extends EntityService<Participe> {
      * @throws Throwable : Excepcion
      */
     Participe saveSingle(Participe participe, String usuario) throws Throwable;
+
+    /**
+     * L-4 — Guardado de la FICHA ({@code POST/PUT /prtc}): valida el tipo de partícipe y la fecha de ingreso al fondo y,
+     * además, los datos personales obligatorios de su entidad (los del cuerpo si la trae completa; si no, los de la base por
+     * {@code participe.getEntidad().getCodigo()}); después llama a {@link #saveSingle(Participe, String)}. Los procesos
+     * internos siguen usando {@code saveSingle}.
+     *
+     * @param participe : Participe a guardar
+     * @param usuario   : Usuario que hace el cambio
+     * @return : Participe guardado
+     * @throws com.saa.ejb.crd.util.DatosObligatoriosParticipeException : faltan datos obligatorios (400)
+     * @throws Throwable : Excepcion
+     */
+    Participe saveFicha(Participe participe, String usuario) throws Throwable;
 }

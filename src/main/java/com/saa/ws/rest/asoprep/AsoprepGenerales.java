@@ -387,7 +387,8 @@ public class AsoprepGenerales {
     @Path("/aplicarPagosArchivoPetro/{idCargaArchivo}")
     @Produces(MediaType.APPLICATION_JSON)
     public Response aplicarPagosArchivoPetro(@PathParam("idCargaArchivo") Long idCargaArchivo,
-            @QueryParam("usuario") String usuario) {
+            @QueryParam("usuario") String usuario,
+            @QueryParam("motivoExcepcionAlerta") String motivoExcepcionAlerta) {
         System.out.println("========================================");
         System.out.println("REST: APLICAR PAGOS ARCHIVO PETRO");
         System.out.println("ID Carga Archivo: " + idCargaArchivo + " - usuario: " + usuario);
@@ -403,7 +404,7 @@ public class AsoprepGenerales {
             
             // Aplicar pagos con el servicio. B6-b: el servicio valida el usuario LO PRIMERO (query param
             // obligatorio, API-PROCESAR-CARGA-CON-USUARIO.md); sin usuario válido no procesa nada.
-            String resumen = cargaArchivoPetroService.aplicarPagosArchivoPetro(idCargaArchivo, usuario);
+            String resumen = cargaArchivoPetroService.aplicarPagosArchivoPetro(idCargaArchivo, usuario, motivoExcepcionAlerta);
 
             System.out.println("Aplicación de pagos completada exitosamente");
             System.out.println(resumen);

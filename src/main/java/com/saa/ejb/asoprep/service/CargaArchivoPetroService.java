@@ -67,6 +67,13 @@ public interface CargaArchivoPetroService {
     String aplicarPagosArchivoPetro(Long codigoCargaArchivo, String usuario) throws Throwable;
 
     /**
+     * L-10: igual que {@link #aplicarPagosArchivoPetro(Long, String)} pero con el motivo de la excepcion a la alerta de cuadre de la carga (CRARALCD). Una carga con alerta
+     * (C46) no se aplica sin un motivo no vacio, salvo que la excepcion ya este registrada (la de la confirmacion de la recepcion vale para este paso). El reproceso del
+     * cuadre no pasa por aqui y no se bloquea.
+     */
+    String aplicarPagosArchivoPetro(Long codigoCargaArchivo, String usuario, String motivoExcepcionAlerta) throws Throwable;
+
+    /**
      * Devuelve los registros de la carga cuyo valor descontado NO tiene definido
      * a qué préstamo, cuota o aporte aplicarse.
      *
