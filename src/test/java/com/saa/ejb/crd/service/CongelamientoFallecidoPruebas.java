@@ -60,9 +60,50 @@ public class CongelamientoFallecidoPruebas {
         verifica("encendida: el corte historico no ve el congelamiento si el deceso es posterior (LEAST(corte, fecha) = corte)",
             ReglaCongelamientoFallecido.fechaEfectiva(true, corteSep, DECESO).equals(corteSep));
 
+        // ---- ALIAS: toda consulta que arma moraBruta()/condonado() (encendida usa p.PRSTFCCG) tiene CRD.PRST con alias p en su FROM/JOIN
+        verificaAliasDelCierre();
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);
         }
+    }
+
+    /**
+     * Prueba de fuente: con la propiedad encendida moraBruta/condonado/la rama inicioDevengo escriben {@code p.PRSTFCCG}; si una consulta
+     * que las usa no tuviera {@code CRD.PRST p} reventaria con ORA-00904. Se parte el DAO en sus metodos y se exige el alias en cada uno.
+     */
+    private static void verificaAliasDelCierre() {
+        java.nio.file.Path fuente = java.nio.file.Paths.get(System.getProperty("user.dir"),
+            "src", "main", "java", "com", "saa", "ejb", "crd", "daoImpl", "CierreCarteraDaoServiceImpl.java");
+        String texto;
+        try {
+            texto = new String(java.nio.file.Files.readAllBytes(fuente), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            verifica("se pudo leer el DAO del cierre para la prueba de alias (" + fuente + ")", false);
+            return;
+        }
+        // Cada metodo publico del DAO empieza en una linea «public ... (»; el cuerpo llega hasta el siguiente.
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^    public [^\\n]*\\(").matcher(texto);
+        java.util.List<Integer> inicios = new java.util.ArrayList<Integer>();
+        while (m.find()) {
+            inicios.add(m.start());
+        }
+        inicios.add(texto.length());
+        int usos = 0;
+        for (int i = 0; i + 1 < inicios.size(); i++) {
+            String cuerpo = texto.substring(inicios.get(i), inicios.get(i + 1));
+            boolean usaHelper = cuerpo.contains("moraBruta(") || cuerpo.contains("condonado(");
+            if (!usaHelper) {
+                continue;
+            }
+            usos++;
+            String firma = cuerpo.substring(0, Math.min(cuerpo.indexOf('\n') > 0 ? cuerpo.indexOf('\n') : cuerpo.length(), 90)).trim();
+            verifica("alias p de CRD.PRST en la consulta que usa moraBruta/condonado: " + firma,
+                cuerpo.contains("CRD.PRST p ") || cuerpo.contains("CRD.PRST p\n") || cuerpo.contains("CRD.PRST p\""));
+        }
+        verifica("la prueba de alias encontro las consultas del cierre (hay al menos 8)", usos >= 8);
+        // La rama inicioDevengo de selectMoraPorDevengarAlCorte tambien usa p.PRSTFCCG (por sqlCorteEfectivo): su FROM tiene el alias.
+        verifica("la rama inicioDevengo usa sqlCorteEfectivo", texto.contains("sqlCorteEfectivo(\":corte\")") && texto.contains("GREATEST(TRUNC(d.DTPRFCVN), :inicioMora)"));
     }
 }
