@@ -66,6 +66,44 @@ SELECT 'BLOQUE 0.4 - plantillas de la empresa' AS bloque, c.CFNMPLLQ AS liquidac
 ```
 Esperado: **1 fila**, con `n_liq = 1` y `n_prov = 1`.
 
+```sql
+SELECT 'BLOQUE 0.5 - cuenta distinta entre liquidacion y provisiones' AS bloque,
+       dl.DTPLAXL1 AS linea, dl.DTPLCDGO AS dtpl_liq, nl.PLNNCNTA AS cuenta_liq, nl.PLNNNMBR AS nombre_liq,
+       np.PLNNCNTA AS cuenta_prov, np.PLNNNMBR AS nombre_prov,
+       CASE WHEN EXISTS (SELECT 1 FROM CNT.DTPL dx JOIN CNT.DTPL dy ON dy.PLNSCDGO = dx.PLNSCDGO
+                          WHERE dx.PLNSCDGO = dp.PLNSCDGO AND dx.DTPLAXL1 = dl.DTPLAXL1
+                            AND dy.DTPLAXL1 <> dl.DTPLAXL1 AND dy.PLNNCDGO = dl.PLNNCDGO
+                            AND dy.DTPLAXL1 IN (40, 41, 42, 43, 45))
+            THEN 'CRUZADA' ELSE 'DISTINTA' END AS diagnostico
+  FROM CNT.PLNS pl JOIN CNT.DTPL dl ON dl.PLNSCDGO = pl.PLNSCDGO JOIN CNT.PLNN nl ON nl.PLNNCDGO = dl.PLNNCDGO
+  JOIN CNT.PLNS pp ON pp.PJRQCDGO = pl.PJRQCDGO
+  JOIN CNT.DTPL dp ON dp.PLNSCDGO = pp.PLNSCDGO AND dp.DTPLAXL1 = dl.DTPLAXL1
+  JOIN CNT.PLNN np ON np.PLNNCDGO = dp.PLNNCDGO
+ WHERE pl.PJRQCDGO = 1236
+   AND pl.PLNSCDAL IN (SELECT c.CFNMPLLQ FROM RHH.CFNM c WHERE c.PJRQCDGO = 1236)
+   AND pp.PLNSCDAL IN (SELECT c.CFNMPLPR FROM RHH.CFNM c WHERE c.PJRQCDGO = 1236)
+   AND dl.DTPLAXL1 IN (40, 41, 42, 43, 45)
+   AND dl.PLNNCDGO <> dp.PLNNCDGO
+   AND dl.PLNNCDGO <> 9678
+ ORDER BY dl.DTPLAXL1;
+```
+Es solo informativo. Muestra las líneas que existen en las dos plantillas con una cuenta real distinta:
+- **`CRUZADA`:** la cuenta de esa línea en liquidación es la que provisiones tiene en **otra** de las líneas 40-45.
+- **Lo que mostró el `e2-122` el 2026-11-29:**
+
+  | Línea | Liquidación (166) | Provisiones (164) |
+  |---|---|---|
+  | 40 | 2.5.09 | 2.5.08 |
+  | 41 | 2.5.08 | 2.5.09 |
+
+  Si sale eso, son **dos filas `CRUZADA`**.
+- **Los bloques 1 y 2 no lo corrigen:** solo tocan las líneas que faltan o que tienen la marcadora. Para eso está el
+  **bloque 2b, opcional y comentado**.
+- **Antes de descomentarlo, el contador confirma cuál de las dos plantillas tiene la cuenta correcta** de cada línea.
+  Lo consulta `omen-saa-1-arb` al usuario.
+- **Si la correcta es la 166 (liquidación),** no se corre el 2b. Lo que se corrige es la plantilla de provisiones, y
+  eso es otro script: se le pide al árbitro del equipo 2.
+
 ## Bloque 1 — Insertar en liquidación las líneas que faltan, con la cuenta de provisiones
 
 ```sql
@@ -107,6 +145,38 @@ UPDATE CNT.DTPL d
 Si falla con ORA-01427, la plantilla de provisiones tiene una línea repetida: se avisa. **Antes de correrlo, se
 anota en la bitácora la salida del bloque 0.1**, que hace de respaldo del `PLNNCDGO` anterior de cada línea.
 
+## Bloque 2b — OPCIONAL, comentado: alinear la liquidación con provisiones en las líneas que el bloque 0.5 mostró
+⛔ **No se corre sin la confirmación del contador** de que la cuenta correcta es la de **provisiones** (164). Antes se
+anota en la bitácora la salida del 0.1 y del 0.5, que hacen de respaldo.
+
+El bloque corrige **solo** las líneas que el 0.5 mostró con cuenta real distinta, que en la medición fueron la 40 y la
+41. Las que el contador no confirme se sacan de la lista `IN`.
+
+```sql
+-- UPDATE CNT.DTPL d
+--    SET d.PLNNCDGO = (SELECT dp.PLNNCDGO
+--                        FROM CNT.PLNS prv JOIN CNT.DTPL dp ON dp.PLNSCDGO = prv.PLNSCDGO
+--                       WHERE prv.PJRQCDGO = 1236
+--                         AND prv.PLNSCDAL IN (SELECT c.CFNMPLPR FROM RHH.CFNM c WHERE c.PJRQCDGO = 1236)
+--                         AND dp.DTPLAXL1 = d.DTPLAXL1 AND dp.PLNNCDGO <> 9678)
+--  WHERE d.DTPLAXL1 IN (40, 41)
+--    AND d.PLNNCDGO <> 9678
+--    AND d.PLNSCDGO IN (SELECT p.PLNSCDGO FROM CNT.PLNS p WHERE p.PJRQCDGO = 1236
+--                        AND p.PLNSCDAL IN (SELECT c.CFNMPLLQ FROM RHH.CFNM c WHERE c.PJRQCDGO = 1236))
+--    AND EXISTS (SELECT 1 FROM CNT.PLNS prv JOIN CNT.DTPL dp ON dp.PLNSCDGO = prv.PLNSCDGO
+--                 WHERE prv.PJRQCDGO = 1236
+--                   AND prv.PLNSCDAL IN (SELECT c.CFNMPLPR FROM RHH.CFNM c WHERE c.PJRQCDGO = 1236)
+--                   AND dp.DTPLAXL1 = d.DTPLAXL1 AND dp.PLNNCDGO <> 9678
+--                   AND dp.PLNNCDGO <> d.PLNNCDGO);
+```
+- **Esperado:** tantas filas como líneas en el `IN` que estaban distintas. Con la medición, son **2**. Si da otra
+  cifra, se hace **ROLLBACK** y se avisa.
+- **ORA-01427** significa una línea repetida en provisiones: se avisa.
+- **Después se repite el bloque 0.5,** que tiene que dar **0 filas** en las líneas corregidas, y se sigue con el
+  bloque 3.
+- ⚠ **Los asientos de liquidación que ya se registraron con la cuenta anterior no cambian.** Si hay que reclasificar
+  saldos, eso lo decide el contador aparte.
+
 ## Bloque 3 — Control DESPUÉS
 
 ```sql
@@ -128,5 +198,7 @@ esto bien, se hace `COMMIT;`, a mano.
 --  WHERE d.DTPLDSCR = 'Provision del SAA consumida en la liquidacion (copiada de la plantilla de provisiones, e2-123)';
 -- Las del bloque 2: volver cada DTPLCDGO a su PLNNCDGO anterior, tomado de la salida del bloque 0.1 que se anotó:
 -- UPDATE CNT.DTPL SET PLNNCDGO = <anterior> WHERE DTPLCDGO = <dtplcdgo>;
+-- Las del bloque 2b (si se corrió): lo mismo, con el PLNNCDGO anterior tomado de la salida anotada del 0.1:
+-- UPDATE CNT.DTPL SET PLNNCDGO = <anterior> WHERE DTPLCDGO = <dtpl_liq del 0.5>;
 -- COMMIT;
 ```
