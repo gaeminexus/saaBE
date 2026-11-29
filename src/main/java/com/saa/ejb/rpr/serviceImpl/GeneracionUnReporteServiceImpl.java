@@ -65,6 +65,10 @@ public class GeneracionUnReporteServiceImpl implements GeneracionUnReporteServic
         return TIPOS_REPORTE.length;
     }
 
+    /** Tildes: el contexto de persistencia de la transaccion del reporte, para la transliteracion ASCII de las G. */
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager em;
+
     @EJB private DetalleEjecucionReporteService ejrdService;
     @EJB private EjecucionReporteService        ejrcService;
     /** C50: ata la ejecucion a la corrida de cartera vigente y al ultimo asiento de cartera y aportes. */
@@ -110,7 +114,61 @@ public class GeneracionUnReporteServiceImpl implements GeneracionUnReporteServic
         }
         // C40 (23-nov-2026): lo presentado a la Super que difiere del SAA (RPR.SSTG), en la misma transacción. La G46 va
         // antes que la G45 y la G51, que se arman desde ella; la G48 antes que la G49.
-        return registros + sustitucionService.aplicar(ejrd);
+        long total = registros + sustitucionService.aplicar(ejrd);
+        // Tildes: las G salen en ASCII. Detras de saa.rpr.gTransliterarAscii (apagada por defecto); nunca tumba la generacion.
+        transliterarAscii(ejrd);
+        return total;
+    }
+
+    /**
+     * Tildes (2026-11-28): despues de que el generador grabo su CGxx (y de la sustitucion C40), en la MISMA transaccion REQUIRES_NEW del reporte,
+     * deja sin tilde los textos de las filas de ESTA ejecucion (MUNOZ en vez de MUÑOZ) con un {@code UPDATE ... TRANSLATE} por columna
+     * VARCHAR2 o CHAR de la CGxx (de ALL_TAB_COLUMNS), limitado a {@code CGxxEJRD = :d} y a las filas con algun caracter fuera del ASCII
+     * (ver {@link com.saa.ejb.rpr.util.TransliteracionAscii}). Los datos de origen no se tocan. Lo que la lista no cubre queda y lo marca la
+     * regla ASCII de la validacion.
+     *
+     * <p>No tumba la generacion: va por JDBC sobre la misma conexion ({@code Session.doWork}), no por JPA. Un UPDATE nativo que falla marca la
+     * transaccion de JPA para rollback y se llevaria el reporte entero; un error de JDBC aqui solo queda en el log y la regla ASCII lo marca.</p>
+     */
+    private void transliterarAscii(DetalleEjecucionReporte ejrd) {
+        if (!com.saa.ejb.rpr.util.TransliteracionAscii.activa()
+                || !com.saa.ejb.rpr.util.TransliteracionAscii.esTipoG(ejrd.getTipoReporte())) {
+            return;
+        }
+        final String tabla = "C" + ejrd.getTipoReporte();
+        final Long codigoEjrd = ejrd.getCodigo();
+        try {
+            em.flush(); // las filas del generador tienen que estar en la base para que el UPDATE las vea
+            em.unwrap(org.hibernate.Session.class).doWork(conexion -> {
+                java.util.List<String> columnas = new java.util.ArrayList<String>();
+                try (java.sql.PreparedStatement ps = conexion.prepareStatement(
+                        "SELECT COLUMN_NAME, DATA_TYPE FROM ALL_TAB_COLUMNS WHERE OWNER = 'RPR' AND TABLE_NAME = ? ORDER BY COLUMN_ID")) {
+                    ps.setString(1, tabla);
+                    try (java.sql.ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (com.saa.ejb.rpr.util.TransliteracionAscii.esColumnaTexto(rs.getString(2))
+                                    && com.saa.ejb.rpr.util.TransliteracionAscii.esIdentificadorSeguro(rs.getString(1))) {
+                                columnas.add(rs.getString(1));
+                            }
+                        }
+                    }
+                }
+                int filas = 0;
+                for (String columna : columnas) {
+                    try (java.sql.PreparedStatement up = conexion.prepareStatement(
+                            com.saa.ejb.rpr.util.TransliteracionAscii.sqlActualizar(tabla, columna))) {
+                        up.setLong(1, codigoEjrd);
+                        filas += up.executeUpdate();
+                    } catch (java.sql.SQLException e) {
+                        System.out.println("transliterarAscii " + tabla + "." + columna + " no se pudo: " + e.getMessage());
+                    }
+                }
+                System.out.println("transliterarAscii " + tabla + " EJRD " + codigoEjrd + ": " + columnas.size() + " columna(s) de texto, "
+                        + filas + " valor(es) sin tilde");
+            });
+        } catch (Throwable e) {
+            System.out.println("transliterarAscii " + tabla + " no se pudo (la regla ASCII lo marcara): " + e.getMessage());
+        }
     }
 
     @Override

@@ -20,7 +20,12 @@ FASE 3  aplicarPagosArchivoPetro/{idCarga}           aplicación de pagos a pré
 ### 1.1 Validaciones del archivo
 1. Extensión `.txt` obligatoria.
 2. Archivo no vacío.
-3. Lectura en **ISO-8859-1**.
+3. **Codificación detectada (2026-11-28, tildes).** Un único paso de bytes a texto, `DecodificadorTextoPetro`, que usan los dos lectores de texto
+   (`leerContenidoArchivo`, la carga principal, y `leerFilasTextoArch`, la respuesta de ARCH): **BOM UTF-8** → UTF-8 sin el BOM; si no, **UTF-8 estricto**
+   (un byte inválido no se reemplaza: se informa y no cuenta como UTF-8); si no es UTF-8 válido, **ISO-8859-1**, como siempre. Un archivo de los de
+   siempre (ISO-8859-1, la Ñ es el byte `0xD1`) se lee idéntico; un archivo solo ASCII, también. Si Petro manda un mes en UTF-8, la Ñ (`C3 91`) se lee
+   como Ñ y ya no se graba como «Ã‘». La codificación usada queda en el log del servidor («Archivo Petro: codificacion detectada …»); no se guarda en la
+   carga (no hay un campo libre para eso y no se creó columna). Sin propiedad.
 4. El contenido debe **empezar con `EP`** (formato Petrocomercial).
 5. Debe producir al menos un registro parseado y al menos un producto agrupado.
 

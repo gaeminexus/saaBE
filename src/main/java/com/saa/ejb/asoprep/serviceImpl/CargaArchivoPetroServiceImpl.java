@@ -999,17 +999,29 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
     
     /**
      * Lee el contenido completo del archivo
-     * Usa ISO-8859-1 para leer correctamente caracteres especiales como ñ, á, é, í, ó, ú
+     * Detecta la codificacion (BOM UTF-8, UTF-8 estricto o ISO-8859-1 como siempre): ver {@link #decodificarBytes(byte[])}.
      */
     private String leerContenidoArchivo(InputStream inputStream) throws Exception {
         StringBuilder contenido = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.ISO_8859_1))) {
+        String texto = decodificarBytes(inputStream.readAllBytes());
+        try (BufferedReader reader = new BufferedReader(new java.io.StringReader(texto))) {
             String linea;
             while ((linea = reader.readLine()) != null) {
                 contenido.append(linea).append("\n");
             }
         }
         return contenido.toString();
+    }
+
+    /**
+     * Tildes (2026-11-28): el UNICO paso de bytes a texto de los archivos de Petro, usado por {@link #leerContenidoArchivo} y
+     * {@link #leerFilasTextoArch}. BOM UTF-8 -> UTF-8; si no, UTF-8 estricto; si falla, ISO-8859-1 como hasta hoy (un archivo de los de
+     * siempre se lee identico; un UTF-8 ya no graba «Ã‘» en vez de Ñ). Deja en el log la codificacion usada.
+     */
+    private String decodificarBytes(byte[] bytes) {
+        DecodificadorTextoPetro.Resultado r = DecodificadorTextoPetro.decodificar(bytes);
+        System.out.println("Archivo Petro: codificacion detectada " + r.getCodificacion() + " (" + (bytes != null ? bytes.length : 0) + " bytes)");
+        return r.getTexto();
     }
     
     /**
@@ -1365,10 +1377,7 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 
     /** CSV/TXT: separador ';' (o ',' y luego tabulador si la primera linea con datos no trae ';'). */
     private List<String[]> leerFilasTextoArch(byte[] archivo) {
-        String texto = new String(archivo, StandardCharsets.UTF_8);
-        if (texto.indexOf('�') >= 0) {
-            texto = new String(archivo, StandardCharsets.ISO_8859_1);
-        }
+        String texto = decodificarBytes(archivo);
         if (texto.startsWith("﻿")) {
             texto = texto.substring(1);
         }
