@@ -67,19 +67,22 @@ public final class ReclasificacionReimputacion {
     }
 
     /**
-     * Mora de un pago NUEVO que va a ingreso (no devengada): la misma proporcion que el pago anulado del que sale tenia asentada a ingreso, redondeada al centavo y sin pasar
-     * de la mora del pago nuevo. La mora conserva su naturaleza al cambiar de cuota; con proporcion 1 (todo a ingreso) la mora nueva va entera a ingreso, con 0 a 1.4.02.
-     *
-     * @param moraAnulada    mora pagada del pago anulado (centavos)
-     * @param ingresoAnulado parte de esa mora que el cobro asento a ingreso (centavos; MVIC tipo 5 origen COBRO)
-     * @param moraNueva      mora pagada del pago nuevo (centavos)
+     * Mora devengada por el ⑩ que aun esta en 1.4.02 en una cuota (centavos): lo que el ⑩ devengo hasta el corte anterior, menos la mora que otros pagos vigentes de la cuota ya
+     * cobraron contra 1.4.02 (su mora pagada menos lo que reconocieron directo a ingreso). Nunca negativa.
      */
-    public static long moraIngresoNuevo(long moraAnulada, long ingresoAnulado, long moraNueva) {
-        if (moraAnulada <= 0 || ingresoAnulado <= 0 || moraNueva <= 0) {
+    public static long devengadoPendienteEn1402(long devengadoCierre, long moraPagadaPorOtros, long excedenteAIngresoDeOtros) {
+        return Math.max(0L, devengadoCierre - (moraPagadaPorOtros - excedenteAIngresoDeOtros));
+    }
+
+    /**
+     * Regla del contador (28-nov, D-017): de la mora de un pago NUEVO, la parte ya devengada por el ⑩ en su cuota al corte anterior va contra 1.4.02 y el resto a ingreso 5.1.02.
+     * Devuelve lo que va a INGRESO (centavos). Con varias copias en la misma cuota, cada una consume lo que dejo la anterior ({@code pendienteEn1402}).
+     */
+    public static long moraAIngreso(long moraCopia, long pendienteEn1402) {
+        if (moraCopia <= 0) {
             return 0;
         }
-        double proporcion = Math.min(1.0, (double) ingresoAnulado / (double) moraAnulada);
-        return Math.min(moraNueva, Math.round(moraNueva * proporcion));
+        return moraCopia - Math.min(moraCopia, Math.max(0L, pendienteEn1402));
     }
 
     /**

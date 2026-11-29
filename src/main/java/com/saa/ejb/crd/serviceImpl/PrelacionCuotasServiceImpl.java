@@ -295,7 +295,7 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
         Reclasificacion rec = null;
         String avisoReclasificacion = null;
         if (idEmpresa != null) {
-            rec = proponerReclasificacion(idPrestamo, idEmpresa, dia, plan, movibles, cuotaPorId);
+            rec = proponerReclasificacion(idPrestamo, idEmpresa, dia, plan, movibles, cuotaPorId, vigentes);
             for (ReclasificacionReimputacion.Linea l : rec.asiento.lineas) {
                 resultado.getReclasificacion().add(ReclasificacionReimputacion.texto(l));
             }
@@ -481,12 +481,13 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
      * copias.
      */
     private Reclasificacion proponerReclasificacion(Long idPrestamo, Long idEmpresa, LocalDate dia, PrelacionCuotas.Plan plan,
-            Map<Long, PagoPrestamo> movibles, Map<Long, DetallePrestamo> cuotaPorId) throws Throwable {
+            Map<Long, PagoPrestamo> movibles, Map<Long, DetallePrestamo> cuotaPorId, List<PagoPrestamo> vigentes) throws Throwable {
         Long idPlantilla = contabilizacionIndividualCreditoService.resolverPlantillaAplicacion(idEmpresa);
         String prefijo = "Reclasificación N3 préstamo " + idPrestamo;
         List<ReclasificacionReimputacion.Linea> deAnulados = new ArrayList<>();
         List<ReclasificacionReimputacion.Linea> deNuevos = new ArrayList<>();
         Map<String, com.saa.model.cnt.DetalleAsiento> modelos = new LinkedHashMap<>();
+        Map<String, Long> pendientes = new LinkedHashMap<>();
         Long menor = null;
         for (Map.Entry<Long, List<PrelacionCuotas.Asignacion>> e : plan.asignaciones.entrySet()) {
             PagoPrestamo original = movibles.get(e.getKey());
@@ -502,8 +503,12 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
                 java.util.Collections.singletonList(original), idEmpresa, idPlantilla, fechaPago, prefijo, moraIngresoOriginal));
             for (PrelacionCuotas.Asignacion a : e.getValue()) {
                 PagoPrestamo copia = copiaReimputada(original, cuotaPorId.get(a.idCuota), a.componentes);
-                double moraIngresoCopia = ReclasificacionReimputacion.moraIngresoNuevo(ReclasificacionReimputacion.centavos(PrelacionCuotas.nvl(original.getMoraPagada())),
-                    ReclasificacionReimputacion.centavos(moraIngresoOriginal), ReclasificacionReimputacion.centavos(PrelacionCuotas.nvl(copia.getMoraPagada()))) / 100.0;
+                // N-3b (contador, 28-nov): la mora de la copia va contra 1.4.02 hasta lo que el ⑩ devengo en SU cuota al corte anterior y no cobraron otros pagos; el resto, a ingreso.
+                long moraCopiaCent = ReclasificacionReimputacion.centavos(PrelacionCuotas.nvl(copia.getMoraPagada()));
+                long pendiente = pendienteEn1402PorCuota(a.idCuota, fechaPago, movibles.keySet(), vigentes, pendientes);
+                long ingresoCent = ReclasificacionReimputacion.moraAIngreso(moraCopiaCent, pendiente);
+                pendientes.put(clavePendiente(a.idCuota, fechaPago), Long.valueOf(Math.max(0L, pendiente - (moraCopiaCent - ingresoCent))));
+                double moraIngresoCopia = ingresoCent / 100.0;
                 agrega(deNuevos, modelos, contabilizacionIndividualCreditoService.haberReclasificacion(
                     java.util.Collections.singletonList(copia), idEmpresa, idPlantilla, fechaPago, prefijo, moraIngresoCopia));
             }
@@ -525,6 +530,41 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
             r.lineas.add(d);
         }
         return r;
+    }
+
+    private static String clavePendiente(Long idCuota, LocalDate fechaPago) {
+        return idCuota + "|" + fechaPago.withDayOfMonth(1);
+    }
+
+    /**
+     * N-3b: mora devengada por el ⑩ que sigue en 1.4.02 en la cuota destino al corte anterior al pago (fin del mes anterior al del pago), leida del libro MVIC: devengo del ⑩ (origen
+     * CIERRE, tipo 5, hasta ese corte) menos la mora que otros pagos vigentes de la cuota cobraron contra 1.4.02 (su mora pagada menos su excedente a ingreso, MVIC tipo 5 origen COBRO).
+     * Los pagos que se anulan no cuentan como «otros». Se guarda el saldo que va quedando en {@code pendientes} para que varias copias de la misma cuota no usen dos veces lo mismo.
+     */
+    private long pendienteEn1402PorCuota(Long idCuota, LocalDate fechaPago, java.util.Set<Long> anulados, List<PagoPrestamo> vigentes, Map<String, Long> pendientes) throws Throwable {
+        String clave = clavePendiente(idCuota, fechaPago);
+        Long ya = pendientes.get(clave);
+        if (ya != null) {
+            return ya.longValue();
+        }
+        LocalDate corteAnterior = fechaPago.withDayOfMonth(1).minusDays(1);
+        Double devengado = movimientoInteresCuotaDaoService.selectDevengoMoraCierreHasta(java.util.Collections.singletonList(idCuota), corteAnterior).get(idCuota);
+        double moraOtros = 0.0;
+        double excedenteOtros = 0.0;
+        for (PagoPrestamo p : vigentes) {
+            if (p.getDetallePrestamo() == null || !idCuota.equals(p.getDetallePrestamo().getCodigo()) || anulados.contains(p.getCodigo()) || PrelacionCuotas.nvl(p.getMoraPagada()) <= 0.0) {
+                continue;
+            }
+            moraOtros += PrelacionCuotas.nvl(p.getMoraPagada());
+            for (com.saa.model.crd.MovimientoInteresCuota mv : movimientoInteresCuotaDaoService.selectVigentesPorOrigen("COBRO", p.getCodigo(),
+                    java.util.Collections.singletonList(Long.valueOf(com.saa.rubros.TipoMovimientoInteresCuota.DEVENGO_MORA)))) {
+                excedenteOtros += mv.getValor() != null ? mv.getValor() : 0.0;
+            }
+        }
+        long pendiente = ReclasificacionReimputacion.devengadoPendienteEn1402(ReclasificacionReimputacion.centavos(devengado != null ? devengado : 0.0),
+            ReclasificacionReimputacion.centavos(moraOtros), ReclasificacionReimputacion.centavos(excedenteOtros));
+        pendientes.put(clave, Long.valueOf(pendiente));
+        return pendiente;
     }
 
     private static void agrega(List<ReclasificacionReimputacion.Linea> destino, Map<String, com.saa.model.cnt.DetalleAsiento> modelos,
