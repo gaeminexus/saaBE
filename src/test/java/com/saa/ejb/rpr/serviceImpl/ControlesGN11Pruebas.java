@@ -32,8 +32,29 @@ public class ControlesGN11Pruebas {
     public static void main(String[] args) {
         String p44 = GeneracionG44ServiceImpl.PROPIEDAD_JUBILADOS_AL_CORTE;
         String p45 = SujetoReportadoG45.PROPIEDAD_PENDIENTE_REQUIERE_ACUSE;
+        String p49 = ValidacionEstructurasGServiceImpl.PROPIEDAD_G49_CONTRA_PRESENTADAS;
+        String pAscii = ValidacionEstructurasGServiceImpl.PROPIEDAD_SOLO_ASCII;
         String ant44 = System.getProperty(p44), ant45 = System.getProperty(p45);
+        String ant49 = System.getProperty(p49), antAscii = System.getProperty(pAscii);
         try {
+            System.out.println("(c) saa.rpr.g49ContraPresentadas: apagada por defecto");
+            verifica("el nombre de la propiedad", "saa.rpr.g49ContraPresentadas".equals(p49));
+            System.clearProperty(p49);
+            verifica("sin propiedad: la regla no corre", !ValidacionEstructurasGServiceImpl.g49ContraPresentadasActiva());
+            System.setProperty(p49, "true");
+            verifica("true: la regla corre", ValidacionEstructurasGServiceImpl.g49ContraPresentadasActiva());
+            System.setProperty(p49, "no");
+            verifica("valor que no es booleano: apagada", !ValidacionEstructurasGServiceImpl.g49ContraPresentadasActiva());
+
+            System.out.println("(e) saa.rpr.gSoloAscii: apagada por defecto (ADVERTENCIA), encendida (ERROR)");
+            verifica("el nombre de la propiedad", "saa.rpr.gSoloAscii".equals(pAscii));
+            System.clearProperty(pAscii);
+            verifica("sin propiedad: ADVERTENCIA", !ValidacionEstructurasGServiceImpl.soloAscii());
+            System.setProperty(pAscii, "true");
+            verifica("true: ERROR", ValidacionEstructurasGServiceImpl.soloAscii());
+            System.setProperty(pAscii, "false");
+            verifica("false: ADVERTENCIA", !ValidacionEstructurasGServiceImpl.soloAscii());
+
             System.out.println("(a) saa.rpr.g44JubiladosAlCorte: apagada por defecto");
             verifica("el nombre de la propiedad", "saa.rpr.g44JubiladosAlCorte".equals(p44));
             System.clearProperty(p44);
@@ -78,6 +99,8 @@ public class ControlesGN11Pruebas {
         } finally {
             if (ant44 != null) System.setProperty(p44, ant44); else System.clearProperty(p44);
             if (ant45 != null) System.setProperty(p45, ant45); else System.clearProperty(p45);
+            if (ant49 != null) System.setProperty(p49, ant49); else System.clearProperty(p49);
+            if (antAscii != null) System.setProperty(pAscii, antAscii); else System.clearProperty(pAscii);
         }
 
         System.out.println();

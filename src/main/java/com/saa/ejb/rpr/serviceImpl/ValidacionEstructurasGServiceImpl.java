@@ -427,8 +427,9 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                     "(select min(e.ENTDCDGO) from CRD.ENTD e where e.ENTDNMID = a.CG42IDPR)");
         }
         // (c) la G49 de esta ejecucion no repite una cancelacion ya presentada: en el historico HM49 (G49 presentadas) o en la
-        // CG49 de una ejecucion COMPLETA (estado 3) de un periodo anterior.
-        if (d.containsKey("G49")) {
+        // CG49 de una ejecucion COMPLETA (estado 3) de un periodo anterior (siempre < periodo: nunca el mismo mes). Detras de la
+        // propiedad saa.rpr.g49ContraPresentadas (apagada): HM49 no tiene periodo usable y podria marcar toda la G49 del mes.
+        if (g49ContraPresentadasActiva() && d.containsKey("G49")) {
             regla(obs, d, "G49", "CG49", ObservacionValidacionG.ERROR,
                     "Operación cancelada que ya se canceló en una G49 presentada antes",
                     "(exists (select 1 from RPR.HM49 h where trim(h.HM49NMOP) = trim(x.CG49NMOP))"
@@ -439,6 +440,8 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                     "x.CG49NMOP");
         }
         // (e) formato: cualquier caracter fuera del ASCII imprimible (incluido el tabulador) rompe el TXT. Una observacion por estructura y columna.
+        // Nivel: ADVERTENCIA por defecto; ERROR con saa.rpr.gSoloAscii=true (la Super acepta tildes? sin el manual no se sabe).
+        final String nivelAscii = soloAscii() ? ObservacionValidacionG.ERROR : ObservacionValidacionG.ADVERTENCIA;
         for (String g : ESTRUCTURAS_NUMERICAS) {
             if (!d.containsKey(g)) continue;
             String tabla = "C" + g;
@@ -453,13 +456,29 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                 if (!("VARCHAR2".equals(tipo) || "CHAR".equals(tipo)) || !col.matches("[A-Z0-9_]+")) continue;
                 String condicion = "REGEXP_LIKE(x." + col + ", '[^ -~]')";
                 if (ejemplo != null) {
-                    regla(obs, d, g, tabla, ObservacionValidacionG.ERROR, "Carácter fuera de ASCII en " + col, condicion, ejemplo);
+                    regla(obs, d, g, tabla, nivelAscii, "Carácter fuera de ASCII en " + col, condicion, ejemplo);
                 } else {
-                    reglaSinEjemplos(obs, g, ObservacionValidacionG.ERROR, "Carácter fuera de ASCII en " + col,
+                    reglaSinEjemplos(obs, g, nivelAscii, "Carácter fuera de ASCII en " + col,
                             " from RPR." + tabla + " x where x." + tabla + "EJRD = " + d.get(g) + " and " + condicion);
                 }
             }
         }
+    }
+
+    /** N-11 (c): propiedad de sistema; apagada por defecto. Encendida, corre la regla «G49 contra las G49 presentadas». */
+    public static final String PROPIEDAD_G49_CONTRA_PRESENTADAS = "saa.rpr.g49ContraPresentadas";
+
+    /** N-11 (e): propiedad de sistema; apagada por defecto. Apagada, los caracteres fuera de ASCII son ADVERTENCIA; encendida, ERROR. */
+    public static final String PROPIEDAD_SOLO_ASCII = "saa.rpr.gSoloAscii";
+
+    /** {@code true} si {@link #PROPIEDAD_G49_CONTRA_PRESENTADAS} esta encendida. */
+    public static boolean g49ContraPresentadasActiva() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_G49_CONTRA_PRESENTADAS, "false").trim());
+    }
+
+    /** {@code true} si {@link #PROPIEDAD_SOLO_ASCII} esta encendida. */
+    public static boolean soloAscii() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_SOLO_ASCII, "false").trim());
     }
 
     /** Ejemplo (operacion o codigo de entidad) de las filas de una estructura, o null si no hay una columna de identificacion. */
