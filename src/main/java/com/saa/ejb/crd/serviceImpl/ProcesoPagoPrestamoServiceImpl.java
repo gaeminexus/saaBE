@@ -1455,7 +1455,23 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
             throw new IncomeException(ERR_VALOR_INVALIDO + ": el valor en efectivo no puede ser negativo");
         }
 
-        double valorEnviado = redondear(valorEfectivo + valorAportes);
+        // Tercer componente (fallecimiento, saa.crd.fallecimiento.cuentaPorCobrarHerederos, apagada): el faltante a la cuenta por cobrar a los herederos. Solo por el
+        // cobro CBCR (el asiento lo arma procesarCobro) y se imputa al capital futuro. Con 0 (siempre, apagada) valorEnviado es el de siempre.
+        double valorPorCobrarHerederos = redondear(solicitud.getValorPorCobrarHerederos() != null ? solicitud.getValorPorCobrarHerederos() : 0.0);
+        if (valorPorCobrarHerederos != 0.0) {
+            String errorPorCobrar = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.errorDeLinea("PRECANCELACION", valorPorCobrarHerederos,
+                com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.activa());
+            if (errorPorCobrar == null && solicitud.getIdCobroCredito() == null) {
+                errorPorCobrar = ERR_PARAMETRO_INVALIDO + ": el faltante a la cuenta por cobrar solo se admite por el cobro CBCR de precancelación.";
+            }
+            if (errorPorCobrar == null) {
+                errorPorCobrar = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.errorDeTope(valorPorCobrarHerederos, simulacion.getCapitalFuturo());
+            }
+            if (errorPorCobrar != null) {
+                throw new IncomeException(errorPorCobrar);
+            }
+        }
+        double valorEnviado = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.valorEnviado(valorEfectivo, valorAportes, valorPorCobrarHerederos);
         double valorTotal = simulacion.getValorTotalPrecancelacion();
 
         // D14 (P3-e1): con saa.precancelacion.excedentePorComponente (apagada) lo enviado de MAS se acepta (cubre todo lo exigible a la fecha real) y el sobrante va completo a la cuenta

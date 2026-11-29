@@ -59,6 +59,17 @@ public class DetalleRegistroCobroDTO {
     /** Solo línea de aporte (tipos 11 y 9): {@code true} = sin período de devengo. Nulo o false = comportamiento de siempre. */
     private Boolean sinDevengo;
 
+    /** Solo PRECANCELACION del fallecimiento: el faltante que pasa a la cuenta por cobrar a los herederos (sin dinero). Nulo o 0 = ninguno. */
+    private Double valorPorCobrarHerederos;
+
+    public Double getValorPorCobrarHerederos() {
+        return valorPorCobrarHerederos;
+    }
+
+    public void setValorPorCobrarHerederos(Double valorPorCobrarHerederos) {
+        this.valorPorCobrarHerederos = valorPorCobrarHerederos;
+    }
+
     public String getDestinoExcedente() {
         return destinoExcedente;
     }

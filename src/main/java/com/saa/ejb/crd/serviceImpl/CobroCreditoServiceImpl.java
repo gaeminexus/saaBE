@@ -313,6 +313,9 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             linea.setPeriodoDevengo(lineaSolicitud.getPeriodoDevengo());
             linea.setObservacion(lineaSolicitud.getObservacion());
             copiarDestinoExcedente(linea, lineaSolicitud);
+            if (lineaSolicitud.getValorPorCobrarHerederos() != null && lineaSolicitud.getValorPorCobrarHerederos() != 0.0) {
+                linea.setValorPorCobrar(redondear(lineaSolicitud.getValorPorCobrarHerederos()));
+            }
             if (lineaSolicitud.getIdAcuerdo() != null) {
                 linea.setAcuerdoCondonacion(acuerdoCondonacionDaoService.selectById(lineaSolicitud.getIdAcuerdo(),
                         NombreEntidadesCredito.ACUERDO_CONDONACION));
@@ -520,6 +523,9 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             linea.setPeriodoDevengo(lineaSolicitud.getPeriodoDevengo());
             linea.setObservacion(lineaSolicitud.getObservacion());
             copiarDestinoExcedente(linea, lineaSolicitud);
+            if (lineaSolicitud.getValorPorCobrarHerederos() != null && lineaSolicitud.getValorPorCobrarHerederos() != 0.0) {
+                linea.setValorPorCobrar(redondear(lineaSolicitud.getValorPorCobrarHerederos()));
+            }
             linea = detalleCobroCreditoDaoService.save(linea, null);
 
             // Mismo guardado de aportes que registrarCobro (validar() ya los revisó arriba).
@@ -1589,12 +1595,14 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                     linea.getPrestamo().getCodigo(), cobro.getFecha());
             double valorActual = simulacion.getValorTotalPrecancelacion() != null
                     ? simulacion.getValorTotalPrecancelacion() : 0.0;
-            double valorEnviado = redondear(nvl(linea.getValor()) + totalAportesGuardado);
+            double porCobrarHerederos = redondear(nvl(linea.getValorPorCobrar()));
+            double valorEnviado = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.valorEnviado(nvl(linea.getValor()), totalAportesGuardado, porCobrarHerederos);
             double diferencia = Math.abs(valorActual - valorEnviado);
             String motivoRechazo = null;
             if (diferencia > TOLERANCIA_STALENESS_PRECANCELACION) {
                 motivoRechazo = "Rechazado automáticamente por el sistema: el depósito ($"
                         + linea.getValor() + ") más los aportes ($" + totalAportesGuardado
+                        + (porCobrarHerederos > 0.0 ? ") más la cuenta por cobrar a los herederos ($" + porCobrarHerederos : "")
                         + ") suman $" + valorEnviado + ", que ya no coincide con el valor de"
                         + " precancelación recalculado al procesar ($" + valorActual
                         + "); el préstamo cambió entre el registro y el proceso. Verifique y"
@@ -1638,6 +1646,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             solicitud.setIdPrestamo(linea.getPrestamo().getCodigo());
             solicitud.setValorEfectivo(linea.getValor());
             solicitud.setAportes(aportesParaPrecancelar.isEmpty() ? null : aportesParaPrecancelar);
+            solicitud.setValorPorCobrarHerederos(porCobrarHerederos > 0.0 ? porCobrarHerederos : null);
             solicitud.setUsuario(usuario);
             solicitud.setObservacion(observacionLinea(cobro, linea));
             solicitud.setFecha(cobro.getFecha());
@@ -2649,6 +2658,13 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             // aportes. El valor de la línea sigue siendo SOLO el depósito (obligatorio y > 0,
             // ya validado arriba); el abono total es depósito + Σ aportes y se simula recién
             // al procesar.
+            // Tercer componente del fallecimiento (valorPorCobrarHerederos): solo PRECANCELACION y solo con su propiedad; con 0/nulo no hace nada.
+            String errorPorCobrar = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.errorDeLinea(solicitud.getTipoOperacion(),
+                linea.getValorPorCobrarHerederos() != null ? linea.getValorPorCobrarHerederos() : 0.0,
+                com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.activa());
+            if (errorPorCobrar != null) {
+                throw new IncomeException(errorPorCobrar);
+            }
             if (esPrecancelacion || esAbono) {
                 if (linea.getAportes() != null && !linea.getAportes().isEmpty()) {
                     // Solo valida que el desglose sea sano y financiable AHORA (tipo vigente +
@@ -3110,15 +3126,21 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             aportes += totalAportesDeLinea(detalle);
         }
         aportes = redondear(aportes);
-        if (aportes <= 0.0) {
+        // Fallecimiento (§6.1): el faltante a la cuenta por cobrar a los herederos tampoco es depósito; se imputa al capital futuro igual que los aportes.
+        double porCobrar = 0.0;
+        for (DetalleCobroCredito detalle : detalles) {
+            porCobrar += nvl(detalle.getValorPorCobrar());
+        }
+        porCobrar = redondear(porCobrar);
+        if (aportes <= 0.0 && porCobrar <= 0.0) {
             return new CapitalFuturoCobro(bruto, 0.0);
         }
-        double efectivo = redondear(Math.max(0.0, bruto - aportes));
+        double efectivo = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.capitalFuturoEfectivo(bruto, aportes, porCobrar);
         // Sin corrida previa no hay apertura que cerrar, tampoco por el tramo de los aportes
         // (mismo criterio que agregaCierreAperturaCaminoDirecto). CON corrida, el tramo es
         // max(0, aportes − bruto) también cuando bruto = 0 (no queda capital futuro: los aportes
         // pagaron solo lo abierto, y toda esa parte hay que cerrarla).
-        double tramo = futuroBruto.hayCorrida ? redondear(Math.max(0.0, aportes - bruto)) : 0.0;
+        double tramo = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.tramoAbiertoSinDeposito(bruto, aportes, porCobrar, futuroBruto.hayCorrida);
         System.out.println("CobroCreditoService.calcularCapitalFuturoDelCobro - cobro " + cobro.getCodigo()
                 + ": capital futuro bruto $" + bruto + ", aportes consumidos $" + aportes
                 + " → capital futuro efectivo $" + efectivo + ", tramo abierto pagado con aportes $" + tramo);
@@ -3257,6 +3279,26 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                     }
                     haber.addAll(contabilizacionIndividualCreditoService.lineasCruceAportesConsumidos(
                             idPlantillaAplicacion, desglose, "Cobro " + cobro.getCodigo()));
+                }
+                // Fallecimiento (§6.1): el faltante sin dinero va al DEBE de la cuenta por cobrar a los herederos (plantilla de aplicación, aux1 89); sin su línea o su
+                // cuenta, ni se arma el asiento (nunca una cuenta inventada). Resta del haber neto igual que los aportes consumidos.
+                double porCobrarLinea = redondear(nvl(detalle.getValorPorCobrar()));
+                if (porCobrarLinea > 0.0 && CrdTipoOperacionCobro.PRECANCELACION.equals(tipoOperacion)) {
+                    DetallePlantilla lineaPorCobrar = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantillaAplicacion,
+                            CrdLineaAsiento.CUENTA_POR_COBRAR_HEREDEROS);
+                    if (lineaPorCobrar == null || lineaPorCobrar.getPlanCuenta() == null) {
+                        throw new IncomeException("LINEA_CUENTA_POR_COBRAR_NO_CONFIGURADA: la línea de la cuenta por cobrar a los herederos (aux1="
+                                + CrdLineaAsiento.CUENTA_POR_COBRAR_HEREDEROS + ") de la plantilla de aplicación no existe o no tiene cuenta (semilla 434); el cobro "
+                                + cobro.getCodigo() + " no se puede contabilizar.");
+                    }
+                    DetalleAsiento debePorCobrar = new DetalleAsiento();
+                    debePorCobrar.setPlanCuenta(lineaPorCobrar.getPlanCuenta());
+                    debePorCobrar.setNumeroCuenta(lineaPorCobrar.getPlanCuenta().getCuentaContable());
+                    debePorCobrar.setNombreCuenta(lineaPorCobrar.getPlanCuenta().getNombre());
+                    debePorCobrar.setDescripcion("Cobro " + cobro.getCodigo() + " - faltante a la cuenta por cobrar a los herederos");
+                    debePorCobrar.setValorDebe(porCobrarLinea);
+                    debePorCobrar.setValorHaber(0.0);
+                    haber.add(debePorCobrar);
                 }
             } else if (CrdTipoOperacionCobro.ACUERDO_CONDONACION.equals(tipoOperacion)
                     && detalle.getAcuerdoCondonacion() != null) {

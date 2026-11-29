@@ -109,6 +109,11 @@ public class DetalleCobroCredito implements Serializable {
     @Column(name = "DCBCSDVG")
     private Long sinDevengo;
 
+    /** Precancelación del fallecimiento: el faltante que pasa a la cuenta por cobrar a los herederos (sin dinero). NULL o 0 = ninguno. DDL crd/sql/436. */
+    @Basic
+    @Column(name = "DCBCVLPC")
+    private Double valorPorCobrar;
+
     // ============================================================
     // Getters y Setters
     // ============================================================
@@ -215,6 +220,14 @@ public class DetalleCobroCredito implements Serializable {
 
     public void setIdPagoProgramado(Long idPagoProgramado) {
         this.idPagoProgramado = idPagoProgramado;
+    }
+
+    public Double getValorPorCobrar() {
+        return valorPorCobrar;
+    }
+
+    public void setValorPorCobrar(Double valorPorCobrar) {
+        this.valorPorCobrar = valorPorCobrar;
     }
 
     public Long getSinDevengo() {
