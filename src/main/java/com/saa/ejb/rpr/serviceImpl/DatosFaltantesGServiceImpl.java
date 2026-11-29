@@ -45,6 +45,19 @@ public class DatosFaltantesGServiceImpl implements DatosFaltantesGService {
     @EJB private AporteDaoService aporteDaoService;
     @EJB private HistoricoG44Service historicoG44Service;
 
+    /** L-6: consulta de lectura (se verifica su balance de parentesis en las pruebas). */
+    static final String SQL_CABECERA = "select EJRCMESS, EJRCANOO from RPR.EJRC where EJRCCDGO = :e";
+    /** L-6: consulta de lectura (se verifica su balance de parentesis en las pruebas). */
+    static final String SQL_DETALLES = "select EJRDTPRP, EJRDCDGO from RPR.EJRD where EJRCCDGO = :e";
+    /** L-6: consulta de lectura (se verifica su balance de parentesis en las pruebas). */
+    static final String SQL_G41 = "select distinct CG41IDPR from RPR.CG41 where CG41EJRD = :d";
+    /** L-6: consulta de lectura (se verifica su balance de parentesis en las pruebas). */
+    static final String SQL_G45 = "select distinct CG45IDSJ from RPR.CG45 where CG45EJRD = :d";
+    /** L-6: consulta de lectura (se verifica su balance de parentesis en las pruebas). */
+    static final String SQL_G43 = "select CG43IDPR, CG43FCLQ from RPR.CG43 where CG43EJRD = :d";
+    /** L-6: consulta de lectura (se verifica su balance de parentesis en las pruebas). */
+    static final String SQL_G44 = "select distinct CG44IDJB from RPR.CG44 where CG44EJRD = :d";
+
     /** Fecha mínima aceptada: el SAA guarda 01/01/1800 y 01/01/1900 cuando falta el dato. */
     private static final LocalDate FECHA_MINIMA = LocalDate.of(1901, 1, 1);
 
@@ -63,12 +76,12 @@ public class DatosFaltantesGServiceImpl implements DatosFaltantesGService {
         cacheExter.clear();
         cacheParticipe.clear();
 
-        Object[] cab = (Object[]) em.createNativeQuery("select EJRCMESS, EJRCANOO from RPR.EJRC where EJRCCDGO = :e")
+        Object[] cab = (Object[]) em.createNativeQuery(SQL_CABECERA)
                 .setParameter("e", codigoEjecucion).getSingleResult();
         Long mes = ((Number) cab[0]).longValue();
         Long anio = ((Number) cab[1]).longValue();
         Map<String, Long> detalles = new HashMap<>();
-        for (Object[] f : (List<Object[]>) em.createNativeQuery("select EJRDTPRP, EJRDCDGO from RPR.EJRD where EJRCCDGO = :e")
+        for (Object[] f : (List<Object[]>) em.createNativeQuery(SQL_DETALLES)
                 .setParameter("e", codigoEjecucion).getResultList()) {
             detalles.put(String.valueOf(f[0]).trim(), ((Number) f[1]).longValue());
         }
@@ -77,28 +90,28 @@ public class DatosFaltantesGServiceImpl implements DatosFaltantesGService {
 
         // ---- G41: sujetos de la CG41 ----
         if (detalles.containsKey("G41")) {
-            for (Object id : (List<Object>) em.createNativeQuery("select distinct CG41IDPR from RPR.CG41 where CG41EJRD = :d")
+            for (Object id : (List<Object>) em.createNativeQuery(SQL_G41)
                     .setParameter("d", detalles.get("G41")).getResultList()) {
                 datosPersonales(hallazgos, "G41", id, true);
             }
         }
         // ---- G45: sujetos de la CG45 ----
         if (detalles.containsKey("G45")) {
-            for (Object id : (List<Object>) em.createNativeQuery("select distinct CG45IDSJ from RPR.CG45 where CG45EJRD = :d")
+            for (Object id : (List<Object>) em.createNativeQuery(SQL_G45)
                     .setParameter("d", detalles.get("G45")).getResultList()) {
                 datosPersonales(hallazgos, "G45", id, false);
             }
         }
         // ---- G43: sujetos de la CG43 con su fecha de liquidación ----
         if (detalles.containsKey("G43")) {
-            for (Object[] f : (List<Object[]>) em.createNativeQuery("select CG43IDPR, CG43FCLQ from RPR.CG43 where CG43EJRD = :d")
+            for (Object[] f : (List<Object[]>) em.createNativeQuery(SQL_G43)
                     .setParameter("d", detalles.get("G43")).getResultList()) {
                 fechaSalida(hallazgos, f[0], aFecha(f[1]));
             }
         }
         // ---- G44: sujetos de la CG44 ----
         if (detalles.containsKey("G44")) {
-            for (Object id : (List<Object>) em.createNativeQuery("select distinct CG44IDJB from RPR.CG44 where CG44EJRD = :d")
+            for (Object id : (List<Object>) em.createNativeQuery(SQL_G44)
                     .setParameter("d", detalles.get("G44")).getResultList()) {
                 fechaJubilacion(hallazgos, id);
             }
