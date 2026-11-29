@@ -111,6 +111,9 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
     private static final int AUX1_SEGURO_PRENDARIO = 43;
 
     @EJB
+    private com.saa.ejb.cnt.service.NovedadAutomaticaService novedadAutomaticaService;
+
+    @EJB
     private CargaArchivoService cargaArchivoService;
 
     /** Resuelve el último día del mes de carga — fecha de EFECTO de asientos y pagos de esta
@@ -567,8 +570,42 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
         resultado.setValorAsiento(totalTransferencias);
         resultado.setContabilidadActiva(Boolean.TRUE);
         resultado.setMensaje("Recepción confirmada y asiento transitorio generado."
-                + (excedenteOtrosIngresos > 0.0 ? " Excedente sin dueño de $" + excedenteOtrosIngresos + " llevado a otros ingresos (D-218); motivo: " + solicitud.getMotivoExcedente().trim() + "." : ""));
+                + (excedenteOtrosIngresos > 0.0 ? " Excedente sin dueño de $" + excedenteOtrosIngresos + " llevado a otros ingresos (D-218); motivo: " + solicitud.getMotivoExcedente().trim() + "." : "")
+                + novedadDeExcedenteN14(excedenteOtrosIngresos, idCarga, idEmpresa, asiento.getCodigo(), fechaAsiento, solicitud));
         return resultado;
+    }
+
+    /** N-14 + C25-auto: la novedad C25 del excedente sin dueño (una por carga), si saa.novedades.c25Automatica esta encendida. Devuelve el texto para el mensaje; nunca lanza. */
+    private String novedadDeExcedenteN14(double excedente, Long idCarga, Long idEmpresa, Long idAsiento, LocalDate fechaAsiento, com.saa.ejb.crd.service.dto.SolicitudConfirmarRecepcion solicitud) {
+        try {
+            if (excedente <= 0.0 || !com.saa.ejb.cnt.service.ReglaNovedadAutomatica.activa()) {
+                return "";
+            }
+            com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica s = new com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica();
+            s.setIdEmpresa(idEmpresa);
+            s.setAnio(fechaAsiento.getYear());
+            s.setMes(fechaAsiento.getMonthValue());
+            s.setModulo("CREDITO");
+            s.setTipo("CONFIRMACION");
+            s.setArea("CONTABILIDAD");
+            s.setTitulo("Excedente sin dueño de la carga " + idCarga + " llevado a otros ingresos (D-218)");
+            s.setTexto("Excedente sin dueño de $" + excedente + " llevado a otros ingresos en la recepción de la carga " + idCarga + " (asiento " + idAsiento + "). Motivo: "
+                    + (solicitud != null && solicitud.getMotivoExcedente() != null ? solicitud.getMotivoExcedente().trim() : "") + ".");
+            s.setValor(excedente);
+            s.setPrefijoCodigo("N14");
+            s.setClaveIdempotencia("N14:carga:" + idCarga);
+            s.setReferenciaManual("asiento " + idAsiento + " (carga " + idCarga + ")");
+            s.setTipoReferencia("CARGA");
+            s.setReferencia(String.valueOf(idCarga));
+            s.setUsuario(solicitud != null ? solicitud.getUsuario() : null);
+            s.getAsientos().add(idAsiento);
+            s.getFuentes().add("Carga Petro " + idCarga);
+            com.saa.ejb.cnt.service.dto.ResultadoNovedadAutomatica r = novedadAutomaticaService.crear(s);
+            return r != null && !r.isDesactivada() && r.getMensaje() != null && !r.getMensaje().isEmpty() ? " N-14: " + r.getMensaje() : "";
+        } catch (Throwable e) {
+            System.out.println("N-14 + C25-auto: la novedad no se pidió (la confirmación sigue): " + e);
+            return "";
+        }
     }
 
     @Override
