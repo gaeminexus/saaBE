@@ -752,6 +752,31 @@ public class DestinoExcedentePruebas {
         System.clearProperty(P);
     }
 
+    /** Los rechazos del destino del excedente llevan un código y el REST los traduce a 400 o 409. */
+    static void codigosHttp() {
+        String[][] t = {
+            {"DESTINO_EXCEDENTE_DESCONOCIDO", "400", "400"}, {"DEVOLUCION_DUPLICADA", "400", "400"},
+            {"DEVOLUCION_CON_CAMPOS", "400", "400"}, {"SIN_DEVENGO_TIPO_NO_ADMITIDO", "400", "400"},
+            {"SIN_DEVENGO_CON_PERIODO", "400", "400"}, {"TIPO_APORTE_NO_DEL_PARTICIPE", "400", "400"},
+            {"SIN_DEVENGO_FUERA_DE_APORTE", "400", "400"}, {"TIPO_APORTE_REPETIDO", "400", "400"},
+            {"COBRO_SOLO_DEVOLUCION", "400", "409"},
+            {"DESTINO_EXCEDENTE_NO_HABILITADO", "409", "409"}, {"DEVOLUCION_REQUIERE_CONTABILIDAD", "409", "409"},
+            {"LINEA_DEVOLUCION_NO_CONFIGURADA", "409", "409"}, {"PRODUCTO_PAGO_DEVOLUCION_NO_RESUELTO", "409", "409"},
+            {"DEVOLUCION_YA_PAGADA", "409", "409"}, {"DEVOLUCION_EN_ARCHIVO", "409", "409"}};
+        for (String[] f : t) {
+            verifica(f[0] + ": registrar/reenviar " + f[1], Integer.valueOf(f[1]).equals(CrdDestinoExcedente.estadoHttp(f[0] + ": texto", false)));
+            verifica(f[0] + ": procesar/anular/reversar " + f[2], Integer.valueOf(f[2]).equals(CrdDestinoExcedente.estadoHttp(f[0] + ": texto", true)));
+        }
+        verifica("sin código: null", CrdDestinoExcedente.estadoHttp("El cobro no existe", true) == null);
+        verifica("null: null", CrdDestinoExcedente.estadoHttp(null, false) == null);
+        verifica("FECHA_AFECTACION_FUTURA no es del destino", CrdDestinoExcedente.estadoHttp("FECHA_AFECTACION_FUTURA: x", false) == null);
+        verifica("POSIBLE_COBRO_DUPLICADO no es del destino", CrdDestinoExcedente.estadoHttp("POSIBLE_COBRO_DUPLICADO: x", true) == null);
+        verifica("el asiento que no cuadra sigue en 500", CrdDestinoExcedente.estadoHttp("El asiento definitivo del cobro 1 con devolución no cuadra: DEBE", true) == null);
+        verifica("motivo de orden pagada con código", CobroCreditoServiceImpl.motivoOrdenDevolucionNoReversable(1L, 2L, com.saa.rubros.EstadoPagoProgramado.CONFIRMADO).startsWith("DEVOLUCION_YA_PAGADA:"));
+        verifica("motivo de orden en archivo con código", CobroCreditoServiceImpl.motivoOrdenDevolucionNoReversable(1L, 2L, com.saa.rubros.EstadoPagoProgramado.EN_ARCHIVO).startsWith("DEVOLUCION_EN_ARCHIVO:"));
+        verifica("orden por aprobar no impide reversar", CobroCreditoServiceImpl.motivoOrdenDevolucionNoReversable(1L, 2L, com.saa.rubros.EstadoPagoProgramado.POR_APROBAR) == null);
+    }
+
     public static void main(String[] args) throws Throwable {
         try {
             caso1();
@@ -763,6 +788,7 @@ public class DestinoExcedentePruebas {
             caso9();
             caso10();
             contabilidadInactiva();
+            codigosHttp();
         } finally {
             System.clearProperty(P);
         }

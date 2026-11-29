@@ -939,7 +939,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             }
             String destino = linea.getDestinoExcedente();
             if (destino != null && !destino.trim().isEmpty() && !CrdDestinoExcedente.DEVOLUCION.equals(destino)) {
-                throw new IncomeException("Destino de excedente no reconocido: '" + destino + "'; el único destino admitido es "
+                throw new IncomeException("DESTINO_EXCEDENTE_DESCONOCIDO: Destino de excedente no reconocido: '" + destino + "'; el único destino admitido es "
                         + CrdDestinoExcedente.DEVOLUCION + ".");
             }
             if (esLineaDevolucion(linea)) {
@@ -959,10 +959,10 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                     + " habilitado.");
         }
         if (devoluciones > 1) {
-            throw new IncomeException("El cobro admite como máximo una línea de devolución");
+            throw new IncomeException("DEVOLUCION_DUPLICADA: El cobro admite como máximo una línea de devolución");
         }
         if (devoluciones == 1 && otras == 0) {
-            throw new IncomeException("Un cobro no puede ser solo devolución: debe tener al menos otra línea (préstamo o aporte)");
+            throw new IncomeException("COBRO_SOLO_DEVOLUCION: Un cobro no puede ser solo devolución: debe tener al menos otra línea (préstamo o aporte)");
         }
         for (DetalleRegistroCobroDTO linea : detalles) {
             if (!esLineaDevolucion(linea)) {
@@ -972,7 +972,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                     || linea.getIdAcuerdo() != null || linea.getModalidad() != null || Boolean.TRUE.equals(linea.getSinDevengo())
                     || linea.getRegenerarTabla() != null || linea.getNumeroCuotaAbono() != null
                     || (linea.getAportes() != null && !linea.getAportes().isEmpty())) {
-                throw new IncomeException("La línea de devolución no lleva préstamo, tipo de aporte, período de devengo, acuerdo, modalidad,"
+                throw new IncomeException("DEVOLUCION_CON_CAMPOS: La línea de devolución no lleva préstamo, tipo de aporte, período de devengo, acuerdo, modalidad,"
                         + " aportes consumidos ni sinDevengo: es solo el valor que se devuelve");
             }
         }
@@ -982,14 +982,14 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
     private void validarAporteSinDevengo(DetalleRegistroCobroDTO linea, TipoAporte tipoAporte, Entidad entidad) throws Throwable {
         long idTipo = linea.getIdTipoAporte().longValue();
         if (idTipo != TIPO_APORTE_CESANTIA && idTipo != TIPO_APORTE_JUBILACION) {
-            throw new IncomeException("El aporte sin devengo solo admite los tipos " + TIPO_APORTE_CESANTIA + " (cesantía) y "
+            throw new IncomeException("SIN_DEVENGO_TIPO_NO_ADMITIDO: El aporte sin devengo solo admite los tipos " + TIPO_APORTE_CESANTIA + " (cesantía) y "
                     + TIPO_APORTE_JUBILACION + " (jubilación); el tipo " + idTipo + " (" + tipoAporte.getNombre() + ") no se puede");
         }
         if (linea.getPeriodoDevengo() != null) {
-            throw new IncomeException("Una línea de aporte lleva período de devengo o sinDevengo, no las dos cosas");
+            throw new IncomeException("SIN_DEVENGO_CON_PERIODO: Una línea de aporte lleva período de devengo o sinDevengo, no las dos cosas");
         }
         if (!aporteDaoService.participeTieneTipoAporte(entidad.getCodigo(), Long.valueOf(idTipo))) {
-            throw new IncomeException("El partícipe " + entidad.getCodigo() + " no tiene el tipo de aporte " + idTipo + " ("
+            throw new IncomeException("TIPO_APORTE_NO_DEL_PARTICIPE: El partícipe " + entidad.getCodigo() + " no tiene el tipo de aporte " + idTipo + " ("
                     + tipoAporte.getNombre() + "); no se le puede registrar un aporte sin devengo de ese tipo");
         }
     }
@@ -1045,10 +1045,10 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
     /** Motivo por el que la orden de una devolución NO permite reversar el cobro (ya se pagó o está en un archivo del banco); {@code null} si sí. */
     static String motivoOrdenDevolucionNoReversable(Long idCobro, Long idOrden, int estadoOrden) {
         if (estadoOrden == com.saa.rubros.EstadoPagoProgramado.CONFIRMADO) {
-            return "La devolución del cobro " + idCobro + " ya se pagó (orden " + idOrden + "). Primero se reversa el pago en Tesorería.";
+            return "DEVOLUCION_YA_PAGADA: La devolución del cobro " + idCobro + " ya se pagó (orden " + idOrden + "). Primero se reversa el pago en Tesorería.";
         }
         if (estadoOrden == com.saa.rubros.EstadoPagoProgramado.EN_ARCHIVO) {
-            return "La devolución del cobro " + idCobro + " está en un archivo enviado al banco (orden " + idOrden
+            return "DEVOLUCION_EN_ARCHIVO: La devolución del cobro " + idCobro + " está en un archivo enviado al banco (orden " + idOrden
                     + "). Primero se procesa la respuesta del banco o se saca la orden del archivo en Tesorería.";
         }
         return null;
@@ -1438,7 +1438,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         List<DetalleCobroCredito> detalles = sinDevolucion(lineasDelCobro);
         List<DetalleCobroCredito> lineasDevolucion = soloDevolucion(lineasDelCobro);
         if (detalles.isEmpty()) {
-            throw new IncomeException("El cobro " + idCobro + " no tiene líneas aparte de la devolución: un cobro no puede ser solo devolución");
+            throw new IncomeException("COBRO_SOLO_DEVOLUCION: El cobro " + idCobro + " no tiene líneas aparte de la devolución: un cobro no puede ser solo devolución");
         }
         double devolucionTotal = redondear(sumaValores(lineasDevolucion));
         DetallePlantilla lineaDevolucionPlantilla = null;
@@ -1458,7 +1458,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             lineaDevolucionPlantilla = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantillaDevolucion,
                     CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE);
             if (lineaDevolucionPlantilla == null || lineaDevolucionPlantilla.getPlanCuenta() == null) {
-                throw new IncomeException("La línea de devolución al partícipe (aux1=" + CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE
+                throw new IncomeException("LINEA_DEVOLUCION_NO_CONFIGURADA: La línea de devolución al partícipe (aux1=" + CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE
                         + ") de la plantilla de aplicación no existe o no tiene cuenta; no se puede procesar la devolución del cobro " + idCobro + ".");
             }
             idProductoDevolucion = productoPagoParametroService.resolver(
@@ -2483,7 +2483,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 // tipo son un error de la pantalla; lineaEsAporte ya filtra las líneas de
                 // préstamo de COBRO_MIXTO, así que el Set nunca las ve.
                 if (!tiposAporteVistos.add(linea.getIdTipoAporte())) {
-                    throw new IncomeException("El tipo de aporte " + linea.getIdTipoAporte()
+                    throw new IncomeException("TIPO_APORTE_REPETIDO: El tipo de aporte " + linea.getIdTipoAporte()
                             + " está repetido en más de una línea del cobro; cada tipo de aporte"
                             + " va en una sola línea");
                 }
@@ -2561,7 +2561,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                             + " REGISTRO_APORTE");
                 }
                 if (Boolean.TRUE.equals(linea.getSinDevengo())) {
-                    throw new IncomeException("sinDevengo solo aplica a una línea de aporte (tipo de aporte 11 o 9)");
+                    throw new IncomeException("SIN_DEVENGO_FUERA_DE_APORTE: sinDevengo solo aplica a una línea de aporte (tipo de aporte 11 o 9)");
                 }
 
                 if (esAcuerdo) {
@@ -3286,7 +3286,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         // Destino elegible del excedente: H a la línea 61 (pasivo de devolución al partícipe), FORZADA al haber.
         if (devolucion > 0.0) {
             if (lineaDevolucion == null || lineaDevolucion.getPlanCuenta() == null) {
-                throw new IncomeException("La línea de devolución al partícipe (aux1=" + CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE
+                throw new IncomeException("LINEA_DEVOLUCION_NO_CONFIGURADA: La línea de devolución al partícipe (aux1=" + CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE
                         + ") de la plantilla de aplicación no existe o no tiene cuenta; el cobro " + cobro.getCodigo() + " no se puede contabilizar.");
             }
             DetalleAsiento haberDevolucion = new DetalleAsiento();
