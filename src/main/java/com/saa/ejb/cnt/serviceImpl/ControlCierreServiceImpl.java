@@ -91,12 +91,25 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         controles.add(controlSemaforoCompletoService.controlEstadosVsB17(idEmpresa, corte));
         controles.add(controlSemaforoCompletoService.controlFlujoVsB17(idEmpresa, corte));
         controles.addAll(controlSemaforoCompletoService.controlesInformesVsB17YG(idEmpresa, corte));
+        // N-7 (equipo 2): PGPC devengados sin su debito de fondo (aporte tipo 23). ERROR si hay alguno; si no se puede medir, ADVERTENCIA.
+        controles.add(controlPgpcSinDebitoFondo(idEmpresa, anio, mes));
         return controles;
     }
 
     /** N-13 - estados financieros, flujo y CPRM/CCPM contra el B17 y las G (controles ESFO_VS_B17, FLUJO_VS_B17, CPRM_VS_B17_G42, CCPM_VS_B17_G48). */
     @EJB
     private com.saa.ejb.cnt.service.ControlSemaforoCompletoService controlSemaforoCompletoService;
+
+    /** N-7 (equipo 2) - pensiones: PGPC sin debito de fondo (control PGPC_SIN_DEBITO_FONDO). */
+    @EJB
+    private com.saa.ejb.crd.service.ControlPensionFondoService controlPensionFondoService;
+
+    /** N-9 (equipo 2) - bancos contra la conciliacion cerrada del mes (detras de saa.bancos.semaforoContraConciliacion). */
+    @EJB
+    private com.saa.ejb.tsr.service.ControlBancosConciliacionService controlBancosConciliacionService;
+
+    /** Propiedad (apagada por defecto): el control BANCO_<cuenta> compara contra la conciliacion cerrada en vez del saldo bruto del extracto. */
+    static final String PROPIEDAD_BANCOS_CONTRA_CONCILIACION = "saa.bancos.semaforoContraConciliacion";
 
     /** C48 — cuotas 7 sin fecha de pago (grupo CARTERA del semáforo). */
     @EJB
@@ -402,6 +415,10 @@ public class ControlCierreServiceImpl implements ControlCierreService {
 
     private void controlesBancos(List<ControlCierre> controles, Long idEmpresa, Long anio, Long mes, LocalDate corte,
             LocalDate corteSig) {
+        // N-9 (equipo 2): con la propiedad encendida, el criterio es la conciliacion CERRADA del mes (un cheque en transito ya no da ERROR eterno). Apagada, como siempre.
+        if (Boolean.getBoolean(PROPIEDAD_BANCOS_CONTRA_CONCILIACION) && controlesBancosConciliacion(controles, idEmpresa, anio, mes, corte)) {
+            return;
+        }
         // Cuentas bancarias reales (C12: TSR.BNCO.BNCOREAL = 1) activas, con su cuenta contable. El extracto
         // vigente (EXBCESTD = 1) del período del mes con la fecha "hasta" más reciente; a igualdad, el último cargado.
         Query q = em.createNativeQuery(
@@ -452,6 +469,78 @@ public class ControlCierreServiceImpl implements ControlCierreService {
             }
             controles.add(c);
         }
+    }
+
+    /**
+     * N-9: un control BANCO_<cuenta> por cuenta bancaria real, con el resultado de {@code ControlBancosConciliacionService}: ERROR_DIFERENCIA = ERROR; SIN_CONCILIACION_CERRADA = ADVERTENCIA (para
+     * que el candado no bloquee un mes aun sin conciliar); OK = OK. Si el saldo mayorizado y el saldo por asientos difieren, el detalle lo dice (es un hallazgo). Devuelve {@code false} si
+     * el servicio no pudo medir (se cae al criterio de siempre).
+     */
+    private boolean controlesBancosConciliacion(List<ControlCierre> controles, Long idEmpresa, Long anio, Long mes, LocalDate corte) {
+        List<com.saa.model.tsr.ResultadoBancoConciliacion> filas;
+        try {
+            filas = controlBancosConciliacionService.evaluar(idEmpresa, anio, mes);
+        } catch (Throwable e) {
+            System.err.println("ControlCierre.controlesBancosConciliacion: " + e.getMessage());
+            return false;
+        }
+        if (filas == null || filas.isEmpty()) {
+            return false;
+        }
+        for (com.saa.model.tsr.ResultadoBancoConciliacion r : filas) {
+            String cuenta = r.getCuentaContable() != null ? r.getCuentaContable() : "?";
+            double contable = r.getSaldoContable() != null ? r.getSaldoContable() : 0D;
+            ControlCierre c = new ControlCierre("BANCOS", "BANCO_" + cuenta,
+                    "Banco " + cuenta + " (cuenta bancaria " + r.getIdCuentaBancaria() + "): saldo contable vs conciliación cerrada al " + corte);
+            c.setValor(redondea(contable));
+            String hallazgo = "";
+            if (r.getSaldoContableControl() != null && Math.abs(r.getSaldoContableControl() - contable) > TOLERANCIA) {
+                hallazgo = " Diferencia entre saldo mayorizado y saldo por asientos: " + fmt(contable - r.getSaldoContableControl())
+                        + " (mayorizado " + fmt(contable) + ", por asientos " + fmt(r.getSaldoContableControl()) + ").";
+            }
+            if (com.saa.model.tsr.ResultadoBancoConciliacion.OK.equals(r.getResultado())) {
+                c.setEsperado(redondea(r.getSaldoConciliado() != null ? r.getSaldoConciliado() : contable));
+                c.setDiferencia(0D);
+                c.setEstado(ControlCierre.OK);
+                c.setDetalle("Saldo contable " + fmt(contable) + " = saldo en libros de la conciliación cerrada " + r.getConciliacion() + "." + hallazgo);
+            } else if (com.saa.model.tsr.ResultadoBancoConciliacion.ERROR_DIFERENCIA.equals(r.getResultado())) {
+                double conciliado = r.getSaldoConciliado() != null ? r.getSaldoConciliado() : 0D;
+                c.setEsperado(redondea(conciliado));
+                c.setDiferencia(redondea(r.getDiferencia() != null ? r.getDiferencia() : contable - conciliado));
+                c.setEstado(ControlCierre.ERROR);
+                c.setDetalle("Saldo contable " + fmt(contable) + " distinto del saldo en libros de la conciliación cerrada " + r.getConciliacion() + " (" + fmt(conciliado)
+                        + "), diferencia " + fmt(r.getDiferencia() != null ? r.getDiferencia() : contable - conciliado) + "." + hallazgo);
+            } else {
+                c.setEstado(ControlCierre.ADVERTENCIA);
+                c.setDetalle("Sin conciliación cerrada del mes " + anio + "-" + dos(mes) + (r.getEstadoConciliacion() != null ? " (la más reciente está en estado " + r.getEstadoConciliacion() + ")" : "")
+                        + ". Saldo contable " + fmt(contable) + "." + hallazgo);
+            }
+            controles.add(c);
+        }
+        return true;
+    }
+
+    /** N-7: PGPC devengados sin su debito de fondo. ERROR si cantidad > 0; ADVERTENCIA «no se pudo medir» si el servicio falla. */
+    private ControlCierre controlPgpcSinDebitoFondo(Long idEmpresa, Long anio, Long mes) {
+        ControlCierre c = new ControlCierre("PENSIONES", "PGPC_SIN_DEBITO_FONDO", "Pensiones devengadas del mes sin su débito de fondo (aporte tipo 23)");
+        try {
+            com.saa.ejb.crd.service.dto.ResultadoControlPgpcFondo r = controlPensionFondoService.pgpcSinDebitoDeFondo(idEmpresa, anio, mes);
+            c.setValor(Double.valueOf(r.getValorTotal()));
+            c.setEsperado(0D);
+            c.setDiferencia(Double.valueOf(r.getValorTotal()));
+            if (r.getCantidad() > 0) {
+                c.setEstado(ControlCierre.ERROR);
+                c.setDetalle(r.getCantidad() + " PGPC devengado(s) en " + anio + "-" + dos(mes) + " sin débito de fondo, por " + fmt(r.getValorTotal()) + ". Ejemplos (PGPC): "
+                        + r.getEjemplos() + ". Ver N7-PENSIONES-REVERSO-DEVENGO-Y-CONTROL.md.");
+            } else {
+                c.setEstado(ControlCierre.OK);
+                c.setDetalle("Todo PGPC devengado de " + anio + "-" + dos(mes) + " tiene su débito de fondo.");
+            }
+        } catch (Throwable e) {
+            c.setEstado(ControlCierre.ADVERTENCIA);
+            c.setDetalle("No se pudo medir: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+        }
+        return c;
     }
 
     // =====================================================================
