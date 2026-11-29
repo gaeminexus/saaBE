@@ -36,4 +36,7 @@ public interface ContratoEmpleadoDaoService  extends EntityDao<ContratoEmpleado>
 	 */
 	List<ContratoEmpleado> selectActivosEnPeriodo(Long idEmpresa, java.time.LocalDate desde,
 			java.time.LocalDate hasta) throws Throwable;
+
+	/** El contrato por su codigo, o null si no existe (el {@code selectById} generico lanza NoResultException). */
+	ContratoEmpleado selectByIdONulo(Long id) throws Throwable;
 }

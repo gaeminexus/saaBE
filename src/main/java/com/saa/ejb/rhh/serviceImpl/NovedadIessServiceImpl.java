@@ -237,6 +237,27 @@ public class NovedadIessServiceImpl implements NovedadIessService {
 	}
 
 	/* (non-Javadoc)
+	 * @see com.saa.ejb.rhh.service.NovedadIessService#verificarGeneracionVariacion(java.lang.Long, java.time.LocalDate)
+	 */
+	@Override
+	@TransactionAttribute(TransactionAttributeType.SUPPORTS)
+	public String verificarGeneracionVariacion(Long idContrato) {
+		try {
+			if (idContrato == null || contratoEmpleadoDaoService.selectByIdONulo(idContrato) == null) {
+				return "no existe el contrato " + idContrato;
+			}
+			Object[] plazo = novedadIessDaoService.selectDetalleRubro(Rubros.RHH_TIPO_NOVEDAD_IESS, RhhTipoNovedadIess.VARIACION_POR_EXTRAS);
+			if (plazo == null || plazo[0] == null) {
+				return "no esta parametrizado el plazo legal de la variacion por extras (tipo " + RhhTipoNovedadIess.VARIACION_POR_EXTRAS
+						+ ") en el rubro " + Rubros.RHH_TIPO_NOVEDAD_IESS + ": debe haber exactamente una fila con su valor numerico";
+			}
+			return null;
+		} catch (Throwable e) {
+			return "no se pudo verificar la parametrizacion: " + e.getMessage();
+		}
+	}
+
+	/* (non-Javadoc)
 	 * @see com.saa.ejb.rhh.service.NovedadIessService#anularVariacionPorExtrasPendiente(java.lang.Long, java.time.LocalDate, java.time.LocalDate, java.lang.String)
 	 */
 	@Override
@@ -473,7 +494,7 @@ public class NovedadIessServiceImpl implements NovedadIessService {
 	 * @throws Throwable	: IncomeException si no existe
 	 */
 	private NovedadIess recuperaNovedad(Long idNovedad) throws Throwable {
-		NovedadIess novedad = novedadIessDaoService.selectById(idNovedad, NombreEntidadesRhh.NOVEDAD_IESS);
+		NovedadIess novedad = novedadIessDaoService.selectByIdONulo(idNovedad);
 		if (novedad == null) {
 			throw new IncomeException("No existe la novedad IESS " + idNovedad + ".");
 		}
@@ -599,9 +620,9 @@ public class NovedadIessServiceImpl implements NovedadIessService {
 	 */
 	private String causaVariacionPorDefecto() {
 		try {
-			return detalleRubroDaoService.selectValorStringByRubAltDetAlt(
-					Rubros.RHH_CAUSA_VARIACION_IESS,
+			Object[] detalleRubro = novedadIessDaoService.selectDetalleRubro(Rubros.RHH_CAUSA_VARIACION_IESS,
 					RhhCausaVariacionIess.OTROS_INGRESOS_IMPONIBLES_NO_PERMANENTES);
+			return detalleRubro != null ? (String) detalleRubro[1] : null;
 		} catch (Throwable e) {
 			System.out.println("Aviso: no se pudo leer la causa de variacion por defecto del rubro "
 					+ Rubros.RHH_CAUSA_VARIACION_IESS + "; la novedad queda sin causa y el exportador"
@@ -618,8 +639,8 @@ public class NovedadIessServiceImpl implements NovedadIessService {
 	 * @throws Throwable	: IncomeException si no existe
 	 */
 	private ContratoEmpleado recuperaContrato(Long idContrato) throws Throwable {
-		ContratoEmpleado contrato = contratoEmpleadoDaoService.selectById(idContrato,
-				NombreEntidadesRhh.CONTRATO_EMPLEADO);
+		// selectByIdONulo (getResultList): el selectById generico lanza NoResultException y, al salir del EJB DAO, marca la transaccion rollback-only.
+		ContratoEmpleado contrato = contratoEmpleadoDaoService.selectByIdONulo(idContrato);
 		if (contrato == null) {
 			throw new IncomeException("No existe el contrato " + idContrato
 					+ ", no se puede generar la novedad para el IESS.");
@@ -662,14 +683,14 @@ public class NovedadIessServiceImpl implements NovedadIessService {
 			return null;
 		}
 		Double plazoDias;
-		try {
-			plazoDias = detalleRubroDaoService.selectValorNumericoByRubAltDetAlt(
-					Rubros.RHH_TIPO_NOVEDAD_IESS, tipoNovedad);
-		} catch (Throwable e) {
+		// selectDetalleRubro (getResultList): sin fila o con mas de una devuelve null en vez de lanzar desde el EJB DAO (rollback-only).
+		Object[] detalleRubro = novedadIessDaoService.selectDetalleRubro(Rubros.RHH_TIPO_NOVEDAD_IESS, tipoNovedad);
+		if (detalleRubro == null) {
 			throw new IncomeException("No esta parametrizado el plazo legal del tipo de novedad IESS "
 					+ tipoNovedad + " en el rubro " + Rubros.RHH_TIPO_NOVEDAD_IESS
-					+ ". Revise el detalle correspondiente en SCP.PDTR. Detalle: " + e.getMessage());
+					+ ". Revise el detalle correspondiente en SCP.PDTR (debe haber exactamente una fila).");
 		}
+		plazoDias = (Double) detalleRubro[0];
 		if (plazoDias == null) {
 			throw new IncomeException("El plazo legal del tipo de novedad IESS " + tipoNovedad
 					+ " esta vacio en el rubro " + Rubros.RHH_TIPO_NOVEDAD_IESS

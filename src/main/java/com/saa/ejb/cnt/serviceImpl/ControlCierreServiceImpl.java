@@ -708,15 +708,7 @@ public class ControlCierreServiceImpl implements ControlCierreService {
                 controles.add(c);
             } else {
                 // mismo criterio de prefijo que el literal anterior ("2.1." con punto): la cuenta y sus subcuentas
-                String prefijo21 = cuenta21.endsWith(".") ? cuenta21 : cuenta21 + ".";
-                double c21 = -saldoDeudor(idEmpresa, corteSig, prefijo21, null);
-                double g42 = suma(" SELECT SUM(NVL(CG42SAPP, 0) + NVL(CG42SAPE, 0) + NVL(CG42SAVL, 0) + NVL(CG42RNDM, 0)) "
-                        + " FROM RPR.CG42 WHERE CG42EJRD = :ejrd", ejrdG42);
-                ControlCierre c = new ControlCierre("B17_G", "B17_21_VS_G42",
-                        "Cuenta 21 (" + cuenta21 + ", cuentas individuales) = saldo total de la G42");
-                compara(c, c21, g42, "Saldo acreedor " + cuenta21 + " al " + corte + ": " + fmt(c21) + "; G42 (ejecución detalle "
-                        + ejrdG42 + ", saldos patronal + personal + voluntario + rendimiento): " + fmt(g42) + ".");
-                controles.add(c);
+                controles.add(controlCuenta21VsG42(idEmpresa, corte, corteSig, cuenta21, ejrdG42));
             }
         } else {
             controles.add(sinEstructura("B17_21_VS_G42", "G42", anio, mes));
@@ -742,28 +734,78 @@ public class ControlCierreServiceImpl implements ControlCierreService {
                         idEmpresa));
                 return;
             }
-            double bruta = saldoDeudorExcluyendo(idEmpresa, corteSig, ParametroContableService.comoPrefijo(raizCartera),
-                    cuentasProvision);
-            double provision = -saldoDeudorCuentas(idEmpresa, corteSig, cuentasProvision);
-            Object[] g48 = fila(" SELECT SUM(NVL(CG48VPVN, 0) + NVL(CG48VLVN, 0)), SUM(NVL(CG48PRCN, 0)), COUNT(*) "
-                    + " FROM RPR.CG48 WHERE CG48EJRD = :ejrd", ejrdG48);
-            double gBruta = aDouble(g48[0]);
-            double gProv = aDouble(g48[1]);
-            ControlCierre c = new ControlCierre("B17_G", "B17_13_VS_G48",
-                    "Cartera bruta (13 − 1399 del B17 = " + raizCartera + " sin la provisión) = por vencer + vencido de la G48");
-            compara(c, bruta, gBruta, "Contabilidad " + raizCartera + " sin la provisión (" + cuentasProvision + ") al " + corte + ": " + fmt(bruta) + "; G48 (ejecución"
-                    + " detalle " + ejrdG48 + ", " + aLong(g48[2]) + " operaciones): " + fmt(gBruta) + ".");
-            controles.add(c);
-            ControlCierre p = new ControlCierre("B17_G", "B17_1399_VS_G48",
-                    "Provisión (−1399 del B17 = −" + cuentasProvision + ") = provisión constituida de la G48");
-            compara(p, provision, gProv, "Saldo acreedor " + cuentasProvision + " al " + corte + ": " + fmt(provision)
-                    + "; provisión constituida G48: " + fmt(gProv) + ". Con el ⑧ (modo al corte) deben coincidir (D-015).");
-            controles.add(p);
+            controles.addAll(controlesCarteraVsG48(idEmpresa, corte, corteSig, raizCartera, cuentasProvision, ejrdG48));
             // L-8: y por tipo (cada cuenta de provision de la plantilla 37 contra la G48 de su tipo Q/P/H), ERROR si difiere.
             controles.addAll(controlProvisionCarteraService.controlesCierre(idEmpresa, anio, mes, ejrdG48));
         } else {
             controles.add(sinEstructura("B17_13_VS_G48", "G48", anio, mes));
         }
+    }
+
+    /**
+     * Robustez: un control del B17 cuya consulta falla sale en ADVERTENCIA «no se pudo evaluar: motivo» y {@code controlar()} sigue con los demas (antes un
+     * fallo de cualquier consulta tumbaba el semaforo entero).
+     */
+    static ControlCierre noSePudoEvaluar(String codigo, String descripcion, Throwable e) {
+        ControlCierre c = new ControlCierre("B17_G", codigo, descripcion);
+        c.setEstado(ControlCierre.ADVERTENCIA);
+        String motivo = e.getMessage() != null ? e.getMessage().replace('\n', ' ').replace('\r', ' ').trim() : e.getClass().getSimpleName();
+        c.setDetalle("No se pudo evaluar: " + (motivo.length() > 300 ? motivo.substring(0, 300) : motivo));
+        System.err.println("ControlCierre." + codigo + ": no se pudo evaluar: " + motivo);
+        return c;
+    }
+
+    /** Control B17_21_VS_G42: cuenta 21 (aportes de los participes) contra el saldo total de la G42. Una consulta que falla deja ESTE control en ADVERTENCIA. */
+    ControlCierre controlCuenta21VsG42(Long idEmpresa, LocalDate corte, LocalDate corteSig, String cuenta21, Long ejrdG42) {
+        try {
+            String prefijo21 = cuenta21.endsWith(".") ? cuenta21 : cuenta21 + ".";
+            double c21 = -saldoDeudor(idEmpresa, corteSig, prefijo21, null);
+            double g42 = suma(" SELECT SUM(NVL(CG42SAPP, 0) + NVL(CG42SAPE, 0) + NVL(CG42SAVL, 0) + NVL(CG42RNDM, 0)) "
+                    + " FROM RPR.CG42 WHERE CG42EJRD = :ejrd", ejrdG42);
+            ControlCierre c = new ControlCierre("B17_G", "B17_21_VS_G42",
+                    "Cuenta 21 (" + cuenta21 + ", cuentas individuales) = saldo total de la G42");
+            compara(c, c21, g42, "Saldo acreedor " + cuenta21 + " al " + corte + ": " + fmt(c21) + "; G42 (ejecución detalle "
+                    + ejrdG42 + ", saldos patronal + personal + voluntario + rendimiento): " + fmt(g42) + ".");
+            return c;
+        } catch (Throwable e) {
+            return noSePudoEvaluar("B17_21_VS_G42", "Cuenta 21 (" + cuenta21 + ", cuentas individuales) = saldo total de la G42", e);
+        }
+    }
+
+    /**
+     * Controles B17_13_VS_G48 (cartera bruta) y B17_1399_VS_G48 (provision) contra la G48. Cada uno en su propio try: si la consulta de uno falla, ese
+     * sale en ADVERTENCIA y el otro se evalua igual.
+     */
+    List<ControlCierre> controlesCarteraVsG48(Long idEmpresa, LocalDate corte, LocalDate corteSig, String raizCartera,
+            List<String> cuentasProvision, Long ejrdG48) {
+        List<ControlCierre> r = new ArrayList<ControlCierre>();
+        String descBruta = "Cartera bruta (13 − 1399 del B17 = " + raizCartera + " sin la provisión) = por vencer + vencido de la G48";
+        try {
+            double bruta = saldoDeudorExcluyendo(idEmpresa, corteSig, ParametroContableService.comoPrefijo(raizCartera), cuentasProvision);
+            Object[] g48 = fila(" SELECT SUM(NVL(CG48VPVN, 0) + NVL(CG48VLVN, 0)), SUM(NVL(CG48PRCN, 0)), COUNT(*) "
+                    + " FROM RPR.CG48 WHERE CG48EJRD = :ejrd", ejrdG48);
+            double gBruta = aDouble(g48[0]);
+            ControlCierre c = new ControlCierre("B17_G", "B17_13_VS_G48", descBruta);
+            compara(c, bruta, gBruta, "Contabilidad " + raizCartera + " sin la provisión (" + cuentasProvision + ") al " + corte + ": " + fmt(bruta) + "; G48 (ejecución"
+                    + " detalle " + ejrdG48 + ", " + aLong(g48[2]) + " operaciones): " + fmt(gBruta) + ".");
+            r.add(c);
+        } catch (Throwable e) {
+            r.add(noSePudoEvaluar("B17_13_VS_G48", descBruta, e));
+        }
+        String descProv = "Provisión (−1399 del B17 = −" + cuentasProvision + ") = provisión constituida de la G48";
+        try {
+            double provision = -saldoDeudorCuentas(idEmpresa, corteSig, cuentasProvision);
+            Object[] g48 = fila(" SELECT SUM(NVL(CG48VPVN, 0) + NVL(CG48VLVN, 0)), SUM(NVL(CG48PRCN, 0)), COUNT(*) "
+                    + " FROM RPR.CG48 WHERE CG48EJRD = :ejrd", ejrdG48);
+            double gProv = aDouble(g48[1]);
+            ControlCierre p = new ControlCierre("B17_G", "B17_1399_VS_G48", descProv);
+            compara(p, provision, gProv, "Saldo acreedor " + cuentasProvision + " al " + corte + ": " + fmt(provision)
+                    + "; provisión constituida G48: " + fmt(gProv) + ". Con el ⑧ (modo al corte) deben coincidir (D-015).");
+            r.add(p);
+        } catch (Throwable e) {
+            r.add(noSePudoEvaluar("B17_1399_VS_G48", descProv, e));
+        }
+        return r;
     }
 
     /**
@@ -873,16 +915,54 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         return r != null ? aLong(r) : null;
     }
 
-    private double suma(String sql, Long ejrd) {
+    double suma(String sql, Long ejrd) {
         Object[] f = fila(sql, ejrd);
         return aDouble(f[0]);
     }
 
-    private Object[] fila(String sql, Long ejrd) {
-        Query q = em.createNativeQuery(sql);
-        q.setParameter("ejrd", ejrd);
-        Object r = q.getSingleResult();
-        return r instanceof Object[] ? (Object[]) r : new Object[] { r };
+    /**
+     * La primera fila de una consulta con el parametro {@code :ejrd}, por JDBC puro. Antes era una consulta nativa de JPA: un fallo suyo marcaba la transaccion
+     * de {@code controlar()} como rollback-only aunque se atrapara. Por JDBC (como las reglas de la validacion de las G) un fallo no marca nada.
+     */
+    Object[] fila(String sql, Long ejrd) {
+        List<Object> parametros = new ArrayList<Object>();
+        parametros.add(ejrd);
+        return consultaFila(sql.replace(":ejrd", "?"), parametros);
+    }
+
+    /** Lee la primera fila (todas las columnas) de una consulta con marcas {@code ?}, por JDBC puro. Sin fila lanza (como getSingleResult). */
+    Object[] consultaFila(final String sql, final List<Object> parametros) {
+        final Object[][] resultado = new Object[1][];
+        em.unwrap(org.hibernate.Session.class).doWork(conexion -> {
+            try (java.sql.PreparedStatement ps = conexion.prepareStatement(sql)) {
+                int i = 1;
+                for (Object parametro : parametros) {
+                    ps.setObject(i++, parametro);
+                }
+                try (java.sql.ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        int n = rs.getMetaData().getColumnCount();
+                        Object[] f = new Object[n];
+                        for (int k = 0; k < n; k++) {
+                            f[k] = rs.getObject(k + 1);
+                        }
+                        resultado[0] = f;
+                    }
+                }
+            }
+        });
+        if (resultado[0] == null) {
+            throw new IllegalStateException("la consulta no devolvió ninguna fila");
+        }
+        return resultado[0];
+    }
+
+    private static String marcas(int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            sb.append(i == 0 ? "?" : ", ?");
+        }
+        return sb.toString();
     }
 
     // =====================================================================
@@ -890,46 +970,46 @@ public class ControlCierreServiceImpl implements ControlCierreService {
     // =====================================================================
 
     /** Saldo deudor de las cuentas que empiezan con {@code prefijo} (y no con {@code excluido}) al corte. */
-    private double saldoDeudor(Long idEmpresa, LocalDate corteSig, String prefijo, String excluido) {
-        Query q = em.createNativeQuery(
+    double saldoDeudor(Long idEmpresa, LocalDate corteSig, String prefijo, String excluido) {
+        List<Object> parametros = new ArrayList<Object>();
+        parametros.add(idEmpresa);
+        parametros.add(Date.valueOf(corteSig));
+        parametros.add(prefijo + "%");
+        if (excluido != null) {
+            parametros.add(excluido + "%");
+        }
+        return aDouble(consultaFila(
                 " SELECT SUM(NVL(d.DTASDBEE, 0)) - SUM(NVL(d.DTASHBRR, 0)) "
                 + " FROM CNT.DTAS d JOIN CNT.ASNT a ON a.ASNTCDGO = d.ASNTCDGO "
-                + " WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < :corteSig "
-                + " AND d.DTASCNTA LIKE :prefijo " + (excluido != null ? " AND d.DTASCNTA NOT LIKE :excluido " : ""));
-        q.setParameter("empresa", idEmpresa);
-        q.setParameter("corteSig", Date.valueOf(corteSig));
-        q.setParameter("prefijo", prefijo + "%");
-        if (excluido != null) {
-            q.setParameter("excluido", excluido + "%");
-        }
-        return aDouble(q.getSingleResult());
+                + " WHERE a.PJRQCDGO = ? AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < ? "
+                + " AND d.DTASCNTA LIKE ? " + (excluido != null ? " AND d.DTASCNTA NOT LIKE ? " : ""), parametros)[0]);
     }
 
     /** Saldo deudor de las cuentas del prefijo, excluyendo una lista de cuentas exactas (P4-B). */
-    private double saldoDeudorExcluyendo(Long idEmpresa, LocalDate corteSig, String prefijo, List<String> excluidas) {
-        Query q = em.createNativeQuery(
+    double saldoDeudorExcluyendo(Long idEmpresa, LocalDate corteSig, String prefijo, List<String> excluidas) {
+        List<Object> parametros = new ArrayList<Object>();
+        parametros.add(idEmpresa);
+        parametros.add(Date.valueOf(corteSig));
+        parametros.add(prefijo + "%");
+        parametros.addAll(excluidas);
+        return aDouble(consultaFila(
                 " SELECT SUM(NVL(d.DTASDBEE, 0)) - SUM(NVL(d.DTASHBRR, 0)) "
                 + " FROM CNT.DTAS d JOIN CNT.ASNT a ON a.ASNTCDGO = d.ASNTCDGO "
-                + " WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < :corteSig "
-                + " AND d.DTASCNTA LIKE :prefijo AND d.DTASCNTA NOT IN (:excluidas)");
-        q.setParameter("empresa", idEmpresa);
-        q.setParameter("corteSig", Date.valueOf(corteSig));
-        q.setParameter("prefijo", prefijo + "%");
-        q.setParameter("excluidas", excluidas);
-        return aDouble(q.getSingleResult());
+                + " WHERE a.PJRQCDGO = ? AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < ? "
+                + " AND d.DTASCNTA LIKE ? AND d.DTASCNTA NOT IN (" + marcas(excluidas.size()) + ")", parametros)[0]);
     }
 
     /** Saldo deudor de una lista de cuentas exactas (P4-B: las de la provisión). */
-    private double saldoDeudorCuentas(Long idEmpresa, LocalDate corteSig, List<String> cuentas) {
-        Query q = em.createNativeQuery(
+    double saldoDeudorCuentas(Long idEmpresa, LocalDate corteSig, List<String> cuentas) {
+        List<Object> parametros = new ArrayList<Object>();
+        parametros.add(idEmpresa);
+        parametros.add(Date.valueOf(corteSig));
+        parametros.addAll(cuentas);
+        return aDouble(consultaFila(
                 " SELECT SUM(NVL(d.DTASDBEE, 0)) - SUM(NVL(d.DTASHBRR, 0)) "
                 + " FROM CNT.DTAS d JOIN CNT.ASNT a ON a.ASNTCDGO = d.ASNTCDGO "
-                + " WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < :corteSig "
-                + " AND d.DTASCNTA IN (:cuentas)");
-        q.setParameter("empresa", idEmpresa);
-        q.setParameter("corteSig", Date.valueOf(corteSig));
-        q.setParameter("cuentas", cuentas);
-        return aDouble(q.getSingleResult());
+                + " WHERE a.PJRQCDGO = ? AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < ? "
+                + " AND d.DTASCNTA IN (" + marcas(cuentas.size()) + ")", parametros)[0]);
     }
 
     private static void compara(ControlCierre c, double valor, double esperado, String detalle) {

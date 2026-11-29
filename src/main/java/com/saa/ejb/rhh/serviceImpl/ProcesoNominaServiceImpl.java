@@ -503,6 +503,18 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 						periodo.getFechaInicio(), periodo.getFechaFin(), usuario);
 				return;
 			}
+			// Robustez: se verifica ANTES, sin lanzar. Una excepcion de aplicacion (rollback=true) o de sistema que salga del EJB deja rollback-only la
+			// transaccion del calculo aunque se atrape aqui. Con la verificacion el aviso sale y nada se marca. NO se pasa a REQUIRES_NEW: dejaria
+			// variaciones huerfanas si la nomina se deshace.
+			String problema = novedadIessService.verificarGeneracionVariacion(contrato.getCodigo());
+			if (problema != null) {
+				String nombreContrato = contrato.getEmpleado() != null
+						? contrato.getEmpleado().getApellidos() + " " + contrato.getEmpleado().getNombres()
+						: "contrato " + contrato.getCodigo();
+				errores.add("Aviso: no se pudo generar la novedad de variacion al IESS de " + nombreContrato + ": " + problema);
+				System.out.println("Aviso: no se genera la novedad de variacion al IESS de " + nombreContrato + ": " + problema);
+				return;
+			}
 			novedadIessService.generarVariacionPorExtras(contrato.getCodigo(), periodo.getFechaFin(),
 					variacion, periodo.getFechaInicio(), periodo.getFechaFin(), usuario);
 		} catch (Throwable e) {
