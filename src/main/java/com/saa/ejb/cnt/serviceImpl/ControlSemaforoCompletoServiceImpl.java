@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.saa.ejb.cnt.dao.DetallePlantillaDaoService;
 import com.saa.ejb.cnt.estadofinanciero.DatosEstadoFinanciero;
 import com.saa.ejb.cnt.estadofinanciero.FilaEstadoFinanciero;
 import com.saa.ejb.cnt.estadofinanciero.SolicitudEstadoFinanciero;
@@ -23,10 +24,13 @@ import com.saa.ejb.cnt.service.ControlSemaforoCompletoService;
 import com.saa.ejb.cnt.service.EstadoFinancieroOficialService;
 import com.saa.ejb.cnt.service.EstructuraReporteService;
 import com.saa.ejb.cnt.service.FlujoEfectivoService;
+import com.saa.ejb.cnt.service.PlantillaService;
 import com.saa.ejb.cnt.service.dto.ControlCierre;
 import com.saa.ejb.rpr.service.ResumenFinancieroCarteraService;
 import com.saa.ejb.rpr.service.dto.LineaResumenFinanciero;
 import com.saa.ejb.rpr.service.dto.ResumenFinancieroCartera;
+import com.saa.model.cnt.DetallePlantilla;
+import com.saa.rubros.PlantillasContabilidad;
 
 import jakarta.ejb.EJB;
 import jakarta.ejb.Stateless;
@@ -45,6 +49,8 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
     static final String PROPIEDAD_ALTERNO_RESULTADOS = "saa.esfo.alternoResultados";
     /** Longitud maxima de codigo del B17 que compara (el nivel maximo por defecto de /esfo es 6 digitos). */
     static final int MAX_DIGITOS = 6;
+    /** N-13b: con {@code true}, CJBM_VS_B17_G44 sale en ERROR (y lo toma el candado) cuando las tres cifras difieren; sin ella, ADVERTENCIA. */
+    static final String PROPIEDAD_CJBM_NIVEL_ERROR = "saa.semaforo.cjbmNivelError";
     private static final int MAXIMO_LISTADAS = 12;
 
     @PersistenceContext
@@ -54,6 +60,8 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
     @EJB private EstructuraReporteService estructuraReporteService;
     @EJB private FlujoEfectivoService flujoEfectivoService;
     @EJB private ResumenFinancieroCarteraService resumenFinancieroCarteraService;
+    @EJB private PlantillaService plantillaService;
+    @EJB private DetallePlantillaDaoService detallePlantillaDaoService;
 
     // ------------------------------------------------------------------------------------------------ B17 (misma fuente que L-7)
 
@@ -245,6 +253,71 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
             out.add(noSeMide("B17_G", "CCPM_VS_B17_G48", descCcpm, mensaje(e)));
         }
         return out;
+    }
+
+    // ------------------------------------------------------------------------------------------------ 4. CJBM = cuenta de jubilados = G44
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public ControlCierre controlJubiladosVsG44(Long idEmpresa, LocalDate corte) {
+        System.out.println("Ingresa al metodo controlJubiladosVsG44 de ControlSemaforoCompletoService - empresa: " + idEmpresa + " - corte: " + corte);
+        final String codigo = "CJBM_VS_B17_G44";
+        final String desc = "Cuenta de jubilados (plantilla " + PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO + ") = CJBM = G44";
+        try {
+            // 1. La cuenta, por plantilla (papel 1). Nunca un numero en el codigo.
+            Long idPlantilla = plantillaService.codigoByAlterno(PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO, idEmpresa);
+            if (idPlantilla == null || idPlantilla.longValue() == 0L) {
+                return noSeMide("B17_G", codigo, desc, "no existe la plantilla contable con codigo alterno " + PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO
+                        + " (cuentas de control del semaforo) para la empresa " + idEmpresa + ". Correr docs/logica-negocio/cnt/sql/417_PLANTILLA_CUENTAS_CONTROL_SEMAFORO.sql.");
+            }
+            DetallePlantilla linea = detallePlantillaDaoService.selectByPlantillaYAuxiliares(idPlantilla, PlantillasContabilidad.CONTROL_CUENTA_JUBILADOS, 0);
+            if (linea == null || linea.getPlanCuenta() == null || linea.getPlanCuenta().getCuentaContable() == null) {
+                return noSeMide("B17_G", codigo, desc, "la plantilla " + PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO + " no define la cuenta del papel "
+                        + PlantillasContabilidad.CONTROL_CUENTA_JUBILADOS + " (cuenta de jubilados).");
+            }
+            String cuenta = linea.getPlanCuenta().getCuentaContable().trim();
+
+            // 2. Las tres cifras: saldo acreedor al corte de la cuenta y sus hijas (asientos 1 y 3), total CJBM y total G44.
+            Query qc = em.createNativeQuery(" SELECT SUM(NVL(d.DTASDBEE, 0)) - SUM(NVL(d.DTASHBRR, 0)) FROM CNT.DTAS d JOIN CNT.ASNT a ON a.ASNTCDGO = d.ASNTCDGO "
+                    + " WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < :corteSig AND d.DTASCNTA LIKE :cuenta");
+            qc.setParameter("empresa", idEmpresa);
+            qc.setParameter("corteSig", java.sql.Date.valueOf(corte.plusDays(1)));
+            qc.setParameter("cuenta", cuenta + "%");
+            Object o = qc.getSingleResult();
+            BigDecimal contable = ComparacionesSemaforo.saldoAcreedor(o == null ? null : new BigDecimal(o.toString())).setScale(2, java.math.RoundingMode.HALF_UP);
+
+            Long ejcc = ultimo("SELECT MAX(EJCCCDGO) FROM RPR.EJCC WHERE EJCCANOO = :a AND EJCCMESS = :m", corte);
+            if (ejcc == null) {
+                return noSeMide("B17_G", codigo, desc, "no hay una ejecucion de los informes mensuales de cartera (CPRM/CJBM/CCPM, RPR.EJCC) de " + corte.getYear() + "-" + corte.getMonthValue() + ".");
+            }
+            Long ejrdG44 = ultimo("SELECT MAX(d.EJRDCDGO) FROM RPR.EJRD d JOIN RPR.EJRC c ON c.EJRCCDGO = d.EJRCCDGO WHERE c.EJRCANOO = :a AND c.EJRCMESS = :m AND d.EJRDTPRP = 'G44' AND d.EJRDESTD = 1", corte);
+            if (ejrdG44 == null) {
+                return noSeMide("B17_G", codigo, desc, "no hay una ejecucion de la G44 (RPR.EJRD) de " + corte.getYear() + "-" + corte.getMonthValue() + ".");
+            }
+            BigDecimal cjbm = suma("SELECT SUM(NVL(CJBMSCJB,0)) FROM RPR.CJBM WHERE CJBMEJCC = :e", ejcc);
+            BigDecimal g44 = suma("SELECT SUM(NVL(CG44SCJB,0)) FROM RPR.CG44 WHERE CG44EJRD = :e", ejrdG44);
+
+            boolean nivelError = Boolean.getBoolean(PROPIEDAD_CJBM_NIVEL_ERROR);
+            ControlCierre c = new ControlCierre("B17_G", codigo, desc);
+            c.setValor(contable.doubleValue());
+            c.setEsperado(cjbm.doubleValue());
+            c.setDiferencia(ComparacionesSemaforo.mayorDiferencia(contable, cjbm, g44).doubleValue());
+            String cifras = "Cuenta " + cuenta + " (saldo acreedor) " + contable.setScale(2, java.math.RoundingMode.HALF_UP) + "; CJBM (ejecucion " + ejcc + ") "
+                    + cjbm.setScale(2, java.math.RoundingMode.HALF_UP) + "; G44 (ejecucion de G " + ejrdG44 + ") " + g44.setScale(2, java.math.RoundingMode.HALF_UP) + " al " + corte + ".";
+            String estado = ComparacionesSemaforo.estadoTresCifras(contable, cjbm, g44, nivelError);
+            if (ComparacionesSemaforo.ESTADO_OK.equals(estado)) {
+                c.setEstado(ControlCierre.OK);
+                c.setDetalle(cifras);
+            } else {
+                c.setEstado(ComparacionesSemaforo.ESTADO_ERROR.equals(estado) ? ControlCierre.ERROR : ControlCierre.ADVERTENCIA);
+                c.setDetalle(cifras + " Las tres cifras deben ser iguales."
+                        + (nivelError ? "" : " (ADVERTENCIA: el cuadre aun confirma que la cuenta de la plantilla " + PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO + " iguala a la G44; con "
+                                + PROPIEDAD_CJBM_NIVEL_ERROR + "=true sale en ERROR.)"));
+            }
+            return c;
+        } catch (Throwable e) {
+            return noSeMide("B17_G", codigo, desc, mensaje(e));
+        }
     }
 
     private static ControlCierre tresCifras(String codigo, String desc, String n1, BigDecimal v1, String n2, BigDecimal v2, String n3, BigDecimal v3, LocalDate corte, String aviso) {

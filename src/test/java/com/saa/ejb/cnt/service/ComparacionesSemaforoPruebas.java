@@ -80,6 +80,17 @@ public class ComparacionesSemaforoPruebas {
         verifica("13 = 1.000,00 y 1399 = -80,00 -> 1.080,00", ComparacionesSemaforo.carteraBrutaB17(d("1000.00"), d("-80.00")).compareTo(d("1080.00")) == 0);
         verifica("sin 1399: la 13 sola", ComparacionesSemaforo.carteraBrutaB17(d("1000.00"), null).compareTo(d("1000.00")) == 0);
 
+        System.out.println("(e) CJBM_VS_B17_G44: cuenta de jubilados = CJBM = G44, nivel configurable");
+        verifica("iguales: OK con cualquier nivel", "OK".equals(ComparacionesSemaforo.estadoTresCifras(d("1000.00"), d("1000.00"), d("1000.004"), false))
+                && "OK".equals(ComparacionesSemaforo.estadoTresCifras(d("1000.00"), d("1000.00"), d("1000.00"), true)));
+        verifica("difieren sin la propiedad: ADVERTENCIA", "ADVERTENCIA".equals(ComparacionesSemaforo.estadoTresCifras(d("1000.00"), d("1000.00"), d("990.00"), false)));
+        verifica("difieren con la propiedad: ERROR", "ERROR".equals(ComparacionesSemaforo.estadoTresCifras(d("1000.00"), d("1000.00"), d("990.00"), true)));
+        verifica("diferencia de un centavo es diferencia", "ERROR".equals(ComparacionesSemaforo.estadoTresCifras(d("1000.01"), d("1000.00"), d("1000.00"), true)));
+        verifica("una cifra nula: ADVERTENCIA aunque el nivel sea ERROR", "ADVERTENCIA".equals(ComparacionesSemaforo.estadoTresCifras(d("1"), null, d("1"), true)));
+        verifica("saldo acreedor = menos la suma deudora", ComparacionesSemaforo.saldoAcreedor(d("-4838.50")).compareTo(d("4838.50")) == 0);
+        verifica("saldo acreedor de una cuenta sin movimiento = 0", ComparacionesSemaforo.saldoAcreedor(null).signum() == 0);
+        verifica("saldo deudor (suma positiva) sale negativo: no iguala a la G44", "ADVERTENCIA".equals(ComparacionesSemaforo.estadoTresCifras(ComparacionesSemaforo.saldoAcreedor(d("10.00")), d("10.00"), d("10.00"), false)));
+
         System.out.println();
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {

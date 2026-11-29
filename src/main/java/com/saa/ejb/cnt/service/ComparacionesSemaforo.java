@@ -53,6 +53,30 @@ public final class ComparacionesSemaforo {
         return cuenta == null ? "" : cuenta.replace(".", "").trim();
     }
 
+    /** Estados del control CJBM_VS_B17_G44 (los mismos textos que {@code ControlCierre}). */
+    public static final String ESTADO_OK = "OK";
+    public static final String ESTADO_ADVERTENCIA = "ADVERTENCIA";
+    public static final String ESTADO_ERROR = "ERROR";
+
+    /**
+     * Estado de una comparacion de tres cifras cuyo nivel es configurable (CJBM_VS_B17_G44): {@code OK} si las tres son iguales; si no, {@code ERROR} con {@code nivelError}
+     * y {@code ADVERTENCIA} sin el (el cuadre todavia esta confirmando la cuenta). Una cifra nula no se puede comparar: ADVERTENCIA siempre, nunca OK ni ERROR.
+     */
+    public static String estadoTresCifras(BigDecimal a, BigDecimal b, BigDecimal c, boolean nivelError) {
+        if (a == null || b == null || c == null) {
+            return ESTADO_ADVERTENCIA;
+        }
+        if (tresIguales(a, b, c)) {
+            return ESTADO_OK;
+        }
+        return nivelError ? ESTADO_ERROR : ESTADO_ADVERTENCIA;
+    }
+
+    /** Saldo acreedor (haber - debe) de una cuenta de pasivo a partir de la suma deudora (debe - haber); {@code null} se lee como cero. */
+    public static BigDecimal saldoAcreedor(BigDecimal sumaDeudora) {
+        return sumaDeudora == null ? BigDecimal.ZERO : sumaDeudora.negate();
+    }
+
     public static boolean iguales(BigDecimal a, BigDecimal b) {
         BigDecimal x = a == null ? BigDecimal.ZERO : a;
         BigDecimal y = b == null ? BigDecimal.ZERO : b;
