@@ -70,11 +70,12 @@ public final class TransliteracionAscii {
 
     /**
      * El {@code UPDATE} de una columna: solo las filas de la ejecución ({@code <tabla>EJRD = ?}) y solo las que tienen algún carácter fuera del
-     * ASCII imprimible ({@code REGEXP_LIKE(col, '[^ -~]')}). El parámetro es el código del detalle de ejecución (EJRD).
+     * ASCII imprimible ({@link CondicionAscii#fueraDeAscii}: ASCIISTR y {@code [[:cntrl:]]}, sin rango de regex, que da ORA-12728 con NLS_SORT=SPANISH).
+     * El parámetro es el código del detalle de ejecución (EJRD).
      */
     public static String sqlActualizar(String tabla, String columna) {
         return "UPDATE RPR." + tabla + " SET " + columna + " = TRANSLATE(" + columna + ", " + unistr(DESDE) + ", " + unistr(HASTA) + ")"
-                + " WHERE " + tabla + "EJRD = ? AND REGEXP_LIKE(" + columna + ", '[^ -~]')";
+                + " WHERE " + tabla + "EJRD = ? AND " + CondicionAscii.fueraDeAscii(columna);
     }
 
     /** El equivalente en Java de {@code TRANSLATE(texto, DESDE, HASTA)}: lo usan las pruebas para comprobar las listas. */

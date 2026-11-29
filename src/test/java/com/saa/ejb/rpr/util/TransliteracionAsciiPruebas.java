@@ -69,7 +69,10 @@ public class TransliteracionAsciiPruebas {
         String sql = TransliteracionAscii.sqlActualizar("CG41", "CG41NMBR");
         verifica("actualiza la tabla y la columna dadas", sql.startsWith("UPDATE RPR.CG41 SET CG41NMBR = TRANSLATE(CG41NMBR, UNISTR("));
         verifica("limitado a la ejecucion (CG41EJRD = ?)", sql.contains(" WHERE CG41EJRD = ? "));
-        verifica("y a las filas con caracteres no ASCII", sql.contains("REGEXP_LIKE(CG41NMBR, '[^ -~]')"));
+        verifica("y a las filas con caracteres no ASCII (CondicionAscii)", sql.contains(CondicionAscii.fueraDeAscii("CG41NMBR")));
+        verifica("sin '[^ -~]' ni rango de regex (ORA-12728 con NLS_SORT=SPANISH)", !sql.contains("[^ -~]")
+                && !sql.replace("[[:cntrl:]]", "").matches("(?s).*\\[[^\\]]*-[^\\]]*\\].*"));
+        verifica("con ASCIISTR y [[:cntrl:]]", sql.contains("ASCIISTR(") && sql.contains("[[:cntrl:]]"));
         verifica("las dos listas van con UNISTR", sql.indexOf("UNISTR(") >= 0 && sql.lastIndexOf("UNISTR(") > sql.indexOf("UNISTR("));
         verifica("el SQL entero es ASCII", esAscii(sql));
 
