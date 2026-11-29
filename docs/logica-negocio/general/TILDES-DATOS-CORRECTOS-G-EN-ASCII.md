@@ -71,3 +71,19 @@ negrita con `fontName="Tahoma"` del CLAUDE.md, no tiene que ver con tildes.
 - **Del líder, en su copia:** cargar un retorno Petro de los de siempre da los mismos resultados. Generar julio deja las
   CGxx sin tildes, la regla ASCII da 0 y `control-paquetes-super.js` no tiene observaciones.
 - `mvn -o -q compile`.
+
+## 7. ✅ Visto bueno del integrador (`omen-saa-1-arb`, 2026-11-28), con condiciones que mandan sobre lo de arriba
+1. **Petro lo hace el equipo 2**, y solo en `leerContenidoArchivo` y `leerFilasTextoArch`, con el método único (BOM →
+   UTF-8 estricto → ISO-8859-1), más su actualización en `REGLAS-CARGA-PETRO.md`. **No se toca nada más del archivo**,
+   que trae C46, L-10 y N-14 de `omen-saa-1`. Condiciones de prueba, que tienen que ir en la nota del commit:
+   - `tools/pruebas/correr-pruebas-c46.sh` en **30/0**.
+   - El `LectorRetornoPetro` sobre los **14 retornos reales** de
+     `F:\work\cuadreSuper\02-informacion-cliente\08-Cartera\ARCHIVOS PETRO\RETORNO PETRO\{2025,2026}` da **las mismas
+     líneas, sumas y alertas que hoy**. Se prueba con un `main` temporal **fuera del repo**, sin imprimir nombres ni
+     cédulas. Referencia: abril 2026 = 2.765 líneas / 355.498,26, sin alerta; marzo 2026 con la alerta de PE de 20,00;
+     el resto cuadra.
+2. **`saa.rpr.gTransliterarAscii` va en FALSE por defecto** (corrige el §4). Es la regla del líder para esta versión:
+   todo lo nuevo apagado hasta su prueba, porque la regresión de julio compara contra las G v9 aceptadas. Se enciende
+   en el pase, después de la regresión, junto con `saa.rpr.gSoloAscii=true`. Queda anotada en la lista de propiedades.
+3. El `e2-116` es solo lectura. El `e2-117` se escribe después de ver sus números, como `.md` revisable con respaldo,
+   controles y reverso.
