@@ -87,8 +87,16 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         controles.addAll(saldoContrarioCuentaService.controlesCierre(idEmpresa, anio, mes));
         // C53: aportes del mes sin asiento ni cobro, y 2.1 contable contra los aportes vigentes del modulo (ERROR).
         controles.addAll(controlAportesService.controlesCierre(idEmpresa, anio, mes));
+        // N-13: estados financieros (/esfo) = B17, flujo de efectivo (indirecto = directo = grupo 11) y CPRM/CCPM = B17 = G42/G48. Solo lectura, cada uno en su REQUIRES_NEW.
+        controles.add(controlSemaforoCompletoService.controlEstadosVsB17(idEmpresa, corte));
+        controles.add(controlSemaforoCompletoService.controlFlujoVsB17(idEmpresa, corte));
+        controles.addAll(controlSemaforoCompletoService.controlesInformesVsB17YG(idEmpresa, corte));
         return controles;
     }
+
+    /** N-13 - estados financieros, flujo y CPRM/CCPM contra el B17 y las G (controles ESFO_VS_B17, FLUJO_VS_B17, CPRM_VS_B17_G42, CCPM_VS_B17_G48). */
+    @EJB
+    private com.saa.ejb.cnt.service.ControlSemaforoCompletoService controlSemaforoCompletoService;
 
     /** C48 — cuotas 7 sin fecha de pago (grupo CARTERA del semáforo). */
     @EJB
