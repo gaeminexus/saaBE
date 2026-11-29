@@ -23,4 +23,10 @@ public interface ControlSemaforoCompletoService {
 
     /** CPRM = 2.1 del B17 = G42, y CCPM = 13 - 1399 del B17 = G48. Devuelve uno o dos controles. */
     List<ControlCierre> controlesInformesVsB17YG(Long idEmpresa, LocalDate corte);
+
+    /**
+     * CJBM_VS_B17_G44 (N-13b): saldo acreedor al corte de la cuenta de jubilados de la plantilla 42 (papel 1) = total del CJBM de la ultima ejecucion RPR.EJCC del mes = total de la G44
+     * de la ultima ejecucion de G del mes. ADVERTENCIA si difieren (ERROR con {@code saa.semaforo.cjbmNivelError=true}); ADVERTENCIA «no se pudo medir» sin plantilla o sin ejecucion.
+     */
+    ControlCierre controlJubiladosVsG44(Long idEmpresa, LocalDate corte);
 }
