@@ -50,6 +50,31 @@ public class DetalleRegistroCobroDTO {
     /** C16b: cuota ({@code DTPRNMCT}) donde se registra el abono sin regenerar; {@code null} = la vigente. */
     private Long numeroCuotaAbono;
 
+    /**
+     * Destino elegido para el excedente del cobro: solo {@code "DEVOLUCION"} (ver {@code CrdDestinoExcedente}). Una
+     * línea con este valor no lleva préstamo, tipo de aporte, período, acuerdo, modalidad ni aportes. Nulo = línea de siempre.
+     */
+    private String destinoExcedente;
+
+    /** Solo línea de aporte (tipos 11 y 9): {@code true} = sin período de devengo. Nulo o false = comportamiento de siempre. */
+    private Boolean sinDevengo;
+
+    public String getDestinoExcedente() {
+        return destinoExcedente;
+    }
+
+    public void setDestinoExcedente(String destinoExcedente) {
+        this.destinoExcedente = destinoExcedente;
+    }
+
+    public Boolean getSinDevengo() {
+        return sinDevengo;
+    }
+
+    public void setSinDevengo(Boolean sinDevengo) {
+        this.sinDevengo = sinDevengo;
+    }
+
     public Boolean getRegenerarTabla() {
         return regenerarTabla;
     }

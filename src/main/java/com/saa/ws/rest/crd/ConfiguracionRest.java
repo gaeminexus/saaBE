@@ -63,6 +63,26 @@ public class ConfiguracionRest {
         }
     }
 
+    /**
+     * GET /rest/cnfg/destinoExcedente — ¿está habilitado el destino elegible del excedente de los cobros CBCR? Lee la propiedad
+     * saa.cobros.destinoExcedente (apagada por defecto). Responde {@code {"habilitado": true|false}}.
+     */
+    @GET
+    @Path("/destinoExcedente")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response obtenerDestinoExcedente() {
+        System.out.println("LLEGA AL SERVICIO GET - CONFIGURACION DESTINO EXCEDENTE");
+        try {
+            Map<String, Object> cuerpo = new LinkedHashMap<>();
+            cuerpo.put("habilitado", com.saa.rubros.CrdDestinoExcedente.habilitado());
+            return Response.status(Response.Status.OK).entity(cuerpo).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al consultar el destino del excedente: " + e.getMessage())
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
     @GET
     @Path("/contabilidadCrd")
     @Produces(MediaType.APPLICATION_JSON)

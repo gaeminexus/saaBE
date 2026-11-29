@@ -633,4 +633,12 @@ public interface AporteDaoService extends EntityDao<Aporte>{
 	 */
 	java.time.LocalDate selectFechaPrimerAporte(Long codigoEntidad);
 
+	/**
+	 * Destino elegible del excedente (cobros CBCR): ¿el partícipe tiene ese tipo de aporte? Verdadero si tiene una vigencia
+	 * ({@code CRD.VGCN}) de ese tipo en un contrato suyo, o al menos un aporte ({@code CRD.APRT}) de ese tipo que no esté
+	 * anulado ({@code APRTIDST} distinto de 0). Solo {@code getResultList}: nunca lanza por «sin resultado», así que no marca la
+	 * transacción como rollback-only.
+	 */
+	boolean participeTieneTipoAporte(Long idEntidad, Long idTipoAporte) throws Throwable;
+
 }
