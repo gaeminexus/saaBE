@@ -213,6 +213,10 @@ public class ExtractoBancarioRest {
             ResumenImportacionExtracto resumen = importacionExtractoBancarioService
                     .validar(archivoInputStream, archivoNombre, idCuentaBancaria, idPeriodo);
             return Response.status(Response.Status.OK).entity(resumen).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.ejb.tsr.parser.ExtractoFormatoException e) {
+            // N-9 (b): una fecha del extracto que no se entiende: 400 con la fila y la columna, para que el usuario la corrija en el archivo.
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (IncomeException e) {
             // obtenerCuenta/obtenerPeriodoAbierto (ImportacionExtractoBancarioServiceImpl.validar):
             // cuenta inexistente, periodo no seleccionado/inexistente, o periodo cerrado -- error
@@ -270,6 +274,10 @@ public class ExtractoBancarioRest {
                     archivoNombre, idCuentaBancaria, idPeriodo, idEmpresa, usuarioCreacion);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON)
                     .build();
+        } catch (com.saa.ejb.tsr.parser.ExtractoFormatoException e) {
+            // N-9 (b): igual que en validar: 400 con la fila y la columna.
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (IncomeException e) {
             // ejecutarImportacion (ImportacionExtractoBancarioServiceImpl.confirmar): archivo ya
             // cargado previamente, cuenta/periodo inexistente o periodo cerrado -- error del
