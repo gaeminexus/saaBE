@@ -21,6 +21,8 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
     private static final Long EJRC_EN_PROCESO    = 1L;
     private static final Long EJRC_CON_NOVEDADES = 2L;
     private static final Long EJRC_COMPLETO      = 3L;
+    /** L-3: todos los reportes se generaron, pero la validación previa dio algún ERROR o no se pudo correr. */
+    private static final Long EJRC_CON_ERRORES_VALIDACION = 4L;
 
     // Estados EJRD
     private static final Long EJRD_OK            = 1L;
@@ -84,6 +86,16 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
                 System.out.println("C50: " + avisoRegeneracionAutomatica);
                 regenerar = true;
             }
+        }
+
+        // L-3: una ejecucion en 4 (CON ERRORES DE VALIDACION) se regenera entera sin pedirlo: corregir el dato del
+        // participe no cambia las tablas CGxx ya grabadas, asi que volver a validar sin regenerar daria el mismo error.
+        if (!ejecucionesExistentes.isEmpty() && !regenerar
+                && EJRC_CON_ERRORES_VALIDACION.equals(ejecucionesExistentes.get(0).getEstado())) {
+            avisoRegeneracionAutomatica = "REGENERADA SIN PEDIRLO: la ejecucion " + ejecucionesExistentes.get(0).getCodigo()
+                    + " tenia errores de validacion. ";
+            System.out.println("L-3: " + avisoRegeneracionAutomatica);
+            regenerar = true;
         }
 
         if (!ejecucionesExistentes.isEmpty() && !regenerar) {
@@ -183,16 +195,21 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
         // ESTA corrida — es autoritativa: todo EJRD que no entró en ejrdsAProcesar ya estaba
         // OK antes de esta llamada y sigue igual.
         if (reportesConNovedades.isEmpty()) {
-            ejrc.setEstado(EJRC_COMPLETO);
-            // C39 (23-nov-2026): la validación previa no cambia el estado (los archivos se generaron), pero su resumen
-            // queda en las observaciones para que nadie descargue y presente sin verlo. Si la validación falla, no se
-            // pierde la generación.
+            // C39 (23-nov-2026): el resumen de la validación previa queda en las observaciones para que nadie descargue y
+            // presente sin verlo. L-3: además, la validación decide el estado: algún ERROR, o que no se haya podido correr,
+            // deja la ejecución en 4 (CON ERRORES DE VALIDACIÓN) y no en 3; la generación no se pierde en ningún caso.
             String validacion;
+            boolean conErrores;
             try {
-                validacion = validacionService.resumen(validacionService.validar(ejrc.getCodigo()));
+                List<com.saa.ejb.rpr.service.dto.ObservacionValidacionG> observacionesG = validacionService.validar(ejrc.getCodigo());
+                validacion = validacionService.resumen(observacionesG);
+                conErrores = observacionesG.stream()
+                        .anyMatch(o -> com.saa.ejb.rpr.service.dto.ObservacionValidacionG.ERROR.equals(o.getNivel()));
             } catch (Throwable e) {
                 validacion = "no se pudo correr la validación previa: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+                conErrores = true;
             }
+            ejrc.setEstado(conErrores ? EJRC_CON_ERRORES_VALIDACION : EJRC_COMPLETO);
             ejrc.setObservaciones(truncar((avisoRegeneracionAutomatica != null ? avisoRegeneracionAutomatica : "") + "Todos los reportes G40-G51 generados correctamente; " + validacion, LIMITE_OBSERVACIONES_EJRC));
         } else {
             ejrc.setEstado(EJRC_CON_NOVEDADES);
