@@ -75,6 +75,9 @@ public class NovedadNominaRest {
         try {
             NovedadNomina actualizado = novedadNominaService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(actualizado).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.IncomeException e) {
+            // R1130e: una validacion de negocio (p. ej. sin contrato vigente en el periodo) es 409 con su mensaje, no 500.
+            return Response.status(Response.Status.CONFLICT).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al actualizar registro: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
@@ -88,6 +91,9 @@ public class NovedadNominaRest {
         try {
             NovedadNomina creado = novedadNominaService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(creado).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.IncomeException e) {
+            // R1130e: una validacion de negocio (p. ej. sin contrato vigente en el periodo) es 409 con su mensaje, no 500.
+            return Response.status(Response.Status.CONFLICT).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al crear registro: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }

@@ -715,7 +715,7 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		periodo.setEstado(Long.valueOf(RhhEstadoPeriodoNomina.CALCULADO));
 		periodo.setFechaCierre(null);
 		periodo.setUsuarioCierra(null);
-		periodo.setObservaciones("Reabierto por " + usuario + ": " + motivo);
+		periodo.setObservaciones(com.saa.ejb.rhh.util.ObservacionNomina.ajustar("Reabierto por " + usuario + ": " + motivo));
 		periodoNominaDaoService.save(periodo, periodo.getCodigo());
 	}
 
@@ -903,7 +903,7 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		if (avisoNovedades != null) {
 			// Que quede en el periodo, no solo en el log: un cierre que ignora algo en
 			// silencio es lo que la regla venia a evitar.
-			periodo.setObservaciones(avisoNovedades);
+			periodo.setObservaciones(com.saa.ejb.rhh.util.ObservacionNomina.ajustar(avisoNovedades));
 		}
 		periodoNominaDaoService.save(periodo, periodo.getCodigo());
 		System.out.println("cerrarPeriodo termino: " + nominas.size() + " nomina(s) acumuladas.");
@@ -946,7 +946,7 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		List<ReglonNomina> renglones = new ArrayList<ReglonNomina>();
 		Nomina nomina = calculaContrato(periodo, contrato, prnm, conceptos, usuario, true, true, renglones);
 
-		nomina.setObservacion(observacionReincorporada(observacionExclusion, usuario, LocalDate.now(), motivo.trim()));
+		nomina.setObservacion(com.saa.ejb.rhh.util.ObservacionNomina.ajustar(observacionReincorporada(observacionExclusion, usuario, LocalDate.now(), motivo.trim())));
 		nomina = nominaDaoService.save(nomina, nomina.getCodigo());
 
 		// Igual que recalcularEmpleado: la variacion al IESS en el momento (avisos a las advertencias) y la cabecera desde el detalle; el estado del
@@ -1000,7 +1000,7 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		nomina.setTotalDescuentos(Double.valueOf(0D));
 		nomina.setNetoPagar(Double.valueOf(0D));
 		nomina.setTotalPatronal(Double.valueOf(0D));
-		nomina.setObservacion("Excluido por " + usuario + ": " + motivo);
+		nomina.setObservacion(com.saa.ejb.rhh.util.ObservacionNomina.ajustar("Excluido por " + usuario + ": " + motivo));
 		nominaDaoService.save(nomina, nomina.getCodigo());
 	}
 

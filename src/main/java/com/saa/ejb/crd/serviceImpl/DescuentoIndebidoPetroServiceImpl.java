@@ -240,28 +240,44 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
             lineas.add(linea(lineaTipo.getPlanCuenta(), descripcion, valor, false));
         } else {
             Prestamo prestamo = elegirPrestamo(entidad, solicitud.getIdPrestamo(), carga);
+            String marcaPagos = "D18_SIGUIENTE_CUOTA: Carga Petro " + carga.getCodigo() + " fila " + fila.getCodigo();
+            java.util.Set<Long> pagosPrevios = pagosDeLaMarca(carga.getCodigo(), marcaPagos, null);
             ContextoPago ctx = new ContextoPago();
             ctx.setUsuario(usuario);
             ctx.setIdCargaArchivo(carga.getCodigo());
             ctx.setFechaPago(fechaAsiento.atTime(23, 59, 59));
             ctx.setTipoPago("PAGO_NORMAL");
-            ctx.setObservacion("D18_SIGUIENTE_CUOTA: Carga Petro " + carga.getCodigo() + " fila " + fila.getCodigo());
+            ctx.setObservacion(marcaPagos);
             ResultadoAplicacionPago resultado = motorPagoPrestamoService.aplicarPago(prestamo.getCodigo(), valor, ctx);
             if (resultado.getExcedenteNoAplicado() > 0.01 || resultado.getValorAplicado() + 0.01 < valor) {
                 throw new IncomeException("El préstamo " + prestamo.getCodigo() + " solo pudo aplicar $" + resultado.getValorAplicado()
                     + " de los $" + valor + " (no tiene más cuotas pendientes). No se registró nada.");
             }
             idPrestamoAplicado = prestamo.getCodigo();
-            List<PagoPrestamo> pagos = pagoPrestamoDaoService.selectByEvento(resultado.getIdEvento());
+            // R1130e: este pago NO tiene EventoPrestamo (es de una carga): selectByEvento(null) devolvia vacio, el haber salia vacio y la puente
+            // quedaba en 0/0. Los pagos se toman de la carga por la marca de la fila (los nuevos de esta aplicacion).
+            List<PagoPrestamo> pagos = pagosNuevosDeLaMarca(carga.getCodigo(), marcaPagos, pagosPrevios);
             List<DetalleAsiento> haber = contabilizacionIndividualCreditoService.haberDesdePagos(pagos, idEmpresa, idPlantilla, fechaAsiento,
                 "D18 carga " + carga.getCodigo(), usuario);
-            double totalHaber = 0.0;
+            // Un asiento cuadra y no lleva líneas en cero (R1130e): se descartan las de 0/0 y se exige que lo contabilizado sea lo aplicado.
+            List<DetalleAsiento> haberConValor = new ArrayList<DetalleAsiento>();
             for (DetalleAsiento h : haber) {
+                if (ReglaDescuentoIndebidoPetro.lineaConValor(h.getValorDebe(), h.getValorHaber())) {
+                    haberConValor.add(h);
+                }
+            }
+            double totalHaber = 0.0;
+            for (DetalleAsiento h : haberConValor) {
                 totalHaber += h.getValorHaber() != null ? h.getValorHaber() : 0.0;
                 totalHaber -= h.getValorDebe() != null ? h.getValorDebe() : 0.0;
             }
-            lineas.add(linea(lineaPuente.getPlanCuenta(), descripcion, Math.round(totalHaber * 100.0) / 100.0, true));
-            lineas.addAll(haber);
+            totalHaber = Math.round(totalHaber * 100.0) / 100.0;
+            String errorCuadre = ReglaDescuentoIndebidoPetro.errorDeCuadre(valor, totalHaber, haberConValor.size());
+            if (errorCuadre != null) {
+                throw new IncomeException(errorCuadre + " Préstamo " + prestamo.getCodigo() + ". No se registró nada.");
+            }
+            lineas.add(linea(lineaPuente.getPlanCuenta(), descripcion, totalHaber, true));
+            lineas.addAll(haberConValor);
             provisionInteresService.reversarPorPagos(pagos, idEmpresa, fechaAsiento, "PETRO_D18", carga.getCodigo(), usuario);
         }
 
@@ -356,7 +372,13 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
             }
         }
         if (fila.getAsientoDestinoDescuento() != null) {
-            asientoService.anulaAsiento(fila.getAsientoDestinoDescuento(), usuario, motivo);
+            com.saa.model.cnt.Asiento asientoMarca = asientoService.selectById(fila.getAsientoDestinoDescuento());
+            Long estadoAsiento = asientoMarca != null ? asientoMarca.getEstado() : null;
+            boolean yaSinEfecto = asientoMarca == null || Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(estadoAsiento)
+                || Long.valueOf(com.saa.rubros.EstadoAsiento.REVERSADO).equals(estadoAsiento);
+            if (!yaSinEfecto) {
+                asientoService.anulaAsiento(fila.getAsientoDestinoDescuento(), usuario, motivo);
+            }
         }
         fila.setDestinoDescuento(null);
         fila.setFormaDestinoDescuento(null);
@@ -369,6 +391,46 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
         fila.setOrdenPagoDestinoDescuento(null);
         fila.setMotivoDestinoDescuento(null);
         participeXCargaArchivoDaoService.save(fila, fila.getCodigo());
+    }
+
+    /** Codigos de los pagos vigentes de la carga cuya observacion lleva la marca de la fila (los {@code excluir} se descartan si no es nulo). */
+    private java.util.Set<Long> pagosDeLaMarca(Long idCarga, String marca, java.util.Set<Long> excluir) throws Throwable {
+        java.util.Set<Long> ids = new java.util.HashSet<Long>();
+        for (PagoPrestamo p : pagosVigentesConMarca(idCarga, marca)) {
+            if (excluir == null || !excluir.contains(p.getCodigo())) {
+                ids.add(p.getCodigo());
+            }
+        }
+        return ids;
+    }
+
+    private List<PagoPrestamo> pagosNuevosDeLaMarca(Long idCarga, String marca, java.util.Set<Long> previos) throws Throwable {
+        List<PagoPrestamo> nuevos = new ArrayList<PagoPrestamo>();
+        for (PagoPrestamo p : pagosVigentesConMarca(idCarga, marca)) {
+            if (previos == null || !previos.contains(p.getCodigo())) {
+                nuevos.add(p);
+            }
+        }
+        return nuevos;
+    }
+
+    private List<PagoPrestamo> pagosVigentesConMarca(Long idCarga, String marca) throws Throwable {
+        List<PagoPrestamo> res = new ArrayList<PagoPrestamo>();
+        List<PagoPrestamo> todos = pagoPrestamoDaoService.selectVigentesByCargaArchivo(idCarga);
+        if (todos != null) {
+            for (PagoPrestamo p : todos) {
+                String obs = p.getObservacion();
+                // La marca termina en el codigo de la fila: se exige que lo que sigue no sea otro digito (fila 12 vs 123).
+                int i = obs != null ? obs.indexOf(marca) : -1;
+                if (i >= 0) {
+                    int fin = i + marca.length();
+                    if (fin >= obs.length() || !Character.isDigit(obs.charAt(fin))) {
+                        res.add(p);
+                    }
+                }
+            }
+        }
+        return res;
     }
 
     private boolean ordenPagada(Long idOrden) throws Throwable {
@@ -515,8 +577,9 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
             if (aporte) {
                 for (Aporte a : ctx.aportes) {
                     boolean inactivo = a.getEstado() != null && a.getEstado().intValue() == com.saa.rubros.Estado.INACTIVO;
-                    if (!inactivo && a.getEntidad() != null && entidad.getCodigo().equals(a.getEntidad().getCodigo())) {
-                        aplicadoAportes += a.getValor() != null ? a.getValor() : 0.0;
+                    if (a.getEntidad() != null && entidad.getCodigo().equals(a.getEntidad().getCodigo())
+                            && ReglaDescuentoIndebidoPetro.aporteCuenta(a.getValor(), inactivo, a.getTipoMovimiento())) {
+                        aplicadoAportes += a.getValor();
                     }
                 }
             } else {
@@ -527,10 +590,15 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
                     if (prestamo == null) {
                         continue;
                     }
-                    if (ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(prestamo.getEntidad() != null ? prestamo.getEntidad().getCodigo() : null,
+                    boolean filaSeguro = ReglaDescuentoIndebidoPetro.esSeguro(producto);
+                    Long idEntidadPago = prestamo.getEntidad() != null ? prestamo.getEntidad().getCodigo() : null;
+                    // El seguro (HS) va dentro de los pagos de los prestamos del participante, de cualquier producto.
+                    boolean delaFila = filaSeguro ? (idEntidadPago != null && idEntidadPago.equals(entidad.getCodigo()))
+                        : ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(idEntidadPago,
                             prestamo.getProducto() != null ? prestamo.getProducto().getCodigo() : null, prestamo.getCodigo(),
-                            entidad.getCodigo(), productos, idPrestamoFila)) {
-                        aplicadoPrestamos += p.getValor() != null ? p.getValor() : 0.0;
+                            entidad.getCodigo(), productos, idPrestamoFila);
+                    if (delaFila) {
+                        aplicadoPrestamos += ReglaDescuentoIndebidoPetro.aplicadoDelPago(filaSeguro, p.getValor(), p.getValorSeguroIncendio(), p.getAnulado());
                     }
                 }
             }

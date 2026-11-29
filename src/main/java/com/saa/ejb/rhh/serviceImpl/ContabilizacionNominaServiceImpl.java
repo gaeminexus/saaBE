@@ -437,7 +437,7 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
         // el flujo completo (descontabilizar -> aprobar novedades pendientes -> recalcular ->
         // aprobar -> contabilizar) queda consistente con ese precedente.
         periodo.setEstado(Long.valueOf(RhhEstadoPeriodoNomina.CALCULADO));
-        periodo.setObservaciones("Descontabilizado por " + usuario + ": " + motivo);
+        periodo.setObservaciones(com.saa.ejb.rhh.util.ObservacionNomina.ajustar("Descontabilizado por " + usuario + ": " + motivo));
         periodoNominaDaoService.save(periodo, periodo.getCodigo());
 
         System.out.println("Periodo " + idPeriodoNomina + " descontabilizado, vuelve a CALCULADO.");

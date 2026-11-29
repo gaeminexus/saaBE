@@ -70,6 +70,21 @@ public class P3D18Pruebas {
         verifica("pago sin producto no es de la fila", !ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(5L, null, 901L, 5L, productoPh, null));
         verifica("fila ARCH con prestamo: solo cuenta ese prestamo", ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(5L, 7L, 900L, 5L, productoPh, 900L) && !ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(5L, 7L, 901L, 5L, productoPh, 900L));
 
+        // R1130e
+        verifica("neto: un contra-movimiento (valor negativo) no resta de lo aplicado", ReglaDescuentoIndebidoPetro.saldoSinAplicar(100.0, -50.0, 0.0, 0.0) == 100.0);
+        verifica("neto: el tope es lo descontado", ReglaDescuentoIndebidoPetro.saldoSinAplicar(100.0, 0.0, -300.0, 0.0) == 100.0);
+        verifica("pago anulado no cuenta", ReglaDescuentoIndebidoPetro.aplicadoDelPago(false, 80.0, 0.0, 1L) == 0.0);
+        verifica("pago de prestamo sin su seguro", ReglaDescuentoIndebidoPetro.aplicadoDelPago(false, 80.0, 5.0, 0L) == 75.0);
+        verifica("fila de seguro: solo su seguro aplicado", ReglaDescuentoIndebidoPetro.aplicadoDelPago(true, 80.0, 5.0, null) == 5.0);
+        verifica("seguro aplicado deja la fila HS sin saldo", ReglaDescuentoIndebidoPetro.saldoSinAplicar(5.0, ReglaDescuentoIndebidoPetro.aplicadoDelPago(true, 80.0, 5.0, null), 0.0, 0.0) == 0.0);
+        verifica("HS es seguro, PH no", ReglaDescuentoIndebidoPetro.esSeguro(" hs ") && !ReglaDescuentoIndebidoPetro.esSeguro("PH"));
+        verifica("aporte reverso no cuenta", !ReglaDescuentoIndebidoPetro.aporteCuenta(10.0, false, 5L) && ReglaDescuentoIndebidoPetro.aporteCuenta(10.0, false, 1L));
+        verifica("aporte inactivo o negativo no cuenta", !ReglaDescuentoIndebidoPetro.aporteCuenta(10.0, true, 1L) && !ReglaDescuentoIndebidoPetro.aporteCuenta(-10.0, false, 1L));
+        verifica("linea 0/0 no se genera", !ReglaDescuentoIndebidoPetro.lineaConValor(0.0, 0.0) && !ReglaDescuentoIndebidoPetro.lineaConValor(null, 0.001) && ReglaDescuentoIndebidoPetro.lineaConValor(0.0, 0.01));
+        verifica("asiento sin lineas con valor se rechaza", ReglaDescuentoIndebidoPetro.errorDeCuadre(30.0, 0.0, 0) != null);
+        verifica("asiento que no cuadra se rechaza", ReglaDescuentoIndebidoPetro.errorDeCuadre(30.0, 25.0, 2) != null);
+        verifica("asiento que cuadra pasa", ReglaDescuentoIndebidoPetro.errorDeCuadre(30.0, 30.0, 1) == null);
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);
