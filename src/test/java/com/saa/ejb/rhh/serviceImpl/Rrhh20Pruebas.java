@@ -173,11 +173,14 @@ public class Rrhh20Pruebas {
         // DAO: la consulta y el mapeo de las sumas.
         com.saa.ejb.rhh.daoImpl.NominaDaoServiceImpl dao = new com.saa.ejb.rhh.daoImpl.NominaDaoServiceImpl();
         List<String> consultas = new ArrayList<>();
+        Map<String, Object> parametros = new HashMap<>();
         poner(dao, "em", falso(jakarta.persistence.EntityManager.class, (n, a) -> {
             if (n.equals("createQuery")) {
                 consultas.add((String) a[0]);
-                return falso(jakarta.persistence.Query.class, (n2, a2) -> n2.equals("getSingleResult")
-                        ? new Object[] { new java.math.BigDecimal("12.34"), 5, 6.5D, 0, 3L } : null);
+                return falso(jakarta.persistence.Query.class, (n2, a2) -> {
+                    if (n2.equals("setParameter")) { parametros.put((String) a2[0], a2[1]); return null; }
+                    return n2.equals("getSingleResult") ? new Object[] { new java.math.BigDecimal("12.34"), 5, 6.5D, 0, 3L } : null;
+                });
             }
             return null;
         }));
@@ -185,6 +188,11 @@ public class Rrhh20Pruebas {
         verifica("sumasByPeriodo: suma los cuatro campos de Nomina y cuenta", consultas.size() == 1 && consultas.get(0).contains("sum(t.totalIngresos)")
                 && consultas.get(0).contains("sum(t.totalDescuentos)") && consultas.get(0).contains("sum(t.netoPagar)")
                 && consultas.get(0).contains("sum(t.totalPatronal)") && consultas.get(0).contains("count(t)"));
+        verifica("sumasByPeriodo: deja afuera las EXCLUIDA (6) y las ANULADA (5), con las constantes de RhhEstadoNomina, en el count y en las sumas",
+                consultas.get(0).contains("not in (:excluida, :anulada)") && Long.valueOf(6L).equals(parametros.get("excluida"))
+                        && Long.valueOf(5L).equals(parametros.get("anulada")));
+        verifica("con una excluida y una anulada en el periodo, procesados = detalle contado: sin aviso (igual que hoy)",
+                ProcesoNominaServiceImpl.avisoConteo(10, 10) == null);
         verifica("sumasByPeriodo: devuelve Double, Double, Double, Double y Long", sumas[0].equals(12.34) && sumas[1].equals(5.0) && sumas[2].equals(6.5)
                 && sumas[3].equals(0.0) && sumas[4].equals(3L));
     }

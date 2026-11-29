@@ -13,6 +13,7 @@ import java.util.List;
 import com.saa.basico.utilImpl.EntityDaoImpl;
 import com.saa.ejb.rhh.dao.NominaDaoService;
 import com.saa.model.rhh.Nomina;
+import com.saa.rubros.RhhEstadoNomina;
 
 import jakarta.ejb.Stateless;
 import jakarta.persistence.EntityManager;
@@ -108,8 +109,12 @@ public class NominaDaoServiceImpl extends EntityDaoImpl<Nomina>  implements Nomi
 				+ "          coalesce(sum(t.totalPatronal), 0), "
 				+ "          count(t) "
 				+ " from     Nomina t "
-				+ " where    t.periodoNomina.codigo = :idPeriodo ");
+				+ " where    t.periodoNomina.codigo = :idPeriodo "
+				// Mismo criterio que cerrarPeriodo y PlanillaControlIessServiceImpl: una nomina EXCLUIDA o ANULADA no es un empleado de la nomina.
+				+ "          and (t.estado is null or t.estado not in (:excluida, :anulada)) ");
 		query.setParameter("idPeriodo", idPeriodo);
+		query.setParameter("excluida", Long.valueOf(RhhEstadoNomina.EXCLUIDA));
+		query.setParameter("anulada", Long.valueOf(RhhEstadoNomina.ANULADA));
 		Object[] fila = (Object[]) query.getSingleResult();
 		return new Object[] {
 				Double.valueOf(((Number) fila[0]).doubleValue()),
