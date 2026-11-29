@@ -4975,3 +4975,57 @@ Diseño `rhh/RRHH-20-MOTOR-NOMINA-9-17-18-23.md`, contrato `saaFE/docs/rrh/API-A
     rollback-only. Se corrigió leyéndolo con `getResultList`.
   - **FE:** el texto de error del servidor se perdía porque llega sin parsear como JSON.
   - **Medido:** un contrato que falla a medias deja su NMNA en cero. Cuenta en el detalle y dispara el aviso.
+
+## §64 — Exclusión, Reincorporar y lote P3-e2 de la auditoría (2026-11-29)
+Pedidos de `omen-saa-1-arb`, por decisiones del usuario. Base: la punta de `origin/ear/siguiente` en cada rama. **Todo
+está integrado o entregado.**
+
+**Exclusión y Reincorporar**
+
+| Rama | Commits | Qué hace |
+|---|---|---|
+| `omen2-rrhh-excluida` | `ef59cb5c`, `7e1788d6` | Recalcular respeta la nómina EXCLUIDA. `reincorporarEmpleado` es explícito |
+| FE `omen2-rrhh-excluida-fe` | `f335a19a`, `3225435d` | Las mismas dos cosas en la pantalla |
+| `omen2-rrhh-recalculo` | `381b216d` | El recálculo individual actualiza la cabecera y la variación del IESS |
+| `omen2-robustez` | `2bebf738` | La variación del IESS sin lecturas que marquen rollback-only; el semáforo del B17 con un `try` por control y JDBC |
+
+**P3-e2.** Diseño en `general/P3-E2-DISENO-CORTO-POR-ITEM.md`, con las dos tandas de decisiones.
+
+| Ítems | Rama | Commit |
+|---|---|---|
+| G05, G11, G04 | `omen2-p3-cxp-tsr` | `63da0eae` |
+| G04 (FE) | FE `omen2-p3-cxp-fe` | `1f0d3701` |
+| I30 | FE `omen2-p3-rpr-fe` | `551dd43d` |
+| H06 y H05 (1)(2) | `omen2-p3-rhh` | `993c6bc9` |
+| H05 (FE) | FE `omen2-p3-rhh-fe` | `42f9a1e6` |
+| I15 | `omen2-p3-rpr` | `4b8eed22` |
+| F05, F04, F06 | `omen2-p3-pensiones` | `177a4a2f` |
+| H05 (3) | `omen2-p3-h05-reparto` | `fdee7a94` |
+| H05 (3) (FE) | FE `omen2-p3-h05-reparto-fe` | `696f5cda` |
+| G09 y H04 | `omen2-p3-conciliacion` | `1ff4cafe` |
+
+**Propiedades nuevas, todas apagadas:**
+- `saa.pensiones.reproceso.pagoAntesDelDevengo`
+- `saa.pensiones.contraMovimientoFechaHecho`
+- `saa.pensiones.reproceso.topeFondo`
+- `saa.rhh.liquidacionExternaContraProvisionTraida`
+- `saa.rhh.fechaArranqueSaa`, por defecto 2025-06-01
+- `saa.conciliacion.reglasD054`
+
+**Scripts:** `e2-121`, `e2-122` (solo lectura) y `e2-123`, todos sin correr.
+
+**Pendientes que no se programan:**
+- el detalle de la Q01, porque falta el manual de la Super;
+- reconocer el lote de nómina por el texto del extracto;
+- el rollback-only por las **escrituras** de NVIE dentro del cálculo, que el integrador dejó como está.
+
+**Hallazgos de las revisiones del árbitro:**
+- `generaProvision` sin concepto;
+- el diff de espacios del #23;
+- el texto de error que el FE perdía;
+- el interruptor de permisos con `getSingleResult`, que marcaba rollback-only;
+- el conteo de las EXCLUIDA en la cabecera, que encontró el integrador;
+- la diferencia a PEN que se asentaba con el pago fallido.
+
+**Lección:** `git checkout` está prohibido también en los worktrees de documentos. Para actualizar se usa
+`git merge --ff-only`, o un worktree nuevo.
