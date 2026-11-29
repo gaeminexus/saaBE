@@ -4862,3 +4862,57 @@ Diseños en cada rama: `rpr/L3-…`, `crd/L4-…`, `rpr/L5-…` y `rpr/L6-…`. 
   al usuario para las dos sesiones en el mismo mensaje en que se decide.
 - El usuario autorizó al árbitro a mandar los avisos de entrega a `omen-saa-1-arb` sin pedir permiso cada vez (rama,
   commit, prueba y avisos para el líder). Cualquier otro tema con otro árbitro se le sigue consultando.
+
+## §62 — Cierre de noviembre: N-7 a N-11 y tildes (2026-11-28, noche)
+
+El líder decidió que el EAR de producción sale con todo listo, no solo con los L. `omen-saa-1-arb` nos repartió N-11 y
+N-7, y además N-8, N-9 y N-10, que eran del equipo 3. El usuario los aprobó y amplió el alcance de los dos ejecutores. Se
+trabajó con el mismo esquema del §61: un worktree por pedido en `F:\work\equipo2\wt\`, una rama por pedido desde
+`ear/siguiente`, y la integración a cargo de `omen-saa-1-arb`.
+
+| Pedido | Rama · commit | Integrado | Propiedades nuevas (default) |
+|---|---|---|---|
+| N-11 controles de las G | `omen2-n11` `2c0e940d` + `580eccf5` · FE `omen2-n11-fe` `ed34ad6e` + `a4fcf831` | sí | `saa.rpr.g44JubiladosAlCorte`, `g45PendienteRequiereAcuse`, `g49ContraPresentadas`, `gSoloAscii` (las cuatro false) |
+| N-7 pensiones | `omen2-n7` `38e7dbfe` | sí | `saa.pensiones.reversoDevengoAlRechazar` (false) |
+| N-9 bancos | `omen2-n9` `a7869525` | sí | — (el integrador puso `saa.bancos.semaforoContraConciliacion`) |
+| N-8 SRI y centro de costo | `omen2-n8` `a1548ad4` · FE `omen2-n8-fe` (b1) y `omen2-n8b2-fe` (b2) | sí | `saa.sri.sustentoSinCentroCosto02`, `saa.sri.retencionSustentoDeLaFactura`, `saa.cxp.centroCostoObligatorio` (las tres false) |
+| N-10 nómina | `omen2-n10` `53dd058c` | entregado | `saa.rhh.bajaProvisionTopePorEmpleado` (AVISO, por decisión del usuario) |
+| Tildes | `omen2-tildes` `7d1492b6` | entregado, para el EAR siguiente | `saa.rpr.gTransliterarAscii` (false) |
+
+**Scripts:**
+- `e2-118` (DDL `TSR.EGRS.CNCSCDGO`) va **obligatorio antes del WAR** con N-8. Está en el LEEME del EAR.
+- `e2-116` mide las tildes rotas (solo lectura).
+- El `e2-117` (reparación) está reservado hasta ver los números del `e2-116`.
+- El próximo libre es `e2-119`.
+
+### Decisiones del usuario
+- N-10 en modo **AVISO**: el asiento no cambia.
+- N-8 (b2): **selector de centro por documento** en todas las pantallas de compras y gastos. El (b1) del asiento manual también entra.
+- Tildes: **datos con ortografía correcta**; solo las G en ASCII; Petro detecta la codificación.
+
+### Hallazgos, que valen más que la lista
+1. 🔴 **Rollback-only antes del catch, cuatro veces más.**
+   - Un EJB que lanza `IncomeException` (`@ApplicationException(rollback=true)`), o una `PersistenceException`, marca
+     la transacción del llamador aunque el error se capture. Así pasó con `fechaReversoEnPeriodoAbierto` (N-7), el
+     resolutor del documento sustento (N-8), las lecturas de PVNM/SLAP (N-10) y el `UPDATE` nativo de la
+     transliteración (tildes).
+   - La salida, cada vez: `REQUIRES_NEW` en un EJB propio, o JDBC por `Session.doWork`.
+   - **Regla del equipo:** toda lectura «opcional» dentro de un proceso que graba va en su propia transacción.
+2. **Un control que mira el universo equivocado es un control ciego.** Antes de programar, las mediciones del ejecutor
+   (ítem 0) cambiaron el diseño en cinco pedidos:
+   - L-6: los universos de la G43 y la G45 no existen antes de generar;
+   - N-7: `reversionAsiento` habría reversado también el seguro;
+   - N-8: ninguna pantalla de compras capturaba el centro, y había un sexto endpoint;
+   - N-9: el saldo del cierre de la conciliación no es el del semáforo;
+   - N-10: PVNM es acumulado y no descuenta lo pagado, y hay saldos de apertura en `RHH.SLAP`.
+3. **N-8: un documento CXP rechazado por centro quedaba en ERROR para siempre**, sin poder reintentarse. Corregido.
+4. **N-11: dos reglas con falsos positivos conocidos** (G49 contra HM49 sin período, y ASCII con tildes legítimas) habrían
+   tumbado la regresión. El integrador las paró: van detrás de propiedades.
+5. **Petro:** los 14 retornos reales de 2025-2026 son ISO-8859-1 o ASCII puro. El lector nuevo los lee idénticos, 41.475
+   líneas comparadas registro por registro.
+
+### Abierto
+- Correr `e2-113`, `e2-114`, `e2-115` y `e2-116`; escribir el `e2-117` con los números del `e2-116`.
+- Manual de estructuras de la Super v2.4 (los tipos de columna de N-11 e); formato de `RPR.HM49.HM49FCCN`.
+- Antes de activar `RECHAZO` en N-10: comparar `SUM(SLAPVLOR)` contra 2.5.09/2.5.14.
+- Encender en el pase, después de la regresión: `saa.rpr.gTransliterarAscii` + `saa.rpr.gSoloAscii`.
