@@ -17,4 +17,7 @@ public interface PlantillasContabilidad {
     int CONTRA_PASIVO_DEUDOR = 3;
     /** Papel 4 (HABER), aux2 = 0: contrapartida sugerida de un activo con saldo acreedor (se reclasifica a un pasivo). */
     int CONTRA_ACTIVO_ACREEDOR = 4;
+
+    /** N-1: «CNT CIERRE DEL EJERCICIO»: cuentas del cierre del ejercicio y del traslado del resultado (alterno 41; semilla cnt/sql/416). */
+    int CIERRE_EJERCICIO = 41;
 }

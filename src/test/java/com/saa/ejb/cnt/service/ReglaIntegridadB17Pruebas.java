@@ -98,10 +98,26 @@ public class ReglaIntegridadB17Pruebas {
         }
         verifica("3403 distinto de cero en enero: ERROR por la regla 5", regla5);
 
-        System.out.println("(g) diciembre: aviso, sin exigir ecuacion ni renglones en cero");
-        ReglaIntegridadB17.Resultado dic = ReglaIntegridadB17.validar(archivo(enero.length + 1, "705492.61", enero), 12, "1", "2", "3", "5", "4");
-        verifica("sin fallas por ecuacion ni renglones", dic.getFallas().isEmpty());
-        verifica("aviso de la regla N-1 pendiente", dic.getAvisos().size() == 1 && dic.getAvisos().get(0).contains("N-1"));
+        System.out.println("(g) diciembre (N-1, D-214): exige 1 = 2 + 3 y 5 - 4 = 3403 - 3404, sin quitar 4 ni 5");
+        String[] diciembre = { "1\t100.00", "11\t60.00", "1101\t60.00", "12\t40.00", "1201\t40.00", "2\t30.00", "21\t30.00", "2101\t30.00", "3\t70.00", "31\t60.00",
+            "34\t10.00", "3403\t10.00", "3404\t0", "4\t10.00", "41\t10.00", "5\t20.00", "51\t20.00", "59\t0", "7\t999.00", "71\t1.00" };
+        ReglaIntegridadB17.Resultado dic = ReglaIntegridadB17.validar(archivo(diciembre.length + 1, "1600.00", diciembre), 12, "1", "2", "3", "5", "4");
+        verifica("diciembre con 3403 = 5 - 4: sin fallas ni avisos", dic.getFallas().isEmpty() && dic.getAvisos().isEmpty());
+        String[] sinTraslado = diciembre.clone();
+        sinTraslado[8] = "3\t60.00";
+        sinTraslado[9] = "31\t60.00";
+        sinTraslado[10] = "34\t0.00";
+        sinTraslado[11] = "3403\t0";
+        f = ReglaIntegridadB17.validar(archivo(sinTraslado.length + 1, "1580.00", sinTraslado), 12, "1", "2", "3", "5", "4").getFallas();
+        boolean e1 = false, e2 = false;
+        for (String x : f) {
+            e1 |= x.contains("1 = 2 + 3");
+            e2 |= x.contains("5 - 4 = 3403 - 3404");
+        }
+        verifica("el B17 de diciembre sin 3403 (el rechazado por la Super): ERROR en las dos ecuaciones", e1 && e2);
+        String[] sinGrupo = new String[] { "1\t100.00", "2\t30.00", "3\t70.00", "4\t10.00", "5\t20.00" };
+        verifica("diciembre sin los renglones 3403/3404: falla por renglon faltante",
+                !ReglaIntegridadB17.validar(archivo(sinGrupo.length + 1, "230.00", sinGrupo), 12, "1", "2", "3", "5", "4").getFallas().isEmpty());
 
         System.out.println("(h) archivo vacio o linea mal formada");
         verifica("vacio: falla", !fallas("", 6).isEmpty());
