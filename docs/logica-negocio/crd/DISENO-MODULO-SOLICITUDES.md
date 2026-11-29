@@ -311,3 +311,31 @@ El FE y el BE la completan al medir.
 - **Seguridad:** es solo lectura, para los usuarios de los niveles de aprobación y del comité, y no muestra la
   cédula completa en el modo presentación.
 - **Con el FE:** el agente propone primero un boceto (captura o maqueta) y el líder lo aprueba antes de construirla.
+
+## 13. Medición del `429` en producción (corrido por el líder el 2026-11-29)
+
+| Estado en PRST | Filas | Sin idAsoprep | Con idAsoprep | Fechas |
+|---|---|---|---|---|
+| 1 GENERADO | 57 | 57 | 0 | 2026-11-09 … 2026-11-30 |
+| 7 RECHAZADO | 75 | 72 | **3** | 2026-11-06 … 2026-11-27 |
+| 14 APROBADO | 27 | 0 | 27 | 2026-11-09 … 2026-11-25 |
+| 6 PENDIENTE | 0 | | | |
+| 12 ANULADO | 0 | | | |
+| 2, 3, 4, 5, 8, 11 | 844 / 1464 / 2985 / 28 / 231 / 151 | estado 4: **20 sin idAsoprep** (histórico 2005-2025, no es de este frente) | | 2005 … 2026 |
+
+- **Lo que se migra es poco y es todo de noviembre de 2026:** 132 solicitudes (57 en 1 y 75 en 7) y sus 8.990
+  filas de `DTPR`. No tienen ninguna fila en GRPR, APPR, PREC, ADJN, RQPR, DTSP, CMNT ni EVPR.
+- **Rechazadas con número asignado:** las operaciones 8565, 8626 y 8783, con los idAsoprep 71181, 71204 y 71242.
+  Se quedan con ese número (decisión 2). ⚠️ **No debería existir:** el rechazo solo se permite desde 6 o 1, que
+  no tienen número. Se investiga en el código de producción.
+- **Topes:** el `MAX(PRSTCDGO)` es 8845 y el `MAX(PRSTIDAS)` es 71249. El número más alto es de un préstamo en 14,
+  así que **hoy no hay reutilización**, pero el generador nuevo mira las dos tablas igual (§6).
+- **`APPR` tiene 0 filas en toda la base:** la aprobación por niveles **nunca se usó en producción**, porque sin
+  regla activa la aprobación es de un solo paso. Para que la reestructuración vaya a Comité (§11.1) hay que
+  **parametrizar las reglas `RGAP`/`NVAP`/`UNAP`** en producción.
+- **`GRPR` tiene 1 fila en toda la base:** los garantes casi no se registran en el sistema.
+- **Las FK reales hacia `PRST`** (bloque 5): ACCN, APPR, AVPC, CRTF, CXPG, DCBC, DSBN, DSSB, DTPR, DTSP, EVPR,
+  GRPR, MVIC, PGPR, PLVN, PSPR, PXCA, RLPR (2) y RQPR. **`PREC`, `ADJN` y `CMNT` no tienen FK en la base**, aunque
+  el Java las mapea. El bloque 0 del `428` tiene que confirmar que ninguna de esas tablas tiene filas de las 132
+  antes de borrar.
+- **Los códigos `SLPR`, `SLDT` y `SLEV` están libres** (bloque 7 vacío).
