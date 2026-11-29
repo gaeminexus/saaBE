@@ -106,6 +106,10 @@ public class ControlCierreServiceImpl implements ControlCierreService {
     @EJB
     private com.saa.ejb.crd.service.ControlProvisionCarteraService controlProvisionCarteraService;
 
+    /** L-7 - integridad del archivo B17 (control B17_OFICIAL). */
+    @EJB
+    private com.saa.ejb.cnt.service.IntegridadB17Service integridadB17Service;
+
     /** C50 - las G40-G51 atadas a la corrida de cartera vigente (control G_DESACTUALIZADAS). */
     @EJB
     private com.saa.ejb.rpr.service.ActualizacionEjecucionGService actualizacionEjecucionGService;
@@ -555,16 +559,8 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         // la 13 es la raíz de la cartera y la 1399 son las cuentas de provisión de la plantilla 37 (verificado contra
         // el B17 de mayo 2025; hoy 1.3 y 1.3.99.xx, leídas del rubro 250 y de la plantilla, no escritas en el código).
         // Hasta que el B17 se genere en el motor de balances (C19b), se compara con la contabilidad directa.
-        ControlCierre oficial = new ControlCierre("B17_G", "B17_OFICIAL",
-                "B17 oficial: suma de control, padres = hijas, cuentas excluidas");
-        oficial.setEstado(ControlCierre.ADVERTENCIA);
-        oficial.setDetalle("Pendiente C19b: la integridad del archivo B17 (líneas, suma de control, padres = suma de"
-                + " hijas, cuentas sin renglón) se valida cuando el B17 se genere en el motor de balances. Mientras"
-                + " tanto, los controles B17 ↔ G de abajo usan la contabilidad del SAA con las cuentas del catálogo"
-                + " (21 = " + textoParametro(CntParametroEstadoFinanciero.CUENTA_APORTES_PARTICIPES) + ", 13 = "
-                + textoParametro(CntParametroEstadoFinanciero.CUENTA_CARTERA_CREDITOS) + ", leídas del rubro "
-                + Rubros.CNT_PARAMETROS_ESTADOS_FINANCIEROS + ").");
-        controles.add(oficial);
+        // L-7: integridad del archivo B17 que se presenta (/esrp/archivo): lineas, suma de control, padre = hijas, ecuacion y renglones en cero. ERROR si falla o no se genera.
+        controles.add(integridadB17Service.controlIntegridad(idEmpresa, corte));
         controles.add(controlSaldosNegativosB17(idEmpresa, corte));
 
         // C50: si la ultima ejecucion de las G esta desactualizada (corrida de cartera reversada o reemplazada, o asiento posterior),
