@@ -194,10 +194,11 @@ public final class ReglaDesgravamenFallecimiento {
         if (r.condonar > TOLERANCIA) {
             return CODIGO_FLUJO + ": el reparto incluye una condonación de " + dos(r.condonar) + " (acuerdo de condonación): ese camino todavía no está programado.";
         }
-        if (r.exceso > TOLERANCIA && !DESTINO_BENEFICIARIOS.equalsIgnoreCase(destinoExceso == null ? "" : destinoExceso.trim())
-                && !DESTINO_OTROS_INGRESOS.equalsIgnoreCase(destinoExceso == null ? "" : destinoExceso.trim())) {
+        String d = destinoExceso == null ? "" : destinoExceso.trim();
+        if (r.exceso > TOLERANCIA && !DESTINO_BENEFICIARIOS.equalsIgnoreCase(d) && !DESTINO_OTROS_INGRESOS.equalsIgnoreCase(d)
+                && !DESTINO_OTRO_PRESTAMO.equalsIgnoreCase(d)) {
             return CODIGO_FLUJO + ": el exceso de " + dos(r.exceso) + " con destino " + destinoExceso
-                + " todavía no está programado (hoy: BENEFICIARIOS y OTROS_INGRESOS).";
+                + " no es un destino conocido (BENEFICIARIOS, OTROS_INGRESOS u OTRO_PRESTAMO).";
         }
         return null;
     }

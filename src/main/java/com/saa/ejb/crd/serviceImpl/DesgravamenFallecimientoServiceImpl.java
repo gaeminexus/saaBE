@@ -228,6 +228,15 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
             throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_CONGELAMIENTO + ": el desgravamen se registra con el préstamo congelado a la fecha del deceso"
                 + " (saa.crd.fallecimiento.congelarPrestamos encendida y el fallecimiento registrado con el préstamo vivo).");
         }
+        if (r.exceso > ReglaDesgravamenFallecimiento.TOLERANCIA && ReglaDesgravamenFallecimiento.DESTINO_OTRO_PRESTAMO.equalsIgnoreCase(s.destinoExceso == null ? "" : s.destinoExceso.trim())) {
+            Prestamo destino = s.idPrestamoDestino != null ? prestamoDaoService.find(new Prestamo(), s.idPrestamoDestino) : null;
+            if (destino == null || destino.getEntidad() == null || !p.idEntidad.equals(destino.getEntidad().getCodigo())) {
+                throw new IncomeException("PARAMETRO_INVALIDO: el préstamo destino " + s.idPrestamoDestino + " no existe o no es del fallecido.");
+            }
+            if (destino.getIdEstado() == null || !EstadoPrestamo.esVivo(destino.getIdEstado())) {
+                throw new IncomeException("ESTADO_NO_PERMITE: el préstamo destino " + s.idPrestamoDestino + " no está vivo (estado " + destino.getIdEstado() + ").");
+            }
+        }
         if (desgravamenDao.selectVigenteByPrestamo(idPrestamo) != null) {
             throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_VIGENTE + ": el préstamo " + idPrestamo
                 + " ya tiene un desgravamen registrado o aprobado; anúlelo antes de registrar otro.");
@@ -626,8 +635,38 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
             com.saa.model.cnt.Asiento asiento = asientoContableService.generarAsiento(idEmpresa, com.saa.rubros.TipoAsientos.CREDITOS,
                 d.getFechaCredito(), texto, usuario, lineas, Long.valueOf(com.saa.rubros.ModuloSistema.CUENTAS_POR_COBRAR));
             d.setIdAsiento(asiento.getCodigo());
+        } else if (ReglaDesgravamenFallecimiento.DESTINO_OTRO_PRESTAMO.equals(destino)) {
+            // Un SEGUNDO cobro (pago de cuotas del otro préstamo del fallecido) con el exceso, registrado, aprobado y procesado en esta misma transacción.
+            Prestamo destinoPrestamo = d.getIdPrestamoDestino() != null ? prestamoDaoService.find(new Prestamo(), d.getIdPrestamoDestino()) : null;
+            if (destinoPrestamo == null || destinoPrestamo.getIdEstado() == null || !EstadoPrestamo.esVivo(destinoPrestamo.getIdEstado())) {
+                throw new IncomeException("ESTADO_NO_PERMITE: el préstamo destino " + d.getIdPrestamoDestino() + " no está vivo; elija otro destino para el exceso.");
+            }
+            SolicitudRegistroCobro segundo = new SolicitudRegistroCobro();
+            segundo.setIdEntidad(d.getIdEntidad());
+            segundo.setTipoOperacion(CrdTipoOperacionCobro.PAGO_CUOTA);
+            segundo.setIdCuentaBancaria(d.getIdCuentaBancaria());
+            segundo.setReferencia(ReglaDesgravamenFallecimiento.referenciaDelExceso(d.getReferencia()));
+            segundo.setRutaRespaldo(d.getRutaRespaldo());
+            segundo.setValor(r.exceso);
+            segundo.setFecha(d.getFechaCredito());
+            segundo.setObservacion("Exceso del desgravamen por fallecimiento (registro " + d.getCodigo() + ") aplicado al préstamo " + d.getIdPrestamoDestino());
+            segundo.setUsuario(usuario);
+            DetalleRegistroCobroDTO linea2 = new DetalleRegistroCobroDTO();
+            linea2.setIdPrestamo(d.getIdPrestamoDestino());
+            linea2.setValor(r.exceso);
+            List<DetalleRegistroCobroDTO> detalles2 = new ArrayList<DetalleRegistroCobroDTO>();
+            detalles2.add(linea2);
+            segundo.setDetalles(detalles2);
+            ResultadoRegistroCobro registrado2 = cobroCreditoService.registrarCobro(segundo);
+            cobroCreditoService.aprobarCobro(registrado2.getIdCobro(), usuario);
+            ResultadoProcesoCobro proceso2 = cobroCreditoService.procesarCobro(registrado2.getIdCobro(), usuario);
+            if (proceso2 == null || !proceso2.isProcesado()) {
+                throw new IncomeException("COBRO_NO_PROCESADO: el cobro del exceso " + registrado2.getIdCobro() + " no se procesó"
+                    + (proceso2 != null && proceso2.getMensaje() != null ? " (" + proceso2.getMensaje() + ")" : "") + "; no se aprobó el desgravamen.");
+            }
+            d.setIdCobroExceso(registrado2.getIdCobro());
         } else {
-            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_FLUJO + ": el destino " + d.getDestinoExceso() + " del exceso todavía no está programado.");
+            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_FLUJO + ": el destino " + d.getDestinoExceso() + " del exceso no es conocido.");
         }
     }
 
@@ -686,6 +725,10 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         }
         if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdAsiento() != null) {
             asientoService.anulaAsiento(d.getIdAsiento(), usuario, motivo.trim());
+        }
+        if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdCobroExceso() != null) {
+            cobroCreditoService.reversarProceso(d.getIdCobroExceso(), usuario, motivo.trim());
+            cobroCreditoService.anularCobro(d.getIdCobroExceso(), usuario, motivo.trim());
         }
         if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdCobro() != null) {
             // El reverso de lo aprobado: el cobro se reversa (queda APROBADO, reprocesable) y se anula; todo en esta transacción.

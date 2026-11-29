@@ -160,6 +160,11 @@ public class DesgravamenFallecimiento implements Serializable {
     @Column(name = "DSFLCBCR")
     private Long idCobro;
 
+    /** Segundo cobro (CBCR) que aplica el exceso a otro préstamo del fallecido. */
+    @Basic
+    @Column(name = "DSFLCBEX")
+    private Long idCobroExceso;
+
     /** Acuerdo de condonación (ACCN) que generó la aprobación. */
     @Basic
     @Column(name = "DSFLACCN")
@@ -305,6 +310,9 @@ public class DesgravamenFallecimiento implements Serializable {
 
     public Long getIdCobro() { return idCobro; }
     public void setIdCobro(Long idCobro) { this.idCobro = idCobro; }
+
+    public Long getIdCobroExceso() { return idCobroExceso; }
+    public void setIdCobroExceso(Long idCobroExceso) { this.idCobroExceso = idCobroExceso; }
 
     public Long getIdAcuerdo() { return idAcuerdo; }
     public void setIdAcuerdo(Long idAcuerdo) { this.idAcuerdo = idAcuerdo; }

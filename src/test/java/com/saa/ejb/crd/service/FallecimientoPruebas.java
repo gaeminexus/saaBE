@@ -147,7 +147,8 @@ public class FallecimientoPruebas {
         verifica("con condonacion: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(condona, null).startsWith("FLUJO_NO_DISPONIBLE"));
         verifica("exceso a BENEFICIARIOS: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "BENEFICIARIOS") == null);
         verifica("exceso a OTROS_INGRESOS: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "otros_ingresos") == null);
-        verifica("exceso a OTRO_PRESTAMO: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "OTRO_PRESTAMO").startsWith("FLUJO_NO_DISPONIBLE"));
+        verifica("exceso a OTRO_PRESTAMO: se puede aprobar (segundo cobro)", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "OTRO_PRESTAMO") == null);
+        verifica("exceso a un destino desconocido: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "DEPOSITOS_POR_IDENTIFICAR").startsWith("FLUJO_NO_DISPONIBLE"));
         verifica("exceso sin destino: no pasa", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, null) != null);
         verifica("la referencia del exceso lleva el sufijo -EXC y cabe en 100", ReglaDesgravamenFallecimiento.referenciaDelExceso(" 123 ").equals("123-EXC")
             && ReglaDesgravamenFallecimiento.referenciaDelExceso("x".repeat(100)).length() == 100 && ReglaDesgravamenFallecimiento.referenciaDelExceso("x".repeat(100)).endsWith("-EXC"));
