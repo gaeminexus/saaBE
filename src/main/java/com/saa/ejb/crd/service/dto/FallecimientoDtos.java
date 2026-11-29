@@ -87,6 +87,8 @@ public final class FallecimientoDtos {
         public double limiteCondonacion;
         public boolean requiereDecisionEscrita;
         public double exceso;
+        /** Lo que Petro descontó sobre ESTE préstamo después del deceso (de la detección): reduce lo que debe y por eso aparece en el exceso. */
+        public double excesoPorDescuentosPosterioresAlDeceso;
         /** Destinos posibles del exceso, solo si lo hay. */
         public List<String> destinosExceso = new ArrayList<String>();
         public List<String> advertencias = new ArrayList<String>();
@@ -140,5 +142,14 @@ public final class FallecimientoDtos {
     public static class AccionDesgravamen {
         public String usuario;
         public String motivo;
+    }
+
+    /** Cuerpo de POST /dsfl/postDeceso/{idEntidad}: los aportes de carga posteriores al deceso que se devuelven a los herederos. */
+    public static class SolicitudDevolucionPostDeceso {
+        /** TODO_POSTERIOR o SOLO_DESPUES_DEL_DESGRAVAMEN: OBLIGATORIO, sin valor por defecto. */
+        public String alcance;
+        public List<Long> idsAporte = new ArrayList<Long>();
+        public String observacion;
+        public String usuario;
     }
 }

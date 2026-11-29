@@ -158,6 +158,48 @@ public class FallecimientoPruebas {
         verifica("los tipos y estados del registro", ReglaDesgravamenFallecimiento.TIPO_DESGRAVAMEN == 1L && ReglaDesgravamenFallecimiento.TIPO_DEVOLUCION_POST_DECESO == 2L
             && ReglaDesgravamenFallecimiento.ESTADO_APROBADO == 2L);
 
+        // ---- tipo 2: el alcance es OBLIGATORIO y sin valor por defecto
+        verifica("sin alcance: ALCANCE_OBLIGATORIO", ReglaFallecimiento.errorDeAlcance(null).startsWith("ALCANCE_OBLIGATORIO") && ReglaFallecimiento.errorDeAlcance("  ") != null);
+        verifica("alcance desconocido: rechazado", ReglaFallecimiento.errorDeAlcance("LO_QUE_SEA") != null);
+        verifica("TODO_POSTERIOR y SOLO_DESPUES_DEL_DESGRAVAMEN: validos (sin importar mayusculas)",
+            ReglaFallecimiento.errorDeAlcance("todo_posterior") == null && ReglaFallecimiento.errorDeAlcance("SOLO_DESPUES_DEL_DESGRAVAMEN") == null);
+        LocalDate desgravamenEn = LocalDate.of(2026, 11, 10);
+        java.time.LocalDateTime entreMedio = LocalDate.of(2026, 11, 1).atStartOfDay();
+        java.time.LocalDateTime despues = LocalDate.of(2026, 12, 1).atStartOfDay();
+        verifica("TODO_POSTERIOR incluye lo posterior al deceso (antes y despues del desgravamen)",
+            ReglaFallecimiento.incluyeMovimiento("TODO_POSTERIOR", entreMedio, deceso, desgravamenEn) && ReglaFallecimiento.incluyeMovimiento("TODO_POSTERIOR", despues, deceso, desgravamenEn));
+        verifica("TODO_POSTERIOR no incluye lo anterior al deceso", !ReglaFallecimiento.incluyeMovimiento("TODO_POSTERIOR", deceso.minusDays(2).atStartOfDay(), deceso, desgravamenEn));
+        verifica("SOLO_DESPUES_DEL_DESGRAVAMEN excluye lo que cayo entre el deceso y el desgravamen", !ReglaFallecimiento.incluyeMovimiento("SOLO_DESPUES_DEL_DESGRAVAMEN", entreMedio, deceso, desgravamenEn));
+        verifica("SOLO_DESPUES_DEL_DESGRAVAMEN incluye lo posterior al desgravamen", ReglaFallecimiento.incluyeMovimiento("SOLO_DESPUES_DEL_DESGRAVAMEN", despues, deceso, desgravamenEn));
+        verifica("SOLO_DESPUES_DEL_DESGRAVAMEN sin desgravamen: no incluye nada", !ReglaFallecimiento.incluyeMovimiento("SOLO_DESPUES_DEL_DESGRAVAMEN", despues, deceso, null));
+        verifica("alcance nulo: no incluye nada", !ReglaFallecimiento.incluyeMovimiento(null, despues, deceso, desgravamenEn));
+        java.util.List<Long> idsAp = java.util.Arrays.asList(11L, 12L, 13L);
+        verifica("el detalle del registro tipo 2 va y viene", "APORTES:11,12,13".equals(ReglaFallecimiento.detalleDeAportes(idsAp)) && ReglaFallecimiento.idsDeAportes("APORTES:11,12,13").equals(idsAp)
+            && ReglaFallecimiento.idsDeAportes(null).isEmpty() && ReglaFallecimiento.idsDeAportes("otra cosa").isEmpty());
+        // ---- la propiedad de la devolucion: propia, apagada, ademas de accionFallecimiento
+        System.clearProperty(ReglaFallecimiento.PROPIEDAD);
+        System.clearProperty(ReglaFallecimiento.PROPIEDAD_DEVOLVER_POST_DECESO);
+        verifica("devolverPostDeceso apagada por defecto", !ReglaFallecimiento.devolverPostDecesoActiva());
+        System.setProperty(ReglaFallecimiento.PROPIEDAD_DEVOLVER_POST_DECESO, "true");
+        verifica("sin accionFallecimiento no basta", !ReglaFallecimiento.devolverPostDecesoActiva());
+        System.setProperty(ReglaFallecimiento.PROPIEDAD, "true");
+        verifica("con las dos encendidas, activa", ReglaFallecimiento.devolverPostDecesoActiva());
+        System.clearProperty(ReglaFallecimiento.PROPIEDAD);
+        System.clearProperty(ReglaFallecimiento.PROPIEDAD_DEVOLVER_POST_DECESO);
+        verifica("el nombre de la propiedad", "saa.crd.fallecimiento.devolverPostDeceso".equals(ReglaFallecimiento.PROPIEDAD_DEVOLVER_POST_DECESO));
+        // ---- D18: la forma APORTE admite el tipo «excedente» solo con la marca; sin ella la regla es la de siempre
+        System.setProperty(ReglaDescuentoIndebidoPetro.PROPIEDAD, "true");
+        System.setProperty(ReglaDescuentoIndebidoPetro.PROPIEDAD_TRES_DESTINOS, "true");
+        String normal = ReglaDescuentoIndebidoPetro.errorDeMarca("PAGO_DE_MAS", "APORTE", 10.0, 10.0, "motivo", "usuario", false, 27L);
+        verifica("D18 sin la marca: un tipo que no es 9 ni 11 se rechaza como siempre", normal != null && normal.startsWith("tipoAporte debe ser 9"));
+        verifica("D18 con tipoExcedente=false es exactamente la regla de siempre", normal.equals(ReglaDescuentoIndebidoPetro.errorDeMarca("PAGO_DE_MAS", "APORTE", 10.0, 10.0, "motivo", "usuario", false, 27L, false)));
+        verifica("D18 con el tipo excedente: se admite", ReglaDescuentoIndebidoPetro.errorDeMarca("PAGO_DE_MAS", "APORTE", 10.0, 10.0, "motivo", "usuario", false, 27L, true) == null);
+        verifica("D18 con el tipo excedente: el resto de las reglas siguen (valor, motivo, usuario)",
+            ReglaDescuentoIndebidoPetro.errorDeMarca("PAGO_DE_MAS", "APORTE", 10.0, 10.0, " ", "usuario", false, 27L, true) != null
+            && ReglaDescuentoIndebidoPetro.errorDeMarca("PAGO_DE_MAS", "APORTE", 50.0, 10.0, "motivo", "usuario", false, 27L, true) != null);
+        System.clearProperty(ReglaDescuentoIndebidoPetro.PROPIEDAD);
+        System.clearProperty(ReglaDescuentoIndebidoPetro.PROPIEDAD_TRES_DESTINOS);
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

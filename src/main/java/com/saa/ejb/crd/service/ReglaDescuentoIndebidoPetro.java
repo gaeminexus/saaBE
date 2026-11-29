@@ -104,6 +104,16 @@ public final class ReglaDescuentoIndebidoPetro {
      */
     public static String errorDeMarca(String causa, String forma, Double valor, Double sinAplicar, String motivo, String usuario,
             boolean yaMarcada, Long tipoAporte) {
+        return errorDeMarca(causa, forma, valor, sinAplicar, motivo, usuario, yaMarcada, tipoAporte, false);
+    }
+
+    /**
+     * Igual, con {@code tipoExcedente = true} cuando el tipo de aporte es el «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR» de un fallecido
+     * (DISENO-FALLECIMIENTO-PARTICIPE.md §1.3, saa.crd.fallecimiento.devolverPostDeceso): la forma APORTE lo admite además del 9 y el 11.
+     * Con {@code false} es exactamente la regla de siempre.
+     */
+    public static String errorDeMarca(String causa, String forma, Double valor, Double sinAplicar, String motivo, String usuario,
+            boolean yaMarcada, Long tipoAporte, boolean tipoExcedente) {
         if (!activa()) {
             return "DESCUENTO_INDEBIDO_NO_HABILITADO: el destino de descuento indebido / pago de más está apagado (" + PROPIEDAD + ").";
         }
@@ -118,7 +128,7 @@ public final class ReglaDescuentoIndebidoPetro {
             return "TRES_DESTINOS_NO_HABILITADO: solo se admite la forma " + DEVOLUCION + " (" + PROPIEDAD_TRES_DESTINOS + " apagada).";
         }
         if (APORTE.equals(f)) {
-            if (tipoAporte == null || (tipoAporte.longValue() != TIPO_APORTE_JUBILACION && tipoAporte.longValue() != TIPO_APORTE_CESANTIA)) {
+            if (!tipoExcedente && (tipoAporte == null || (tipoAporte.longValue() != TIPO_APORTE_JUBILACION && tipoAporte.longValue() != TIPO_APORTE_CESANTIA))) {
                 return "tipoAporte debe ser 9 (jubilación) u 11 (cesantía) con la forma " + APORTE + ".";
             }
         } else if (tipoAporte != null) {

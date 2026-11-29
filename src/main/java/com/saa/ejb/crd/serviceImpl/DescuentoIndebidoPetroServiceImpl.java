@@ -98,6 +98,12 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
     private AporteDaoService aporteDaoService;
     @EJB
     private TipoAporteDaoService tipoAporteDaoService;
+
+    @jakarta.ejb.EJB
+    private com.saa.ejb.crd.service.CuentaTipoAporteService cuentaTipoAporteService;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager em;
     @EJB
     private com.saa.ejb.crd.service.PagoAporteService pagoAporteService;
     @EJB
@@ -180,8 +186,16 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
             pagoPrestamoDaoService.selectVigentesByCargaArchivo(carga.getCodigo()), aporteDaoService.selectByCarga(carga.getCodigo())));
         double valor = solicitud.getValor() != null ? solicitud.getValor() : sinAplicar;
         valor = Math.round(valor * 100.0) / 100.0;
+        // Fallecimiento (saa.crd.fallecimiento.devolverPostDeceso, apagada): la forma APORTE con el tipo «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR»
+        // deja lo descontado después del deceso como valor por entregar a los herederos. Apagada, este bloque no corre.
+        boolean excedente = false;
+        if (com.saa.ejb.crd.service.ReglaFallecimiento.devolverPostDecesoActiva() && ReglaDescuentoIndebidoPetro.APORTE.equals(forma)
+                && solicitud.getTipoAporte() != null) {
+            Long idExcedente = tipoAporteExcedenteId();
+            excedente = idExcedente != null && idExcedente.equals(solicitud.getTipoAporte());
+        }
         String error = ReglaDescuentoIndebidoPetro.errorDeMarca(causa, forma, valor, sinAplicar, solicitud.getMotivo(), usuario,
-            fila.getDestinoDescuento() != null, solicitud.getTipoAporte());
+            fila.getDestinoDescuento() != null, solicitud.getTipoAporte(), excedente);
         if (error != null) {
             throw new IncomeException(error);
         }
@@ -193,6 +207,9 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
             throw new IncomeException("No existe el partícipe con rol de Petro " + fila.getCodigoPetro() + ".");
         }
         Entidad entidad = entidades.get(0);
+        if (excedente && (entidad.getIdEstado() == null || entidad.getIdEstado() != com.saa.rubros.EstadoParticipeEntidad.CESANTE_FALLECIDO)) {
+            throw new IncomeException("ESTADO_NO_PERMITE: lo descontado después del deceso solo se devuelve a los herederos de un partícipe registrado como fallecido.");
+        }
         if (!ReglaDescuentoIndebidoPetro.DEVOLUCION.equals(forma)
                 && asientoCargaPetroDaoService.selectVigenteByCargaYSubProceso(carga.getCodigo(), com.saa.rubros.SubProcesoCobroPetro.APLICACION) == null) {
             throw new IncomeException("La carga " + carga.getCodigo() + " aún no tiene su asiento de aplicación: con la forma " + forma
@@ -227,6 +244,17 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
             // La orden se crea después del asiento (necesita el código de la fila, que ya existe).
         } else if (ReglaDescuentoIndebidoPetro.APORTE.equals(forma)) {
             Long idTipo = solicitud.getTipoAporte();
+            if (excedente) {
+                // El pasivo «por entregar a los herederos» sale de CRD.CTAP (tipo de aporte y empresa), nunca de un numero de cuenta en el codigo.
+                com.saa.model.crd.CuentaTipoAporte config = cuentaTipoAporteService.selectByTipoAporteYEmpresa(idTipo, idEmpresa);
+                if (config == null || config.getCuentaPasivo() == null) {
+                    throw new IncomeException("TIPO_APORTE_SIN_CUENTA: el tipo de aporte " + idTipo + " (" + com.saa.ejb.crd.service.ReglaDesgravamenFallecimiento.TIPO_APORTE_EXCEDENTE
+                        + ") no tiene cuenta de pasivo configurada en CRD.CTAP para la empresa " + idEmpresa + "; configúrela antes de marcar.");
+                }
+                crearAporteSinDevengo(entidad, idTipo, valor, carga, producto, fila, usuario);
+                lineas.add(linea(lineaPuente.getPlanCuenta(), descripcion, valor, true));
+                lineas.add(linea(config.getCuentaPasivo(), descripcion, valor, false));
+            } else {
             if (!tipoAporteDelParticipeService.tiene(entidad.getCodigo(), idTipo)) {
                 throw new IncomeException("El partícipe no tiene aporte del tipo " + idTipo + " (ni vigencia ni aportes previos).");
             }
@@ -238,6 +266,7 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
             crearAporteSinDevengo(entidad, idTipo, valor, carga, producto, fila, usuario);
             lineas.add(linea(lineaPuente.getPlanCuenta(), descripcion, valor, true));
             lineas.add(linea(lineaTipo.getPlanCuenta(), descripcion, valor, false));
+            }
         } else {
             Prestamo prestamo = elegirPrestamo(entidad, solicitud.getIdPrestamo(), carga);
             String marcaPagos = "D18_SIGUIENTE_CUOTA: Carga Petro " + carga.getCodigo() + " fila " + fila.getCodigo();
@@ -502,6 +531,14 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
         pago.setUsuarioRegistro(usuario);
         pago.setEstado(1L);
         pagoAporteService.saveSingle(pago);
+    }
+
+    /** El tipo de aporte «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR» (vigente, uno solo), o {@code null} si no existe (semilla 434). */
+    private Long tipoAporteExcedenteId() {
+        @SuppressWarnings("unchecked")
+        List<com.saa.model.crd.TipoAporte> tipos = em.createQuery("select t from TipoAporte t where upper(trim(t.nombre)) = :n and t.estado = 1")
+            .setParameter("n", com.saa.ejb.crd.service.ReglaDesgravamenFallecimiento.TIPO_APORTE_EXCEDENTE).getResultList();
+        return tipos.size() == 1 ? tipos.get(0).getCodigo() : null;
     }
 
     /** Préstamo para la siguiente cuota: el indicado (del partícipe, vigente o en mora) o el de la cuota pendiente más antigua. */

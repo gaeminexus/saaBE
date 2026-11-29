@@ -131,4 +131,68 @@ public final class ReglaFallecimiento {
     public static boolean esPosteriorAlDeceso(java.time.LocalDateTime fecha, LocalDate fechaDeceso) {
         return fecha != null && fechaDeceso != null && fecha.toLocalDate().isAfter(fechaDeceso);
     }
+
+    /** Devolver a los herederos lo que Petro descuenta después del deceso (§1.3): propiedad propia, apagada, además de accionFallecimiento. */
+    public static final String PROPIEDAD_DEVOLVER_POST_DECESO = "saa.crd.fallecimiento.devolverPostDeceso";
+
+    public static boolean devolverPostDecesoActiva() {
+        return activa() && Boolean.parseBoolean(System.getProperty(PROPIEDAD_DEVOLVER_POST_DECESO, "false").trim());
+    }
+
+    public static final String ALCANCE_TODO_POSTERIOR = "TODO_POSTERIOR";
+    public static final String ALCANCE_SOLO_DESPUES_DEL_DESGRAVAMEN = "SOLO_DESPUES_DEL_DESGRAVAMEN";
+    public static final String CODIGO_ALCANCE = "ALCANCE_OBLIGATORIO";
+    public static final String CODIGO_DESGRAVAMEN_NO_APLICADO = "DESGRAVAMEN_NO_APLICADO";
+
+    /** El alcance es OBLIGATORIO y no tiene valor por defecto (lo decidirá el líder): TODO_POSTERIOR o SOLO_DESPUES_DEL_DESGRAVAMEN. {@code null} si es válido. */
+    public static String errorDeAlcance(String alcance) {
+        if (alcance == null || alcance.trim().isEmpty()) {
+            return CODIGO_ALCANCE + ": indique el alcance: " + ALCANCE_TODO_POSTERIOR + " o " + ALCANCE_SOLO_DESPUES_DEL_DESGRAVAMEN + " (no hay valor por defecto).";
+        }
+        String a = alcance.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!ALCANCE_TODO_POSTERIOR.equals(a) && !ALCANCE_SOLO_DESPUES_DEL_DESGRAVAMEN.equals(a)) {
+            return CODIGO_ALCANCE + ": alcance desconocido '" + alcance + "'; use " + ALCANCE_TODO_POSTERIOR + " o " + ALCANCE_SOLO_DESPUES_DEL_DESGRAVAMEN + ".";
+        }
+        return null;
+    }
+
+    /**
+     * ¿El movimiento entra en la devolución a los herederos? Con TODO_POSTERIOR, todo lo posterior al día del deceso; con
+     * SOLO_DESPUES_DEL_DESGRAVAMEN, solo lo posterior al día en que entró el desgravamen ({@code fechaDesgravamen}; sin ella no entra nada).
+     */
+    public static boolean incluyeMovimiento(String alcance, java.time.LocalDateTime fecha, LocalDate fechaDeceso, LocalDate fechaDesgravamen) {
+        if (fecha == null || alcance == null) {
+            return false;
+        }
+        String a = alcance.trim().toUpperCase(java.util.Locale.ROOT);
+        if (ALCANCE_TODO_POSTERIOR.equals(a)) {
+            return esPosteriorAlDeceso(fecha, fechaDeceso);
+        }
+        if (ALCANCE_SOLO_DESPUES_DEL_DESGRAVAMEN.equals(a)) {
+            return esPosteriorAlDeceso(fecha, fechaDeceso) && fechaDesgravamen != null && fecha.toLocalDate().isAfter(fechaDesgravamen);
+        }
+        return false;
+    }
+
+    /** Los códigos del detalle de un registro tipo 2 («APORTES:1,2,3»). */
+    public static String detalleDeAportes(java.util.List<Long> ids) {
+        StringBuilder b = new StringBuilder("APORTES:");
+        for (int k = 0; k < ids.size(); k++) {
+            b.append(k > 0 ? "," : "").append(ids.get(k));
+        }
+        return b.toString();
+    }
+
+    public static java.util.List<Long> idsDeAportes(String detalle) {
+        java.util.List<Long> ids = new java.util.ArrayList<Long>();
+        if (detalle == null || !detalle.startsWith("APORTES:")) {
+            return ids;
+        }
+        for (String parte : detalle.substring("APORTES:".length()).split(",")) {
+            if (!parte.trim().isEmpty()) {
+                ids.add(Long.valueOf(parte.trim()));
+            }
+        }
+        return ids;
+    }
 }

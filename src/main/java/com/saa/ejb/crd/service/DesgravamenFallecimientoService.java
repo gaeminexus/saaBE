@@ -43,4 +43,12 @@ public interface DesgravamenFallecimientoService {
     DesgravamenFallecimiento selectById(Long idRegistro) throws Throwable;
 
     List<DesgravamenFallecimiento> porEntidad(Long idEntidad) throws Throwable;
+
+    /**
+     * Registra (tipo 2, REGISTRADO) la devolución a los herederos de los aportes de carga posteriores al deceso, según el alcance. NO mueve nada:
+     * al aprobar contabilidad, cada aporte se reclasifica al tipo «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR» (movimiento negativo del tipo original,
+     * positivo del nuevo y un asiento pasivo contra pasivo por plantilla y CTAP). Detrás de saa.crd.fallecimiento.devolverPostDeceso (apagada).
+     */
+    DesgravamenFallecimiento registrarDevolucionPostDeceso(Long idEntidad, com.saa.ejb.crd.service.dto.FallecimientoDtos.SolicitudDevolucionPostDeceso solicitud)
+            throws Throwable;
 }

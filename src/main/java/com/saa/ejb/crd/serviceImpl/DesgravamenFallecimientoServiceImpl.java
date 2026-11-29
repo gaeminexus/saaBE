@@ -59,6 +59,21 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
     private DesgravamenFallecimientoDaoService desgravamenDao;
 
     @EJB
+    private com.saa.ejb.crd.service.DescuentoPostDecesoService descuentoPostDecesoService;
+
+    @EJB
+    private com.saa.ejb.crd.service.CuentaTipoAporteService cuentaTipoAporteService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.AporteDaoService aporteDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.PagoAporteDaoService pagoAporteDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.TransferenciaCargaPetroDaoService transferenciaCargaPetroDaoService;
+
+    @EJB
     private CobroCreditoService cobroCreditoService;
 
     @EJB
@@ -154,6 +169,19 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
             p.destinosExceso.add(ReglaDesgravamenFallecimiento.DESTINO_OTROS_INGRESOS);
             p.advertencias.add("Lo recibido excede el saldo en " + r.exceso + ": elija el destino del exceso (nunca a depósitos por identificar).");
         }
+        // §1.3: lo que Petro descontó sobre este préstamo después del deceso ya redujo su saldo; si la aseguradora pagó el saldo a la fecha del
+        // deceso, eso aparece como exceso. La línea lo explica para que el usuario elija BENEFICIARIOS sabiendo de dónde sale.
+        double postDeceso = 0.0;
+        for (com.saa.ejb.crd.service.dto.FallecimientoDtos.DescuentoPostDeceso dp : descuentoPostDecesoService.detectar(idEntidad).descuentos) {
+            if ("PAGO".equals(dp.clase) && idPrestamo.equals(dp.idPrestamo)) {
+                postDeceso += dp.valor;
+            }
+        }
+        p.excesoPorDescuentosPosterioresAlDeceso = redondear(postDeceso);
+        if (p.excesoPorDescuentosPosterioresAlDeceso > 0.0) {
+            p.advertencias.add("exceso por descuentos posteriores al deceso: " + p.excesoPorDescuentosPosterioresAlDeceso
+                + " (lo que Petro descontó sobre este préstamo después del deceso; reduce su saldo y, si la aseguradora pagó el saldo a la fecha del deceso, aparece como exceso: elija BENEFICIARIOS).");
+        }
         if (r.desdeCesantia + r.desdeJubilacion > 0.0) {
             p.advertencias.add("El faltante sale de la cuenta individual: primero cesantía y después jubilación; los rendimientos no se tocan.");
         }
@@ -242,6 +270,9 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         usuario = usuarioValidacionService.validar(usuario);
         DesgravamenFallecimiento d = cargarBloqueado(idRegistro);
         exige(ReglaDesgravamenFallecimiento.errorDeTransicion(d.getEstado(), "aprobar"));
+        if (d.getTipoRegistro() != null && d.getTipoRegistro() == ReglaDesgravamenFallecimiento.TIPO_DEVOLUCION_POST_DECESO) {
+            return aprobarDevolucionPostDeceso(d, usuario);
+        }
         if (d.getTipoRegistro() == null || d.getTipoRegistro() != ReglaDesgravamenFallecimiento.TIPO_DESGRAVAMEN) {
             throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_FLUJO + ": la aprobación de este tipo de registro todavía no está programada.");
         }
@@ -297,6 +328,246 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         d.setUsuarioAprobacion(usuario);
         d.setFechaAprobacion(LocalDateTime.now());
         return desgravamenDao.save(d, d.getCodigo());
+    }
+
+    // ------------------------------------------------------------------ tipo 2: devolución de los aportes posteriores al deceso
+
+    @Override
+    public DesgravamenFallecimiento registrarDevolucionPostDeceso(Long idEntidad, com.saa.ejb.crd.service.dto.FallecimientoDtos.SolicitudDevolucionPostDeceso s)
+            throws Throwable {
+        System.out.println("DesgravamenFallecimientoService.registrarDevolucionPostDeceso - entidad: " + idEntidad);
+        exige(ReglaFallecimiento.errorSiApagada());
+        exigeDevolverPostDeceso();
+        if (s == null) {
+            throw new IncomeException("PARAMETRO_INVALIDO: faltan los datos de la devolución");
+        }
+        String usuario = usuarioValidacionService.validar(s.usuario);
+        exige(ReglaFallecimiento.errorDeAlcance(s.alcance));
+        if (s.idsAporte == null || s.idsAporte.isEmpty()) {
+            throw new IncomeException("PARAMETRO_INVALIDO: indique al menos un aporte (idsAporte)");
+        }
+        Entidad entidad = idEntidad != null ? entidadDaoService.find(new Entidad(), idEntidad) : null;
+        if (entidad == null) {
+            throw new IncomeException("PARTICIPE_NO_ENCONTRADO: no existe el partícipe " + idEntidad);
+        }
+        if (entidad.getIdEstado() == null || entidad.getIdEstado() != EstadoParticipeEntidad.CESANTE_FALLECIDO) {
+            throw new IncomeException("ESTADO_NO_PERMITE: el partícipe " + idEntidad + " no está registrado como fallecido.");
+        }
+        LocalDate fechaDeceso = fechaDeceso(idEntidad);
+        if (fechaDeceso == null) {
+            throw new IncomeException("FECHA_INVALIDA: el partícipe no tiene fecha de deceso en su ficha.");
+        }
+        String alcance = s.alcance.trim().toUpperCase();
+        LocalDate fechaDesgravamen = null;
+        if (ReglaFallecimiento.ALCANCE_SOLO_DESPUES_DEL_DESGRAVAMEN.equals(alcance)) {
+            fechaDesgravamen = fechaDelUltimoDesgravamenAprobado(idEntidad);
+            if (fechaDesgravamen == null) {
+                throw new IncomeException(ReglaFallecimiento.CODIGO_DESGRAVAMEN_NO_APLICADO + ": con el alcance " + alcance
+                    + " el partícipe tiene que tener un desgravamen aprobado.");
+            }
+        }
+        java.util.List<Long> yaIncluidos = idsAportesVigentesEnOtrosRegistros(idEntidad, null);
+        double total = 0.0;
+        for (Long idAporte : s.idsAporte) {
+            com.saa.model.crd.Aporte a = validarAporte(idAporte, idEntidad, alcance, fechaDeceso, fechaDesgravamen);
+            if (yaIncluidos.contains(idAporte)) {
+                throw new IncomeException("APORTE_YA_INCLUIDO: el aporte " + idAporte + " ya está en otra devolución vigente.");
+            }
+            total += a.getValor();
+        }
+        DesgravamenFallecimiento d = new DesgravamenFallecimiento();
+        d.setTipoRegistro(ReglaDesgravamenFallecimiento.TIPO_DEVOLUCION_POST_DECESO);
+        d.setIdEntidad(idEntidad);
+        d.setEstado(ReglaDesgravamenFallecimiento.ESTADO_REGISTRADO);
+        d.setFechaDeceso(fechaDeceso);
+        d.setValorAplicado(redondear(total));
+        d.setAlcance(alcance);
+        d.setDetalle(ReglaFallecimiento.detalleDeAportes(s.idsAporte));
+        d.setObservacion(s.observacion);
+        d.setUsuarioRegistro(usuario);
+        d.setFechaRegistro(LocalDateTime.now());
+        return desgravamenDao.save(d, null);
+    }
+
+    private void exigeDevolverPostDeceso() throws IncomeException {
+        if (!ReglaFallecimiento.devolverPostDecesoActiva()) {
+            throw new IncomeException(ReglaFallecimiento.CODIGO_NO_HABILITADA + ": la devolución de lo descontado después del deceso no está habilitada ("
+                + ReglaFallecimiento.PROPIEDAD_DEVOLVER_POST_DECESO + ").");
+        }
+    }
+
+    /** El aporte tiene que ser del partícipe, positivo, de una carga Petro, de tipo reclasificable y entrar en el alcance. */
+    private com.saa.model.crd.Aporte validarAporte(Long idAporte, Long idEntidad, String alcance, LocalDate fechaDeceso, LocalDate fechaDesgravamen) throws Throwable {
+        com.saa.model.crd.Aporte a = idAporte != null ? aporteDaoService.find(new com.saa.model.crd.Aporte(), idAporte) : null;
+        if (a == null || a.getEntidad() == null || !idEntidad.equals(a.getEntidad().getCodigo())) {
+            throw new IncomeException("PARAMETRO_INVALIDO: el aporte " + idAporte + " no es del partícipe " + idEntidad);
+        }
+        if (a.getValor() == null || a.getValor() <= 0.0 || a.getCargaArchivo() == null) {
+            throw new IncomeException("PARAMETRO_INVALIDO: el aporte " + idAporte + " no es un aporte positivo de una carga Petro");
+        }
+        Long idTipo = a.getTipoAporte() != null ? a.getTipoAporte().getCodigo() : null;
+        if (idTipo == null || com.saa.rubros.CrdLineaAsiento.aux1ParaTipoAporte(idTipo) == null || ReglaFallecimiento.esRendimiento(idTipo)) {
+            throw new IncomeException("PARAMETRO_INVALIDO: el aporte " + idAporte + " es de un tipo que no se reclasifica (solo los que tienen línea en la plantilla 21; no los rendimientos)");
+        }
+        if (!ReglaFallecimiento.incluyeMovimiento(alcance, a.getFechaTransaccion(), fechaDeceso, fechaDesgravamen)) {
+            throw new IncomeException("PARAMETRO_INVALIDO: el aporte " + idAporte + " (" + a.getFechaTransaccion() + ") no entra en el alcance " + alcance);
+        }
+        return a;
+    }
+
+    private LocalDate fechaDelUltimoDesgravamenAprobado(Long idEntidad) throws Throwable {
+        LocalDate mayor = null;
+        for (DesgravamenFallecimiento x : desgravamenDao.selectByEntidad(idEntidad)) {
+            if (x.getTipoRegistro() != null && x.getTipoRegistro() == ReglaDesgravamenFallecimiento.TIPO_DESGRAVAMEN
+                    && x.getEstado() != null && x.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && x.getFechaCredito() != null
+                    && (mayor == null || x.getFechaCredito().isAfter(mayor))) {
+                mayor = x.getFechaCredito();
+            }
+        }
+        return mayor;
+    }
+
+    private java.util.List<Long> idsAportesVigentesEnOtrosRegistros(Long idEntidad, Long excluirRegistro) throws Throwable {
+        java.util.List<Long> ids = new ArrayList<Long>();
+        for (DesgravamenFallecimiento x : desgravamenDao.selectByEntidad(idEntidad)) {
+            if (x.getTipoRegistro() != null && x.getTipoRegistro() == ReglaDesgravamenFallecimiento.TIPO_DEVOLUCION_POST_DECESO
+                    && x.getEstado() != null && (x.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_REGISTRADO || x.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO)
+                    && (excluirRegistro == null || !excluirRegistro.equals(x.getCodigo()))) {
+                ids.addAll(ReglaFallecimiento.idsDeAportes(x.getDetalle()));
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * Aprobar el tipo 2: por cada aporte, un movimiento negativo del tipo original y uno positivo del tipo «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR»,
+     * y UN asiento pasivo contra pasivo: D la línea del tipo original de la plantilla 21 / H la cuenta de pasivo de CRD.CTAP del tipo nuevo. Ninguna
+     * cuenta en el código; sin la CTAP, TIPO_APORTE_SIN_CUENTA. Nada de esto toca los pagos de préstamo ni el reproceso.
+     */
+    private DesgravamenFallecimiento aprobarDevolucionPostDeceso(DesgravamenFallecimiento d, String usuario) throws Throwable {
+        exigeDevolverPostDeceso();
+        Entidad entidad = entidadDaoService.find(new Entidad(), d.getIdEntidad());
+        LocalDate fechaDeceso = d.getFechaDeceso();
+        LocalDate fechaDesgravamen = ReglaFallecimiento.ALCANCE_SOLO_DESPUES_DEL_DESGRAVAMEN.equals(d.getAlcance()) ? fechaDelUltimoDesgravamenAprobado(d.getIdEntidad()) : null;
+        Long idTipoNuevo = tipoAporteExcedente();
+        com.saa.model.crd.TipoAporte tipoNuevo = em.find(com.saa.model.crd.TipoAporte.class, idTipoNuevo);
+        java.util.List<Long> ids = ReglaFallecimiento.idsDeAportes(d.getDetalle());
+        // Todos los aportes se revalidan con los datos de hoy, y su empresa sale de la carga de cada uno.
+        Long idEmpresa = null;
+        java.util.Map<Long, Double> porTipo = new java.util.LinkedHashMap<Long, Double>();
+        List<com.saa.model.crd.Aporte> aportes = new ArrayList<com.saa.model.crd.Aporte>();
+        for (Long idAporte : ids) {
+            com.saa.model.crd.Aporte a = validarAporte(idAporte, d.getIdEntidad(), d.getAlcance(), fechaDeceso, fechaDesgravamen);
+            Long empresaCarga = transferenciaCargaPetroDaoService.resolverEmpresaByCarga(a.getCargaArchivo().getCodigo());
+            if (idEmpresa == null) {
+                idEmpresa = empresaCarga;
+            } else if (empresaCarga != null && !idEmpresa.equals(empresaCarga)) {
+                throw new IncomeException("PARAMETRO_INVALIDO: los aportes son de cargas de empresas distintas; registre una devolución por empresa.");
+            }
+            aportes.add(a);
+            porTipo.merge(a.getTipoAporte().getCodigo(), a.getValor(), Double::sum);
+        }
+        if (idEmpresa == null) {
+            throw new IncomeException("PARAMETRO_INVALIDO: no se pudo resolver la empresa de la carga de los aportes.");
+        }
+        for (java.util.Map.Entry<Long, Double> e : porTipo.entrySet()) {
+            double disponible = saldoAporteService.saldoPorEntidadYTipo(d.getIdEntidad(), e.getKey());
+            if (disponible < e.getValue() - ReglaDesgravamenFallecimiento.TOLERANCIA) {
+                throw new IncomeException("SALDO_APORTES_INSUFICIENTE: el tipo " + e.getKey() + " tiene disponible " + redondear(disponible)
+                    + " y se reclasifican " + redondear(e.getValue()));
+            }
+        }
+        com.saa.model.crd.CuentaTipoAporte config = cuentaTipoAporteService.selectByTipoAporteYEmpresa(idTipoNuevo, idEmpresa);
+        if (config == null || config.getCuentaPasivo() == null) {
+            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_TIPO_SIN_CUENTA + ": el tipo de aporte " + idTipoNuevo + " ("
+                + ReglaDesgravamenFallecimiento.TIPO_APORTE_EXCEDENTE + ") no tiene cuenta de pasivo configurada en CRD.CTAP para la empresa " + idEmpresa + ".");
+        }
+        LocalDate hoy = LocalDate.now();
+        estadoCierreService.validarMovimientoCartera(idEmpresa, hoy, "la devolución de los aportes posteriores al deceso (registro " + d.getCodigo() + ")");
+        Long idPlantilla = plantillaService.codigoByAlterno(com.saa.rubros.PlantillasCredito.APLICACION_PETRO, idEmpresa);
+        if (idPlantilla == null || idPlantilla.longValue() == 0L) {
+            throw new IncomeException("No existe la plantilla alterno " + com.saa.rubros.PlantillasCredito.APLICACION_PETRO + " de la empresa " + idEmpresa);
+        }
+        String glosa = "Reclasificación a valor por entregar a herederos (registro " + d.getCodigo() + ")";
+        List<com.saa.model.cnt.DetalleAsiento> lineas = new ArrayList<com.saa.model.cnt.DetalleAsiento>();
+        double totalNuevo = 0.0;
+        for (java.util.Map.Entry<Long, Double> e : porTipo.entrySet()) {
+            Integer aux = com.saa.rubros.CrdLineaAsiento.aux1ParaTipoAporte(e.getKey());
+            com.saa.model.cnt.DetallePlantilla linea = detallePlantillaDaoService.selectByPlantillaYAuxiliares(idPlantilla, aux, 0);
+            if (linea == null || linea.getPlanCuenta() == null) {
+                throw new IncomeException("La plantilla alterno " + com.saa.rubros.PlantillasCredito.APLICACION_PETRO + " no tiene la línea " + aux + " del tipo de aporte " + e.getKey() + ".");
+            }
+            lineas.add(lineaAsiento(linea.getPlanCuenta(), e.getValue(), true, glosa));
+            totalNuevo += e.getValue();
+        }
+        lineas.add(lineaAsiento(config.getCuentaPasivo(), totalNuevo, false, glosa));
+        com.saa.model.cnt.Asiento asiento = asientoContableService.generarAsiento(idEmpresa, com.saa.rubros.TipoAsientos.CREDITOS, hoy, glosa, usuario, lineas,
+            Long.valueOf(com.saa.rubros.ModuloSistema.CUENTAS_POR_COBRAR));
+        LocalDateTime fecha = hoy.atTime(23, 59, 59);
+        for (com.saa.model.crd.Aporte a : aportes) {
+            movimientoAporte(entidad, a.getTipoAporte(), -a.getValor(), fecha, glosa + " - sale del tipo " + a.getTipoAporte().getNombre(), usuario);
+            movimientoAporte(entidad, tipoNuevo, a.getValor(), fecha, glosa + " - entra al tipo " + tipoNuevo.getNombre(), usuario);
+        }
+        d.setIdAsiento(asiento.getCodigo());
+        d.setEstado(ReglaDesgravamenFallecimiento.ESTADO_APROBADO);
+        d.setUsuarioAprobacion(usuario);
+        d.setFechaAprobacion(LocalDateTime.now());
+        return desgravamenDao.save(d, d.getCodigo());
+    }
+
+    /** Anular lo aprobado: movimientos inversos y el asiento anulado, en la misma transacción. */
+    private void revertirDevolucionPostDeceso(DesgravamenFallecimiento d, String usuario, String motivo) throws Throwable {
+        Entidad entidad = entidadDaoService.find(new Entidad(), d.getIdEntidad());
+        Long idTipoNuevo = tipoAporteExcedente();
+        com.saa.model.crd.TipoAporte tipoNuevo = em.find(com.saa.model.crd.TipoAporte.class, idTipoNuevo);
+        LocalDateTime fecha = LocalDate.now().atTime(23, 59, 59);
+        String glosa = "Reverso de la reclasificación a valor por entregar (registro " + d.getCodigo() + "): " + motivo;
+        double totalEnNuevo = saldoAporteService.saldoPorEntidadYTipo(d.getIdEntidad(), idTipoNuevo);
+        for (Long idAporte : ReglaFallecimiento.idsDeAportes(d.getDetalle())) {
+            com.saa.model.crd.Aporte a = aporteDaoService.find(new com.saa.model.crd.Aporte(), idAporte);
+            if (a == null || a.getValor() == null) {
+                continue;
+            }
+            if (totalEnNuevo < a.getValor() - ReglaDesgravamenFallecimiento.TOLERANCIA) {
+                throw new IncomeException("SALDO_APORTES_INSUFICIENTE: lo reclasificado ya se entregó a los herederos (saldo del valor por entregar " + redondear(totalEnNuevo)
+                    + "); no se puede anular el registro " + d.getCodigo() + ".");
+            }
+            totalEnNuevo -= a.getValor();
+            movimientoAporte(entidad, tipoNuevo, -a.getValor(), fecha, glosa, usuario);
+            movimientoAporte(entidad, a.getTipoAporte(), a.getValor(), fecha, glosa, usuario);
+        }
+        if (d.getIdAsiento() != null) {
+            asientoService.anulaAsiento(d.getIdAsiento(), usuario, motivo);
+        }
+    }
+
+    /** Un movimiento de aporte (con su pago de aporte), igual que los que crea la precancelación con aportes y D18: el signo lo da {@code valor}. */
+    private void movimientoAporte(Entidad entidad, com.saa.model.crd.TipoAporte tipo, double valor, LocalDateTime fecha, String glosa, String usuario) throws Throwable {
+        com.saa.model.crd.Aporte a = new com.saa.model.crd.Aporte();
+        a.setEntidad(entidad);
+        a.setFilial(entidad.getFilial());
+        a.setTipoAporte(tipo);
+        a.setValor(redondear(valor));
+        a.setValorPagado(valor > 0 ? redondear(valor) : 0.0);
+        a.setSaldo(0.0);
+        a.setEstado((long) com.saa.rubros.EstadoCuotaPrestamo.PAGADA);
+        a.setFechaTransaccion(fecha);
+        a.setPeriodoDevengo(null);
+        a.setTipoMovimiento((long) com.saa.rubros.CrdTipoMovimientoAporte.AJUSTE_MANUAL);
+        a.setGlosa(glosa.length() > 2000 ? glosa.substring(0, 2000) : glosa);
+        a.setUsuarioRegistro(usuario);
+        a.setFechaRegistro(LocalDateTime.now());
+        a = aporteDaoService.save(a, null);
+        com.saa.model.crd.PagoAporte pago = new com.saa.model.crd.PagoAporte();
+        pago.setAporte(a);
+        pago.setFilial(entidad.getFilial());
+        pago.setValor(Math.abs(redondear(valor)));
+        pago.setFechaContable(fecha);
+        pago.setConcepto(glosa.length() > 2000 ? glosa.substring(0, 2000) : glosa);
+        pago.setUsuarioRegistro(usuario);
+        pago.setFechaRegistro(LocalDateTime.now());
+        pago.setEstado(1L);
+        pagoAporteDaoService.save(pago, null);
     }
 
     // ------------------------------------------------------------------ el exceso
@@ -406,6 +677,10 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         exigeMotivo(motivo);
         DesgravamenFallecimiento d = cargarBloqueado(idRegistro);
         exige(ReglaDesgravamenFallecimiento.errorDeTransicion(d.getEstado(), "anular"));
+        if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getTipoRegistro() != null
+                && d.getTipoRegistro() == ReglaDesgravamenFallecimiento.TIPO_DEVOLUCION_POST_DECESO) {
+            revertirDevolucionPostDeceso(d, usuario, motivo.trim());
+        }
         if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdRecepcion() != null) {
             recepcionValorSeguroService.anular(d.getIdRecepcion(), usuario, motivo.trim());
         }

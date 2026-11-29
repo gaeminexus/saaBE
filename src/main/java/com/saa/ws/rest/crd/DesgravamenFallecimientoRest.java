@@ -32,8 +32,9 @@ public class DesgravamenFallecimientoRest {
 
     private static final List<String> CODIGOS_404 = Arrays.asList("REGISTRO_NO_ENCONTRADO", "PRESTAMO_NO_ENCONTRADO");
     private static final List<String> CODIGOS_409 = Arrays.asList("ACCION_NO_HABILITADA", "ESTADO_NO_PERMITE", "FLUJO_NO_DISPONIBLE",
-        "REGISTRO_DESACTUALIZADO", "DESGRAVAMEN_YA_REGISTRADO", "CONGELAMIENTO_REQUERIDO", "COBRO_NO_PROCESADO");
-    private static final List<String> CODIGOS_400 = Arrays.asList("PARAMETRO_INVALIDO", "FECHA_INVALIDA", "DESTINO_EXCEDENTE_OBLIGATORIO");
+        "REGISTRO_DESACTUALIZADO", "DESGRAVAMEN_YA_REGISTRADO", "CONGELAMIENTO_REQUERIDO", "COBRO_NO_PROCESADO",
+        "DESGRAVAMEN_NO_APLICADO", "APORTE_YA_INCLUIDO", "TIPO_APORTE_SIN_CUENTA", "SALDO_APORTES_INSUFICIENTE");
+    private static final List<String> CODIGOS_400 = Arrays.asList("PARAMETRO_INVALIDO", "FECHA_INVALIDA", "DESTINO_EXCEDENTE_OBLIGATORIO", "ALCANCE_OBLIGATORIO");
 
     @EJB
     private DesgravamenFallecimientoService desgravamenService;
@@ -45,6 +46,16 @@ public class DesgravamenFallecimientoRest {
     public Response registrar(@PathParam("idPrestamo") Long idPrestamo, SolicitudDesgravamen cuerpo) {
         System.out.println("LLEGA AL SERVICIO POST - DSFL registrar préstamo: " + idPrestamo);
         return ejecutar(() -> desgravamenService.registrar(idPrestamo, cuerpo), Response.Status.CREATED);
+    }
+
+    /** Tipo 2 (saa.crd.fallecimiento.devolverPostDeceso): registra la devolución de los aportes posteriores al deceso; el ALCANCE es obligatorio. */
+    @POST
+    @Path("/postDeceso/{idEntidad}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response postDeceso(@PathParam("idEntidad") Long idEntidad, com.saa.ejb.crd.service.dto.FallecimientoDtos.SolicitudDevolucionPostDeceso cuerpo) {
+        System.out.println("LLEGA AL SERVICIO POST - DSFL postDeceso entidad: " + idEntidad);
+        return ejecutar(() -> desgravamenService.registrarDevolucionPostDeceso(idEntidad, cuerpo), Response.Status.CREATED);
     }
 
     @POST
