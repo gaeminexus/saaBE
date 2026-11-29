@@ -31,6 +31,20 @@ public interface EntidadService extends EntityService<Entidad>{
 	 * @param numeroIdentificacion : Número de identificación (cédula/RUC)
 	 * @return : Entidad encontrada o null
 	 */
+	/**
+	 * L-4 — Guardado de la FICHA del partícipe ({@code POST/PUT /entd}): recorta el número de identificación, valida su forma
+	 * (cédula, RUC o pasaporte), la unicidad frente a otras entidades y, si no es persona jurídica, los datos personales
+	 * obligatorios (fecha de nacimiento, género, estado civil, estado); después llama a {@link #saveSingle(Entidad, String)}.
+	 * No lo usan los procesos internos (jubilación): para esos sigue {@code saveSingle}.
+	 *
+	 * @param entidad : Entidad a guardar
+	 * @param usuario : Usuario que hace el cambio
+	 * @return : Entidad guardada
+	 * @throws com.saa.ejb.crd.util.DatosObligatoriosParticipeException : faltan datos o la identificación no vale / ya existe (400)
+	 * @throws Throwable : Excepcion
+	 */
+	Entidad saveFicha(Entidad entidad, String usuario) throws Throwable;
+
 	Entidad selectByNumeroIdentificacion(String numeroIdentificacion) throws Throwable;
 
 	/**

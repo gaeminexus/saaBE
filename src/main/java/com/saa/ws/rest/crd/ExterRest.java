@@ -106,9 +106,15 @@ public class ExterRest {
     public Response put(Exter registro) {
         System.out.println("LLEGA AL SERVICIO PUT");
         try {
-            Exter resultado = exterService.saveSingle(registro);
+            Exter resultado = exterService.saveFicha(registro, false);
             return Response.status(Response.Status.OK)
                     .entity(resultado)
+                    .type(MediaType.APPLICATION_JSON)
+                    .build();
+        } catch (com.saa.ejb.crd.util.DatosObligatoriosParticipeException eDatos) {
+            // L-4: datos obligatorios de la ficha / identificacion -> 400 con el texto tal cual.
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(eDatos.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
         } catch (Throwable e) {
@@ -131,9 +137,15 @@ public class ExterRest {
     public Response post(Exter registro) {
         System.out.println("LLEGA AL SERVICIO");
         try {
-            Exter resultado = exterService.saveSingle(registro);
+            Exter resultado = exterService.saveFicha(registro, true);
             return Response.status(Response.Status.CREATED)
                     .entity(resultado)
+                    .type(MediaType.APPLICATION_JSON)
+                    .build();
+        } catch (com.saa.ejb.crd.util.DatosObligatoriosParticipeException eDatos) {
+            // L-4: datos obligatorios de la ficha / identificacion -> 400 con el texto tal cual.
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(eDatos.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
         } catch (Throwable e) {

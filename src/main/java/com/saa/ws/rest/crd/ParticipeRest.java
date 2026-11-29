@@ -107,9 +107,15 @@ public class ParticipeRest {
     public Response put(Participe registro, @QueryParam("usuario") String usuario) {
         System.out.println("LLEGA AL SERVICIO PUT - PARTICIPE");
         try {
-            Participe resultado = participeService.saveSingle(registro, usuario);
+            Participe resultado = participeService.saveFicha(registro, usuario);
             return Response.status(Response.Status.OK)
                     .entity(resultado)
+                    .type(MediaType.APPLICATION_JSON)
+                    .build();
+        } catch (com.saa.ejb.crd.util.DatosObligatoriosParticipeException eDatos) {
+            // L-4: datos obligatorios de la ficha / identificacion -> 400 con el texto tal cual.
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(eDatos.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
         } catch (Throwable e) {
@@ -132,9 +138,15 @@ public class ParticipeRest {
     public Response post(Participe registro, @QueryParam("usuario") String usuario) {
         System.out.println("LLEGA AL SERVICIO POST - PARTICIPE");
         try {
-            Participe resultado = participeService.saveSingle(registro, usuario);
+            Participe resultado = participeService.saveFicha(registro, usuario);
             return Response.status(Response.Status.CREATED)
                     .entity(resultado)
+                    .type(MediaType.APPLICATION_JSON)
+                    .build();
+        } catch (com.saa.ejb.crd.util.DatosObligatoriosParticipeException eDatos) {
+            // L-4: datos obligatorios de la ficha / identificacion -> 400 con el texto tal cual.
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(eDatos.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
         } catch (Throwable e) {
