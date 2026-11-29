@@ -99,6 +99,9 @@ public class PrestamoRest {
     private com.saa.ejb.cnt.service.EstadoCierreService estadoCierreService;
 
     @EJB
+    private com.saa.ejb.crd.service.VistaPreviaCascadaService vistaPreviaCascadaService;
+
+    @EJB
     private AbonoCapitalPrestamoService abonoCapitalPrestamoService;
 
     @EJB
@@ -685,6 +688,38 @@ public class PrestamoRest {
     private boolean esRechazoDeSustitucion(Prestamo registro, Throwable e) {
         return registro != null && registro.getIdPrestamoOriginal() != null
                 && e instanceof com.saa.basico.util.IncomeException;
+    }
+
+    /**
+     * D11 (P3-e1, fase 1): GET /prst/reversoCascada/vistaPrevia/{idEvento}?idEmpresa=. SOLO LECTURA: el evento a reversar y los posteriores vigentes con cuales serian re-aplicables y cual lo impide.
+     */
+    @GET
+    @Path("/reversoCascada/vistaPrevia/{idEvento}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response vistaPreviaReversoCascada(@PathParam("idEvento") Long idEvento, @QueryParam("idEmpresa") Long idEmpresa) {
+        System.out.println("VISTA PREVIA REVERSO CASCADA - evento: " + idEvento);
+        try {
+            return Response.ok(vistaPreviaCascadaService.reversoEnCascada(idEvento, idEmpresa)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /**
+     * D16 (P3-e1, fase 1): GET /prst/abono/vistaPreviaPosteriores/{idPrestamo}?fecha=yyyy-MM-dd&idEmpresa=. SOLO LECTURA: los pagos vigentes posteriores a la fecha del abono.
+     */
+    @GET
+    @Path("/abono/vistaPreviaPosteriores/{idPrestamo}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response vistaPreviaAbonoPosteriores(@PathParam("idPrestamo") Long idPrestamo, @QueryParam("fecha") String fecha,
+            @QueryParam("idEmpresa") Long idEmpresa) {
+        System.out.println("VISTA PREVIA ABONO POSTERIORES - prestamo: " + idPrestamo + " - fecha: " + fecha);
+        try {
+            java.time.LocalDate f = (fecha == null || fecha.trim().isEmpty()) ? null : java.time.LocalDate.parse(fecha.trim());
+            return Response.ok(vistaPreviaCascadaService.abonoConPosteriores(idPrestamo, f, idEmpresa)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
     }
 
     /**

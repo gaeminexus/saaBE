@@ -2212,6 +2212,12 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
         List<EventoPrestamo> posteriores = eventoPrestamoDaoService
             .selectVigentesPosterioresByPrestamo(prestamo.getCodigo(), evento.getCodigo());
         if (posteriores != null && !posteriores.isEmpty()) {
+            if (com.saa.ejb.crd.service.ReglaCascadaCobros.mensajeDetalladoActivo()) {
+                EventoPrestamo impide = posteriores.get(0);
+                throw new IncomeException(ERR_EVENTO_POSTERIOR_VIGENTE + ": Anule primero las operaciones posteriores. El evento " + impide.getCodigo()
+                    + " (" + com.saa.ejb.crd.service.ReglaCascadaCobros.nombreDelTipo(impide.getTipoOperacion()) + ", " + impide.getFecha() + ") lo impide; la vista previa "
+                    + "GET /prst/reversoCascada/vistaPrevia/" + evento.getCodigo() + " dice cuáles serían re-aplicables.");
+            }
             throw new IncomeException(ERR_EVENTO_POSTERIOR_VIGENTE
                 + ": Anule primero las operaciones posteriores (evento " + posteriores.get(0).getCodigo() + ")");
         }
