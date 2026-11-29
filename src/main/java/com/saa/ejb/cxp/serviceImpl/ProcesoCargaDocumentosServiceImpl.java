@@ -703,6 +703,9 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             // que el contenedor hace después de que el método retorna. Lo que el
             // usuario tiene que ver es `e`, no un fallo del marcado.
             try {
+                // N-8 (b): un rechazo por centro de costo NO deja el documento en ERROR: se revierte todo y el documento sigue XML_CARGADO,
+                // para que el usuario lo reintente eligiendo el centro.
+                if (!com.saa.ejb.cnt.util.CentroCostoException.esDe(e))
                 marcadoErrorDocumentoService.marcarError(idDocumentoCxp,
                         "Error al registrar en BD: " + e.getMessage());
             } catch (Throwable t) {
@@ -991,6 +994,9 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             // que el contenedor hace después de que el método retorna. Lo que el
             // usuario tiene que ver es `e`, no un fallo del marcado.
             try {
+                // N-8 (b): un rechazo por centro de costo NO deja el documento en ERROR: se revierte todo y el documento sigue XML_CARGADO,
+                // para que el usuario lo reintente eligiendo el centro.
+                if (!com.saa.ejb.cnt.util.CentroCostoException.esDe(e))
                 marcadoErrorDocumentoService.marcarError(idDocumentoCxp,
                         "Error al registrar en BD: " + e.getMessage());
             } catch (Throwable t) {
