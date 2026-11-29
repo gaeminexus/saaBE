@@ -79,6 +79,18 @@ public class PuentePrestamosMes {
         return redondea(total);
     }
 
+    /** N-4: el aporte de cada prestamo al neteo ⑥, max(abierto - cobrado, 0), solo los que aportan. */
+    public Map<Long, Double> neteoPorPrestamo() {
+        Map<Long, Double> r = new HashMap<>();
+        for (Long id : prestamos()) {
+            double v = valor(abierto, id) - valor(cobrado, id);
+            if (v >= 0.005) {
+                r.put(id, Double.valueOf(redondea(v)));
+            }
+        }
+        return r;
+    }
+
     /** Préstamos con algo abierto sin cobrar (los que netea el ⑥). */
     public int prestamosConNeteo() {
         int n = 0;

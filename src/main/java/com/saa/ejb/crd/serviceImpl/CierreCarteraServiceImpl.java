@@ -264,6 +264,9 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
 
         CierreCartera calculo = calcula(solicitud);
 
+        // N-4: el residuo sin explicar del neteo ⑥ sobre su tope y el neto del ⑨ sobre su tolerancia se muestran como advertencia en la previsualizacion y aqui se rechazan.
+        exigeTopesN4(calculo);
+
         // Control de archivo Petro (D13). Aqui SI corta: previsualizar deja ver el estado,
         // ejecutar no deja contabilizar un neteo con el lado aportes incompleto.
         exigeArchivoPetro(calculo.getControlArchivoPetro(), solicitud,
@@ -1908,6 +1911,10 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
                 idCuenta.put(absorbe, plan.getCodigo());
                 nombreCuenta.put(absorbe, plan.getNombre());
             }
+            // N-4: con saa.cartera.toleranciaBandas, un neto del grupo sobre la tolerancia bloquea la ejecucion en lugar de dejarse en la .25.
+            if (!porMadre && com.saa.ejb.crd.service.TopesCierreCartera.excedeTolerancia(neto, com.saa.ejb.crd.service.TopesCierreCartera.toleranciaBandas())) {
+                advertencias.add(mensajeBloqueoBandas(solicitud, corte, grupo.getKey(), neto, new TreeMap<String, Double>(diferencias), absorbe));
+            }
             // La .25 absorbe: su línea es la suya menos el neto del grupo (el grupo suma cero).
             diferencias.merge(absorbe, Double.valueOf(-neto), Double::sum);
             if (Math.abs(neto) >= MINIMO_LINEA) {
@@ -1936,6 +1943,39 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
         }
         cierra(sub, "Las cuentas de banda ya coinciden con el modulo al corte.");
         return sub;
+    }
+
+    /**
+     * N-4: el aviso de bloqueo del ⑨ cuando el neto de un grupo supera la tolerancia. La contabilidad no guarda el capital por operacion, asi que la operacion que lo causa
+     * se atribuye por coincidencia de monto con las cuotas y prestamos con capital pendiente al corte (la misma lectura que usa el cierre); si nada coincide, lo dice y deja el grupo con
+     * su monto y la diferencia por cuenta.
+     */
+    private String mensajeBloqueoBandas(SolicitudCierreCartera solicitud, LocalDate corte, String grupo, double neto, Map<String, Double> diferenciasPorCuenta, String absorbe) {
+        Double tolerancia = com.saa.ejb.crd.service.TopesCierreCartera.toleranciaBandas();
+        StringBuilder porCuenta = new StringBuilder();
+        for (Map.Entry<String, Double> e : diferenciasPorCuenta.entrySet()) {
+            if (Math.abs(e.getValue().doubleValue()) >= MINIMO_LINEA) {
+                porCuenta.append(porCuenta.length() > 0 ? "; " : "").append(e.getKey()).append(" ").append(redondea(Double.valueOf(-e.getValue().doubleValue())));
+            }
+        }
+        List<String> candidatas = new ArrayList<String>();
+        try {
+            List<double[]> cuotas = new ArrayList<double[]>();
+            for (Object[] f : cierreCarteraDaoService.selectCuotasPendientesPorPrestamo(solicitud.getIdEmpresa(), corte)) {
+                if (f[0] != null && f[3] != null && f[5] != null) {
+                    cuotas.add(new double[] { ((Number) f[0]).doubleValue(), ((Number) f[3]).doubleValue(), ((Number) f[5]).doubleValue() });
+                }
+            }
+            candidatas = com.saa.ejb.crd.service.TopesCierreCartera.coincidenciasDeMonto(cuotas, neto, 5);
+        } catch (Throwable e) {
+            System.out.println("N-4: no se pudo buscar la operacion del neto del grupo " + grupo + ": " + e.getMessage());
+        }
+        return com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_BLOQUEO + "⑨ grupo " + grupo + " de " + periodo(solicitud) + ": contabilidad − modulo = " + redondea(Double.valueOf(-neto))
+            + " y supera la tolerancia " + tolerancia + " (" + com.saa.ejb.crd.service.TopesCierreCartera.PROPIEDAD_TOLERANCIA_BANDAS + "). Por cuenta (contabilidad − modulo): " + porCuenta + ". "
+            + (candidatas.isEmpty()
+                ? "No se puede atribuir a una operacion: la contabilidad no guarda el capital por operacion y ninguna cuota ni prestamo con capital pendiente coincide con el monto; queda el grupo con su monto."
+                : "Operaciones cuyo capital pendiente coincide con el monto (pista, no prueba): " + String.join("; ", candidatas) + ".")
+            + " Explique la diferencia con un asiento o suba la tolerancia con la decision del contador; hoy quedaria en " + absorbe + ".";
     }
 
     /**
@@ -2301,6 +2341,8 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
                 + fechaCorteAnterior + ", no el universo nuevo completo.");
         }
 
+        double residuoNeteoN4 = 0D;
+        Map<Long, Double> aportesNeteoN4 = null;
         double noCobradoPrestamos = 0D;
         for (Object[] fila : cobrable) {
             for (int i = 1; i <= 5; i++) {
@@ -2327,7 +2369,12 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             // D-032 (29-oct-2026, decisión del líder): préstamo por préstamo contra lo efectivamente
             // abierto (apertura del mes + complementos), sin la mora devengada en el mes (el ⑩ la lleva
             // a 1.4.02) y sin tope: lo cobrado que no se abrió lo abrió el complemento al cobrar.
-            noCobradoPrestamos = neteoPorPrestamo(sub, idPlantilla, solicitud, corte, advertencias);
+            double[] residuo = new double[1];
+            @SuppressWarnings("unchecked")
+            Map<Long, Double>[] aportes = (Map<Long, Double>[]) new Map[1];
+            noCobradoPrestamos = neteoPorPrestamo(sub, idPlantilla, solicitud, corte, advertencias, residuo, aportes);
+            residuoNeteoN4 = residuo[0];
+            aportesNeteoN4 = aportes[0];
         } else {
             noCobradoPrestamos = topeNeteoSaldoAbierto(sub, idPlantilla, CrdLineaAsiento.PRESTAMOS_POR_COBRAR,
                     noCobradoPrestamos, solicitud, corte, "cuotas", advertencias);
@@ -2341,9 +2388,61 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
         agrega(sub, idPlantilla, CrdLineaAsiento.PRESTAMOS_POR_COBRAR, noCobradoPrestamos,
                 "Cuotas de prestamos no cobradas " + periodo(solicitud));
 
+        // N-4: el residuo sin explicar del neteo por prestamo se asienta en esta misma corrida (D/H de las dos cuentas del neteo, por la plantilla) si cabe en el tope.
+        aplicaResiduoNeteoN4(sub, idPlantilla, solicitud, corte, residuoNeteoN4, aportesNeteoN4, advertencias);
         cierra(sub, "No quedo nada por cobrar del mes cerrado.");
         cuadra(sub, idPlantilla);
         return sub;
+    }
+
+    /** N-4: la ejecucion rechaza si el calculo dejo avisos de bloqueo (neteo sobre su tope, ⑨ sobre su tolerancia). */
+    private void exigeTopesN4(CierreCartera calculo) throws Throwable {
+        StringBuilder sb = new StringBuilder();
+        for (String a : calculo.getAdvertencias()) {
+            if (a != null && a.startsWith(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_BLOQUEO)) {
+                sb.append(sb.length() > 0 ? "\n" : "").append(a);
+            }
+        }
+        if (sb.length() > 0) {
+            throw new IncomeException(sb.toString());
+        }
+    }
+
+    /**
+     * N-4: con el tope {@code saa.cartera.topeNeteoSinExplicar} definido, el residuo sin explicar del neteo: si |residuo| <= tope se asienta aqui (faltante: D cuenta por cobrar de
+     * prestamos / H por aplicar; sobrante: al reves; cuentas de la plantilla del neteo); si lo supera, deja un aviso de bloqueo que la ejecucion rechaza, con los prestamos que mas aportan.
+     * Sin la propiedad no hace nada (el aviso de siempre).
+     */
+    private void aplicaResiduoNeteoN4(SubProcesoCierre sub, Long idPlantilla, SolicitudCierreCartera solicitud, LocalDate corte, double residuo,
+            Map<Long, Double> aportes, List<String> advertencias) throws Throwable {
+        Double tope = com.saa.ejb.crd.service.TopesCierreCartera.topeNeteo();
+        com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo accion = com.saa.ejb.crd.service.TopesCierreCartera.accionNeteo(residuo, tope, MINIMO_LINEA);
+        if (accion == com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo.BLOQUEA) {
+            if (advertencias != null) {
+                advertencias.add(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_BLOQUEO + "el residuo sin explicar del neteo ⑥ de " + periodo(solicitud) + " es " + residuo
+                    + " y supera el tope " + tope + " (" + com.saa.ejb.crd.service.TopesCierreCartera.PROPIEDAD_TOPE_NETEO + "). Prestamos que mas aportan al neteo (el residuo es de la cuenta, no de un prestamo): "
+                    + (aportes != null ? com.saa.ejb.crd.service.TopesCierreCartera.mayoresAportes(aportes, 10) : "sin detalle") + ". Explique el residuo o suba el tope con la decision del contador.");
+            }
+            return;
+        }
+        if (accion != com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo.ASIENTA) {
+            return;
+        }
+        DetallePlantilla porCobrar = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla, CrdLineaAsiento.PRESTAMOS_POR_COBRAR);
+        DetallePlantilla porAplicar = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla, CrdLineaAsiento.PRESTAMOS_POR_APLICAR);
+        if (porCobrar == null || porCobrar.getPlanCuenta() == null || porAplicar == null || porAplicar.getPlanCuenta() == null) {
+            throw new IncomeException("La plantilla del neteo no define las lineas de prestamos por cobrar y por aplicar: no se puede asentar el residuo sin explicar.");
+        }
+        boolean cobrarAlDebe = com.saa.ejb.crd.service.TopesCierreCartera.alDebePorCobrar(residuo);
+        double valor = Math.abs(residuo);
+        String desc = "Residuo sin explicar del neteo " + periodo(solicitud) + " (N-4)";
+        sub.getLineas().add(lineaForzada(porCobrar, valor, cobrarAlDebe, desc, CrdLineaAsiento.PRESTAMOS_POR_COBRAR));
+        sub.getLineas().add(lineaForzada(porAplicar, valor, !cobrarAlDebe, desc, CrdLineaAsiento.PRESTAMOS_POR_APLICAR));
+        if (advertencias != null) {
+            advertencias.add("⑥ residuo sin explicar " + residuo + " asentado en esta corrida (" + (cobrarAlDebe ? "D " : "H ") + porCobrar.getPlanCuenta().getCuentaContable() + " / "
+                + (cobrarAlDebe ? "H " : "D ") + porAplicar.getPlanCuenta().getCuentaContable() + "; tope " + tope + "). Prestamos que mas aportan al neteo: "
+                + (aportes != null ? com.saa.ejb.crd.service.TopesCierreCartera.mayoresAportes(aportes, 5) : "sin detalle") + ".");
+        }
     }
 
     /**
@@ -2353,7 +2452,7 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
      * (complemento del mes incompleto o diferencia no atribuida). Nunca limita el neteo.
      */
     private double neteoPorPrestamo(SubProcesoCierre sub, Long idPlantilla, SolicitudCierreCartera solicitud,
-            LocalDate corte, List<String> advertencias) throws Throwable {
+            LocalDate corte, List<String> advertencias, double[] residuoSalida, Map<Long, Double>[] aportesSalida) throws Throwable {
         DetallePlantilla linea = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla,
                 CrdLineaAsiento.PRESTAMOS_POR_COBRAR);
         if (linea == null || linea.getPlanCuenta() == null) {
@@ -2366,6 +2465,15 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
         double objetivo = puente.complementoObjetivo();
         double registrado = redondeaDouble(Double.valueOf(puente.getComplementoRegistrado()));
         double saldo = saldoDeudorCuenta(solicitud.getIdEmpresa(), cuenta, corte);
+        // N-4: el residuo sin explicar se calcula siempre (antes solo dentro del aviso); no cambia ninguna lectura.
+        double quedaN4 = redondeaDouble(Double.valueOf(saldo - neteo));
+        double faltaN4 = redondeaDouble(Double.valueOf(objetivo - registrado));
+        if (residuoSalida != null) {
+            residuoSalida[0] = Math.abs(quedaN4) >= MINIMO_LINEA ? redondeaDouble(Double.valueOf(quedaN4 + faltaN4)) : 0D;
+        }
+        if (aportesSalida != null) {
+            aportesSalida[0] = puente.neteoPorPrestamo();
+        }
         if (advertencias != null) {
             advertencias.add(sub.getNombre() + " (cuotas) " + periodo(solicitud) + " por prestamo (D-032): abierto por"
                     + " la apertura " + puente.totalAbierto() + "; cobrado por prestamo " + puente.totalCobrado()
@@ -2387,6 +2495,8 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
                         + (Math.abs(sinExplicar) >= MINIMO_LINEA
                                 ? " Sin explicar " + sinExplicar + ": la apertura recalculada por prestamo no es la"
                                 + " registrada o hay movimientos en " + cuenta + " que no son cobros de prestamo."
+                                + " Prestamos que mas aportan al neteo (el residuo es de la cuenta, no de un prestamo): "
+                                + com.saa.ejb.crd.service.TopesCierreCartera.mayoresAportes(puente.neteoPorPrestamo(), 5) + "."
                                 : "")
                         + " No se limita el neteo (D-032).");
             }
