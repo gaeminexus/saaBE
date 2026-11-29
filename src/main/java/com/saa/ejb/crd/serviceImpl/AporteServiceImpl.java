@@ -372,6 +372,10 @@ public class AporteServiceImpl implements AporteService {
         if (valor <= 0.0) {
             throw new IncomeException(ERR_VALOR_INVALIDO + ": el valor del aporte debe ser mayor a cero");
         }
+        // Defensa en profundidad (validar de CBCR ya lo rechaza antes): sin devengo y con período son una cosa o la otra.
+        if (Boolean.TRUE.equals(solicitud.getSinDevengo()) && solicitud.getPeriodoDevengo() != null) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": un aporte sin devengo no lleva período de devengo");
+        }
 
         LocalDate fecha = solicitud.getFechaTransaccion() != null
             ? solicitud.getFechaTransaccion() : LocalDate.now();
@@ -402,8 +406,11 @@ public class AporteServiceImpl implements AporteService {
         aporte.setEstado((long) EstadoCuotaPrestamo.PAGADA);
         aporte.setIdAsoprep(null);
         aporte.setFechaTransaccion(fechaHora);
-        aporte.setPeriodoDevengo(solicitud.getPeriodoDevengo() != null
-            ? solicitud.getPeriodoDevengo().withDayOfMonth(1) : fecha.withDayOfMonth(1));
+        // Destino elegible del excedente (cobros CBCR): con sinDevengo = true el aporte queda SIN período (APRTPRDV NULL).
+        // Sin el flag, idéntico a siempre: el período pedido o, si no viene, el mes de la fecha.
+        aporte.setPeriodoDevengo(Boolean.TRUE.equals(solicitud.getSinDevengo()) ? null
+            : (solicitud.getPeriodoDevengo() != null
+                ? solicitud.getPeriodoDevengo().withDayOfMonth(1) : fecha.withDayOfMonth(1)));
         aporte.setTipoMovimiento((long) CrdTipoMovimientoAporte.AJUSTE_MANUAL);
         aporte.setGlosa(glosa);
         aporte.setUsuarioRegistro(solicitud.getUsuario());

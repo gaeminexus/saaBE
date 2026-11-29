@@ -110,6 +110,12 @@ public interface OrigenPagoExterno {
 	public static final String CRD_DEVOL_DESCUENTO_FILA = "CRD_DEVOL_DESCUENTO_FILA";
 
 	/**
+	 * Devolución al partícipe del excedente de un cobro CBCR (destino elegible del excedente, línea DEVOLUCION de
+	 * {@code CRD.DCBC}). {@code idOrigen} = {@code DCBCCDGO}. 20 caracteres (cabe en PGTRORGN, VARCHAR2(30)).
+	 */
+	public static final String CRD_DEVOLUCION_COBRO = "CRD_DEVOLUCION_COBRO";
+
+	/**
 	 * Pago de una planilla del IESS (rol normal, prestamos quirografarios, prestamos
 	 * hipotecarios o fondos de reserva), originado en RHH.PLIS. PGTRIDOR lleva el
 	 * RHH.PLIS.PLISCDGO correspondiente. Nace CONFIRMADO por debito automatico: el IESS ya

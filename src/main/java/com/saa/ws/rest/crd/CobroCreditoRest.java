@@ -149,6 +149,25 @@ public class CobroCreditoRest {
     }
 
     /**
+     * GET /rest/cbcr/tiposAporteExcedente/{idEntidad} — tipos de aporte (11 y 9) que el partícipe tiene y a los que se puede mandar
+     * un excedente sin devengo. Con la propiedad saa.cobros.destinoExcedente apagada responde {@code []}.
+     */
+    @GET
+    @Path("/tiposAporteExcedente/{idEntidad}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response tiposAporteExcedente(@PathParam("idEntidad") Long idEntidad) {
+        System.out.println("LLEGA AL SERVICIO GET tiposAporteExcedente - CBCR - idEntidad: " + idEntidad);
+        try {
+            return Response.status(Response.Status.OK).entity(cobroCreditoService.tiposAporteExcedente(idEntidad))
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al obtener los tipos de aporte para el excedente de la entidad " + idEntidad + ": " + e.getMessage())
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /**
      * POST /rest/cbcr/registrar — paso 1 (REGISTRO). Ver {@link CobroCreditoService#registrarCobro}.
      */
     @POST

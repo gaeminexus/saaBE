@@ -229,6 +229,14 @@ public interface CobroCreditoService {
     List<FilaBandejaAprobacion> bandejaAprobacion() throws Throwable;
 
     /**
+     * Destino elegible del excedente: los tipos de aporte (11 cesantía y 9 jubilación) que el partícipe tiene y a los que se puede
+     * mandar un excedente sin devengo. Con la propiedad {@code saa.cobros.destinoExcedente} apagada, lista vacía.
+     *
+     * @return filas {@code {idTipoAporte, nombre}}
+     */
+    List<java.util.Map<String, Object>> tiposAporteExcedente(Long idEntidad) throws Throwable;
+
+    /**
      * PROCESO (paso 3): reconstruye la Solicitud correspondiente desde CRD.CBCR/DCBC según
      * {@link com.saa.rubros.CrdTipoOperacionCobro} y llama al método del motor de pago que ya
      * existe — {@code pagarCuota}, {@code pagarMultiplesCuotas}, el abono a capital, la
