@@ -17,7 +17,8 @@ en el propio código:
 D-202 («el pago de un empleado no consume la provisión de otros empleados») es el riesgo opuesto: un pozo común
 esconde cuentas por empleado deudoras dentro del total. **Volver a topear contra PVNM repetiría el error del 08-09.**
 
-**La auditoría acepta «rechazo o aviso con el detalle».** Diseño propuesto, sujeto a decisión del usuario:
+**La auditoría acepta «rechazo o aviso con el detalle».** ✅ **El usuario confirmó el modo AVISO como
+comportamiento por defecto (2026-11-28).** El RECHAZO queda disponible solo por propiedad.
 
 ### Modo AVISO (por defecto) — no cambia el asiento
 Antes de armar el asiento, por cada empleado de `idsEmpleados` se calcula:
