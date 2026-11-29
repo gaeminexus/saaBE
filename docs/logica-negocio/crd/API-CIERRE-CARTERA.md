@@ -579,6 +579,15 @@ POST /SaaBE/rest/cierrecartera/reversar/1?usuario=MSANCHEZ&ip=192.168.1.40&motiv
 > `ejecutar` además exige orden (ningún mes posterior cerrado; el anterior cerrado si ya hay cierres, salvo
 > `arranque`) y los períodos contables del corte y del día siguiente abiertos. El orden se puede desactivar
 > solo en el entorno de re-proceso con `-Dsaa.cierres.permitirFueraDeOrden=true`.
+>
+> **Procedimiento al reabrir (decisión del líder, 2026-11-29, opción A de R1130e).** Antes de reabrir la cartera
+> de un mes, **desmayorizar** el período contable del corte (`/prdo/desmayorizar`), además de reabrirlo. Si el
+> período queda MAYORIZADO, `POST /prdo/reabrir` solo limpia la bandera de cierre y `anulaAsiento` no anula los
+> asientos del corte: los **reversa** en el primer período abierto (día 1 del mes siguiente) y al corte quedan
+> contados dos veces la mora y los intereses anticipados del último día. Con el período desmayorizado, los
+> asientos del corte se **anulan** y no hay doble conteo. Después del nuevo cierre, volver a mayorizar.
+> El reverso del paso ④ que sale el día 1 es normal: el ④ ya nace fechado el día 1 del mes que abre.
+> Detalle: `docs/logica-negocio/crd/R1130E-REVERSO-AL-CORTE-Y-NOMINA.md` §1.
 
 ---
 
