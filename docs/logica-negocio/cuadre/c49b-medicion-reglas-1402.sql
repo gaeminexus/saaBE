@@ -22,3 +22,15 @@ SELECT p.PRSTIDAS operacion, ROUND(SUM(NVL(g.PGPRMRPG, 0)), 2) mora_cobrada,
   FROM CRD.PGPR g JOIN CRD.PRST p ON p.PRSTCDGO = g.PRSTCDGO
  WHERE NVL(g.PGPRANUL, 0) = 0 AND NVL(g.PGPRMRPG, 0) > 0 AND g.PGPRFCHA >= DATE '2025-06-01'
  GROUP BY p.PRSTCDGO, p.PRSTIDAS ORDER BY 2 DESC;
+-- 04 (C49c) La hipótesis «primera cuota de un préstamo con PRSTFCHA anterior al día 1 que ningún devengo tomó»: cuotas con vencimiento en el mes (cambiar las dos fechas) de préstamos con
+--    PRSTFCHA < día 1 del mes y estado HOY dentro de cartera, SIN ningún movimiento MVIC 11 vigente (el libro del devengo ④/④b). Si da filas, ESAS son las operaciones del hueco; si da cero, la
+--    hipótesis no se sostiene con estos datos. MVICTPMV = 11 (DEVENGO_INTERES); MVICCMPN = 1 (interés).
+SELECT p.PRSTIDAS operacion, d.DTPRNMCT cuota, TO_CHAR(p.PRSTFCHA, 'YYYY-MM-DD') f_prestamo, TO_CHAR(d.DTPRFCVN, 'YYYY-MM-DD') vencimiento, p.PRSTIDST estado_hoy, d.DTPRESTD estado_cuota,
+       NVL(d.DTPRINTR, 0) interes_cuota
+  FROM CRD.DTPR d JOIN CRD.PRST p ON p.PRSTCDGO = d.PRSTCDGO
+ WHERE TRUNC(d.DTPRFCVN) BETWEEN DATE '2026-07-01' AND DATE '2026-07-31'
+   AND p.PRSTFCHA < DATE '2026-07-01' AND NVL(p.PRSTIDST, 0) NOT IN (0, 1, 6, 7, 12, 14) AND NVL(d.DTPRESTD, 0) <> 9
+   AND NVL(d.DTPRINTR, 0) > 0
+   AND NOT EXISTS (SELECT 1 FROM CRD.DTPR a WHERE a.PRSTCDGO = p.PRSTCDGO AND a.DTPRNMCT < d.DTPRNMCT)
+   AND NOT EXISTS (SELECT 1 FROM CRD.MVIC m WHERE m.DTPRCDGO = d.DTPRCDGO AND m.MVICTPMV = 11 AND NVL(m.MVICANUL, 0) = 0)
+ ORDER BY d.DTPRINTR DESC;
