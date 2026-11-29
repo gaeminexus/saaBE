@@ -126,4 +126,20 @@ public interface ProcesoNominaService {
 	void excluirEmpleado(Long idPeriodoNomina, Long idEmpleado, String motivo,
 			String usuario) throws Throwable;
 
+	/**
+	 * Deshace la exclusion de un empleado: valida (usuario, motivo, periodo calculable, nomina EXCLUIDA, contrato vigente) ANTES de tocar nada, y
+	 * luego recalcula su nomina (queda CALCULADA), agrega a la observacion «Reincorporado por ...» y actualiza la cabecera del periodo sin cambiar
+	 * su estado.
+	 *
+	 * @param idPeriodoNomina	: Id del periodo de nomina
+	 * @param idEmpleado		: Id del empleado
+	 * @param motivo			: Motivo de la reincorporacion (obligatorio)
+	 * @param usuario			: Usuario que reincorpora
+	 * @return					: El detalle calculado del empleado
+	 * @throws Throwable		: Excepcion
+	 */
+	@TransactionAttribute(TransactionAttributeType.REQUIRED)
+	ResultadoCalculoNomina reincorporarEmpleado(Long idPeriodoNomina, Long idEmpleado, String motivo,
+			String usuario) throws Throwable;
+
 }

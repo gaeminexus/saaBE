@@ -701,8 +701,158 @@ public class Rrhh20Pruebas {
                 && rn.getAdvertencias().get(1).contains("excluido de este periodo"));
     }
 
+    // ---------------------------------------------------------------- reincorporar
+
+    static void pruebasReincorporar() throws Throwable {
+        System.out.println("(reincorporar) rechazos, observacion y ciclo");
+        PeriodoNomina periodo = periodo(10L, 1L, Long.valueOf(3));
+        Nomina excluida = nominaEstado(5L, 6L);
+        Map<Long, Nomina> nominas = new HashMap<>();
+        nominas.put(5L, excluida);
+        List<ContratoEmpleado> contratos = new ArrayList<>();
+        contratos.add(contratoDe(5L));
+
+        // rechazos: en ninguno se borra ni se escribe nada
+        String[][] casos = {
+            { "usuario invalido", "fantasma", "motivo" },
+            { "motivo en blanco", "u", "   " },
+            { "motivo nulo", "u", null },
+        };
+        for (String[] caso : casos) {
+            List<String> esc = new ArrayList<>();
+            ProcesoNominaServiceImpl s = procesoBase(periodo, contratos, nominas, esc, 0L);
+            poner(s, "usuarioValidacionService", falso(UsuarioValidacionService.class, (n, a) -> {
+                if (n.equals("validar")) {
+                    if ("fantasma".equals(a[0])) throw new UsuarioInvalidoException("el usuario no existe");
+                    return a[0];
+                }
+                return null;
+            }));
+            Throwable ex = null;
+            try {
+                s.reincorporarEmpleado(10L, 5L, caso[2], caso[1]);
+            } catch (Throwable x) {
+                ex = x;
+            }
+            verifica("rechazo: " + caso[0], ex != null && esc.isEmpty());
+            if (caso[0].startsWith("motivo")) {
+                verifica("  con el mensaje «El motivo de la reincorporación es obligatorio.»", ex.getMessage().equals("El motivo de la reincorporación es obligatorio."));
+            }
+        }
+        // periodo cerrado
+        List<String> esc2 = new ArrayList<>();
+        Throwable ex2 = null;
+        try {
+            procesoBase(periodo(10L, 1L, Long.valueOf(7)), contratos, nominas, esc2, 0L).reincorporarEmpleado(10L, 5L, "motivo", "u");
+        } catch (Throwable x) {
+            ex2 = x;
+        }
+        verifica("rechazo: periodo cerrado, con el mensaje de siempre", ex2 instanceof IncomeException && ex2.getMessage().contains("ya no admite calculo") && esc2.isEmpty());
+        // NMNA que no esta excluida / no existe
+        for (Long idEmpleado : new Long[] { 6L, 7L }) {
+            Map<Long, Nomina> otras = new HashMap<>();
+            otras.put(6L, nominaEstado(6L, 2L));
+            List<String> esc3 = new ArrayList<>();
+            Throwable ex3 = null;
+            try {
+                procesoBase(periodo, contratos, otras, esc3, 0L).reincorporarEmpleado(10L, idEmpleado, "motivo", "u");
+            } catch (Throwable x) {
+                ex3 = x;
+            }
+            verifica("rechazo: NMNA " + (idEmpleado == 6L ? "CALCULADA" : "inexistente") + " -> «no está excluido»",
+                    ex3 != null && ex3.getMessage().equals("El colaborador no está excluido de este período.") && esc3.isEmpty());
+        }
+        // sin contrato vigente
+        List<String> esc4 = new ArrayList<>();
+        Throwable ex4 = null;
+        try {
+            procesoBase(periodo, new ArrayList<>(), nominas, esc4, 0L).reincorporarEmpleado(10L, 5L, "motivo", "u");
+        } catch (Throwable x) {
+            ex4 = x;
+        }
+        verifica("rechazo: sin contrato vigente, y no se borro ni escribio nada", ex4 instanceof IncomeException && esc4.isEmpty()
+                && Long.valueOf(6L).equals(excluida.getEstado()));
+
+        // la observacion
+        LocalDate f = LocalDate.of(2026, 11, 29);
+        String obs = ProcesoNominaServiceImpl.observacionReincorporada("Excluido por ana: licencia", "maria", f, "regresa");
+        verifica("observacion: «<exclusion> | Reincorporado por <usuario> el dd/MM/yyyy: <motivo>»",
+                obs.equals("Excluido por ana: licencia | Reincorporado por maria el 29/11/2026: regresa"));
+        verifica("observacion sin exclusion previa: solo el texto nuevo", ProcesoNominaServiceImpl.observacionReincorporada(null, "maria", f, "regresa")
+                .equals("Reincorporado por maria el 29/11/2026: regresa"));
+        String larga = "Excluido por ana: " + "ñ".repeat(400);
+        String obsLarga = ProcesoNominaServiceImpl.observacionReincorporada(larga, "maria", f, "regresa con áéíóú");
+        verifica("si no cabe en 500 bytes prevalece el ultimo (la reincorporacion)", obsLarga.startsWith("Reincorporado por maria el 29/11/2026: regresa con áéíóú"));
+        String obsMotivoLargo = ProcesoNominaServiceImpl.observacionReincorporada(larga, "maria", f, "ñ".repeat(400));
+        verifica("y si el ultimo solo no cabe, se trunca por BYTES (<= 500, termina en ...)",
+                com.saa.ejb.rpr.util.TextoBytes.bytesUtf8(obsMotivoLargo) <= 500 && obsMotivoLargo.endsWith("..."));
+    }
+
+    /** Inyecta un falso por defecto (vacio/nulo) en cada campo @EJB todavia nulo, para que calculaContrato corra entero con datos minimos. */
+    static void inyectaFalsosFaltantes(Object s) throws Exception {
+        for (Field f : s.getClass().getDeclaredFields()) {
+            if (!f.isAnnotationPresent(jakarta.ejb.EJB.class) || !f.getType().isInterface()) continue;
+            f.setAccessible(true);
+            if (f.get(s) != null) continue;
+            f.set(s, falso(f.getType(), (n, a) -> null));
+        }
+    }
+
+    static void pruebasCiclo() throws Throwable {
+        System.out.println("(ciclo) excluir -> calcular (sigue excluido) -> reincorporar");
+        PeriodoNomina periodo = periodo(10L, 1L, Long.valueOf(3));
+        Nomina excluida = nominaEstado(5L, 6L);
+        Map<Long, Nomina> nominas = new HashMap<>();
+        nominas.put(5L, excluida);
+        List<ContratoEmpleado> contratos = new ArrayList<>();
+        ContratoEmpleado contrato = contratoDe(5L);
+        contrato.setSalarioBase(500.0);
+        contrato.setFechaInicio(LocalDate.of(2026, 1, 1));
+        contratos.add(contrato);
+        List<String> escrituras = new ArrayList<>();
+        ProcesoNominaServiceImpl s = procesoBase(periodo, contratos, nominas, escrituras, 1L);
+        ParametroNomina prnm = new ParametroNomina();
+        prnm.setDiasMes(30);
+        prnm.setSbu(470.0);
+        prnm.setDiasVacaciones(15);
+        prnm.setDiasAnio(360);
+        poner(s, "parametroNominaDaoService", falso(ParametroNominaDaoService.class, (n, a) -> n.equals("selectByAnio") ? prnm : null));
+        inyectaFalsosFaltantes(s);
+        // la cabecera suma ese detalle (la NMNA reincorporada cuenta: 1) y el estado del periodo no cambia
+        poner(s, "nominaDaoService", falso(NominaDaoService.class, (n, a) -> {
+            if (n.equals("selectByPeriodoYEmpleado")) return nominas.get(a[1]);
+            if (n.equals("save")) { escrituras.add("nomina:save"); nominas.put(5L, (Nomina) a[0]); return a[0]; }
+            if (n.equals("sumasByPeriodo")) return new Object[] { 500.0, 50.0, 450.0, 60.0, Long.valueOf(1) };
+            return null;
+        }));
+        ResultadoCalculoPeriodo r = s.calcularPeriodo(10L, "u");
+        verifica("calcularPeriodo: el excluido sigue excluido, sin tocar la NMNA", Long.valueOf(6L).equals(excluida.getEstado()) && r.getEmpleadosProcesados() == 0
+                && r.getEmpleadosConError() == 0 && escrituras.stream().noneMatch(e -> e.startsWith("nomina")));
+
+        periodo.setEstado(Long.valueOf(3));
+        Throwable ex = null;
+        ResultadoCalculoNomina rn = null;
+        try {
+            rn = s.reincorporarEmpleado(10L, 5L, "regresa de licencia", "maria");
+        } catch (Throwable x) {
+            ex = x;
+            x.printStackTrace(System.out);
+        }
+        verifica("reincorporar corre entero (calculaContrato con datos minimos)", ex == null && rn != null);
+        Nomina n = nominas.get(5L);
+        verifica("la NMNA queda en CALCULADA", n != null && Long.valueOf(2L).equals(n.getEstado()));
+        verifica("la observacion trae los dos textos", n != null && n.getObservacion() != null && n.getObservacion().startsWith("Excluido por alguien: motivo | Reincorporado por maria el ")
+                && n.getObservacion().endsWith(": regresa de licencia"));
+        verifica("la cabecera suma el detalle: 500 / 50 / 450 / 60 y 1 empleado", periodo.getTotalIngresos() == 500.0 && periodo.getTotalDescuentos() == 50.0
+                && periodo.getTotalNeto() == 450.0 && periodo.getTotalPatronal() == 60.0 && periodo.getNumeroEmpleados() == 1);
+        verifica("el estado del periodo no cambia (sigue CALCULADO)", Long.valueOf(3L).equals(periodo.getEstado()));
+        verifica("se borraron las provisiones del empleado (solo las suyas)", escrituras.contains("provisiones:eliminaByPeriodoYEmpleado"));
+    }
+
     public static void main(String[] args) throws Throwable {
         pruebasExcluida();
+        pruebasReincorporar();
+        pruebasCiclo();
         pruebas9();
         pruebas17();
         pruebas18();
