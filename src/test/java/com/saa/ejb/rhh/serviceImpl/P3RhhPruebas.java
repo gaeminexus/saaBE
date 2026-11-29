@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -121,6 +122,11 @@ public class P3RhhPruebas {
 
     /** El servicio con una plantilla de liquidacion falsa: lineas por alterno (la cuenta se inventa en la prueba, NO sale del codigo). */
     static SugerenciasCuentaLiquidacionExterna sugerir(Long plantillaLiquidacion, Long marcadora, Map<Integer, DetallePlantilla> lineas) throws Throwable {
+        return sugerir(plantillaLiquidacion, marcadora, lineas, null);
+    }
+
+    static SugerenciasCuentaLiquidacionExterna sugerir(Long plantillaLiquidacion, Long marcadora, Map<Integer, DetallePlantilla> lineas,
+            java.time.LocalDate fechaSalida) throws Throwable {
         Object s = Class.forName("com.saa.ejb.rhh.serviceImpl.CuentaSugeridaLiquidacionExternaServiceImpl").getDeclaredConstructor().newInstance();
         poner(s, "configuracionNominaDaoService", falso(ConfiguracionNominaDaoService.class, (n, a) -> {
             if (!n.equals("selectByEmpresa")) return null;
@@ -135,8 +141,8 @@ public class P3RhhPruebas {
             if (!n.equals("selectByPlantillaYAuxiliar")) return null;
             return lineas.get(a[1]);
         }));
-        Method m = s.getClass().getMethod("sugerir", Long.class);
-        return (SugerenciasCuentaLiquidacionExterna) m.invoke(s, 1236L);
+        Method m = s.getClass().getMethod("sugerir", Long.class, java.time.LocalDate.class);
+        return (SugerenciasCuentaLiquidacionExterna) m.invoke(s, 1236L, fechaSalida);
     }
 
     static void poner(Object o, String campo, Object valor) throws Exception {
@@ -174,17 +180,18 @@ public class P3RhhPruebas {
                 && de(r, 2).getIdPlanCuenta() == 9001L && de(r, 3).getIdPlanCuenta() == 9001L && de(r, 4).getIdPlanCuenta() == 9001L
                 && "CTA-ANTERIOR".equals(de(r, 3).getCuentaContable()) && de(r, 4).getLineaPlantilla() == 46);
         verifica("y NUNCA a las provisiones del personal activo (lineas 40, 41 y 42)", r.getSugerencias().stream().noneMatch(c -> c.getCuentaContable().startsWith("CTA-ACTIVO")));
-        verifica("desahucio (6) y despido (7) van a sus lineas de gasto", de(r, 6) != null && "CTA-DESAHUCIO".equals(de(r, 6).getCuentaContable())
-                && de(r, 7) != null && "CTA-DESPIDO".equals(de(r, 7).getCuentaContable()));
-        verifica("los demas conceptos no tienen sugerencia (1, 5, 8-11, 20-25)", r.getSugerencias().stream().allMatch(c -> java.util.List.of(2, 3, 4, 6, 7).contains(c.getTipoConcepto())));
+        verifica("desahucio (6) va a la 46 (ya no a la 60, gasto) y el despido (7) sigue a su linea de gasto", de(r, 6) != null && "CTA-ANTERIOR".equals(de(r, 6).getCuentaContable())
+                && de(r, 6).getLineaPlantilla() == 46 && de(r, 7) != null && "CTA-DESPIDO".equals(de(r, 7).getCuentaContable())
+                && r.getSugerencias().stream().noneMatch(c -> c.getCuentaContable().equals("CTA-DESAHUCIO")));
+        verifica("los demas conceptos no tienen sugerencia (1, 8-11, 20-25)", r.getSugerencias().stream().allMatch(c -> java.util.List.of(2, 3, 4, 5, 6, 7).contains(c.getTipoConcepto())));
         verifica("con todo configurado no hay avisos", r.getAvisos().isEmpty());
 
         Map<Integer, DetallePlantilla> sinLinea = new HashMap<>(todas);
         sinLinea.remove(RhhLineaAsiento.PROVISION_BENEFICIOS_ADMINISTRACION_ANTERIOR);
         SugerenciasCuentaLiquidacionExterna r2 = sugerir(166L, 9678L, sinLinea);
         verifica("SIN la linea configurada: 2, 3 y 4 quedan sin sugerencia (vacio, no un numero inventado)", de(r2, 2) == null && de(r2, 3) == null && de(r2, 4) == null);
-        verifica("y hay UN aviso que nombra la linea 46", r2.getAvisos().size() == 1 && r2.getAvisos().get(0).contains("linea 46"));
-        verifica("los conceptos 6 y 7 siguen sugeridos", de(r2, 6) != null && de(r2, 7) != null);
+        verifica("y hay UN aviso que nombra la linea 46", r2.getAvisos().size() == 1 && r2.getAvisos().get(0).contains("línea 46"));
+        verifica("el concepto 7 sigue sugerido (su linea es otra)", de(r2, 7) != null && de(r2, 6) == null);
 
         Map<Integer, DetallePlantilla> marcada = new HashMap<>(todas);
         marcada.put(RhhLineaAsiento.PROVISION_BENEFICIOS_ADMINISTRACION_ANTERIOR, linea(9678L, "MARCADORA", "MARCADORA"));
@@ -211,9 +218,170 @@ public class P3RhhPruebas {
         }
     }
 
+
+    // ---------------------------------------------------------------- H05 (3), opcion B
+
+    static PlanCuenta cuenta(long id, String texto) {
+        PlanCuenta pc = new PlanCuenta();
+        pc.setCodigo(id);
+        pc.setCuentaContable(texto);
+        pc.setNombre("N-" + texto);
+        return pc;
+    }
+
+    static Map<Integer, PlanCuenta> plantillaReparto() {
+        Map<Integer, PlanCuenta> m = new HashMap<>();
+        m.put(46, cuenta(9001L, "L46"));
+        m.put(40, cuenta(9040L, "L40"));
+        m.put(41, cuenta(9041L, "L41"));
+        m.put(42, cuenta(9042L, "L42"));
+        m.put(43, cuenta(9043L, "L43"));
+        m.put(45, cuenta(9045L, "L45"));
+        return m;
+    }
+
+    static void h05b() throws Throwable {
+        System.out.println("(H05 3) el reparto contra la provision traida");
+        java.time.LocalDate corte = java.time.LocalDate.parse("2025-06-01");
+        java.time.LocalDate antes = java.time.LocalDate.of(2025, 5, 20);
+        java.time.LocalDate despues = java.time.LocalDate.of(2025, 9, 30);
+        verifica("el corte sale de la propiedad y por defecto es 2025-06-01", com.saa.ejb.rhh.util.RepartoLiquidacionExterna.fechaArranqueSaa().equals(corte));
+        System.setProperty("saa.rhh.fechaArranqueSaa", "2025-07-01");
+        verifica("con la propiedad puesta, el corte cambia", com.saa.ejb.rhh.util.RepartoLiquidacionExterna.fechaArranqueSaa().equals(java.time.LocalDate.of(2025, 7, 1)));
+        System.setProperty("saa.rhh.fechaArranqueSaa", "no-es-fecha");
+        verifica("una propiedad ilegible vuelve al valor por defecto", com.saa.ejb.rhh.util.RepartoLiquidacionExterna.fechaArranqueSaa().equals(corte));
+        System.clearProperty("saa.rhh.fechaArranqueSaa");
+        verifica("la validacion esta APAGADA por defecto (saa.rhh.liquidacionExternaContraProvisionTraida)", !com.saa.ejb.rhh.util.RepartoLiquidacionExterna.contraProvisionTraidaActiva());
+        System.setProperty("saa.rhh.liquidacionExternaContraProvisionTraida", "true");
+        verifica("encendida, la lee", com.saa.ejb.rhh.util.RepartoLiquidacionExterna.contraProvisionTraidaActiva());
+        System.clearProperty("saa.rhh.liquidacionExternaContraProvisionTraida");
+
+        Map<Integer, PlanCuenta> pl = plantillaReparto();
+        java.util.function.BiFunction<Integer, Object[], String> valida = (tipo, a) ->
+            com.saa.ejb.rhh.util.RepartoLiquidacionExterna.validar(tipo, (Long) a[0], (java.time.LocalDate) a[1], corte, pl, new java.util.ArrayList<>());
+        // antes del corte: solo la 46
+        verifica("salida ANTES del corte, concepto 3 a la 46: pasa", valida.apply(3, new Object[] { 9001L, antes }) == null);
+        String e1 = valida.apply(3, new Object[] { 9040L, antes });
+        verifica("salida ANTES del corte, concepto 3 a la 40 (la provision del SAA): se rechaza nombrando el concepto y la linea 46",
+                e1 != null && e1.contains("Décimo tercer") && e1.contains("línea 46") && !e1.contains("línea 40") && e1.contains("antes del corte"));
+        // desde el corte: la 46 o la del SAA de su concepto
+        int[][] saa = { { 2, 42 }, { 3, 40 }, { 4, 41 }, { 5, 43 }, { 6, 45 } };
+        boolean todo = true;
+        for (int[] t : saa) {
+            todo &= valida.apply(t[0], new Object[] { pl.get(46).getCodigo(), despues }) == null;
+            todo &= valida.apply(t[0], new Object[] { pl.get(t[1]).getCodigo(), despues }) == null;
+        }
+        verifica("salida DESDE el corte: cada concepto 2-6 acepta la 46 y su linea del SAA (2->42, 3->40, 4->41, 5->43, 6->45)", todo);
+        String e2 = valida.apply(3, new Object[] { 9041L, despues });   // el decimo tercero a la linea del decimo cuarto
+        verifica("salida DESDE el corte: el decimo tercero a la linea del decimo cuarto (41) se rechaza nombrando las lineas permitidas 46 y 40",
+                e2 != null && e2.contains("línea 46") && e2.contains("línea 40") && e2.contains("desde el corte"));
+        verifica("una cuenta cualquiera (de otra parte) se rechaza", valida.apply(2, new Object[] { 1234L, despues }) != null && valida.apply(2, new Object[] { null, despues }) != null);
+        verifica("los conceptos que no se reparten (1, 7, 20...) pasan con cualquier cuenta", valida.apply(1, new Object[] { 1234L, despues }) == null
+                && valida.apply(7, new Object[] { 1234L, antes }) == null && valida.apply(20, new Object[] { 1234L, antes }) == null);
+        verifica("sin fecha de salida cuenta como anterior al corte: solo la 46", valida.apply(3, new Object[] { 9001L, null }) == null && valida.apply(3, new Object[] { 9040L, null }) != null);
+        verifica("la fecha de salida igual al corte ya es «desde el corte»", valida.apply(3, new Object[] { 9040L, corte }) == null);
+
+        // dos lineas del mismo concepto: una anterior y otra del SAA, ambas pasan
+        verifica("dos lineas del mismo concepto (decimo cuarto: parte anterior a la 46 y parte del SAA a la 41) pasan las dos",
+                valida.apply(4, new Object[] { 9001L, despues }) == null && valida.apply(4, new Object[] { 9041L, despues }) == null);
+
+        // lineas 43 / 45 sin configurar: no rompe, va un aviso y el concepto solo puede ir a la 46
+        Map<Integer, PlanCuenta> sinSaa = plantillaReparto();
+        sinSaa.remove(43);
+        sinSaa.remove(45);
+        List<String> avisos = new java.util.ArrayList<>();
+        String okAnterior = com.saa.ejb.rhh.util.RepartoLiquidacionExterna.validar(5, 9001L, despues, corte, sinSaa, avisos);
+        verifica("sin la linea 43 (fondos de reserva): la 46 pasa y va un aviso, no se rompe", okAnterior == null && avisos.size() == 1 && avisos.get(0).contains("línea 43"));
+        String noOk = com.saa.ejb.rhh.util.RepartoLiquidacionExterna.validar(5, 9043L, despues, corte, sinSaa, new java.util.ArrayList<>());
+        verifica("y una cuenta que fue la del SAA queda rechazada (solo la 46)", noOk != null && !noOk.contains("línea 43"));
+        Map<Integer, PlanCuenta> sin46 = plantillaReparto();
+        sin46.remove(46);
+        String falta46 = com.saa.ejb.rhh.util.RepartoLiquidacionExterna.validar(3, 9040L, despues, corte, sin46, new java.util.ArrayList<>());
+        verifica("sin la linea 46 configurada no se puede validar: se rechaza con un mensaje claro", falta46 != null && falta46.contains("no tiene configurada la línea 46"));
+
+        // el validador contra la plantilla de verdad (fakes): enviarATesoreria llama a validaRepartoContraProvision
+        Object s = Class.forName("com.saa.ejb.rhh.serviceImpl.LiquidacionExternaServiceImpl").getDeclaredConstructor().newInstance();
+        poner(s, "configuracionNominaDaoService", falso(ConfiguracionNominaDaoService.class, (n, a) -> {
+            if (!n.equals("selectByEmpresa")) return null;
+            ConfiguracionNomina c = new ConfiguracionNomina();
+            c.setPlantillaLiquidacion(166L);
+            c.setCuentaMarcadora(9678L);
+            return c;
+        }));
+        poner(s, "plantillaService", falso(PlantillaService.class, (n, a) -> n.equals("codigoByAlterno") ? Long.valueOf(500L) : null));
+        poner(s, "detallePlantillaDaoService", falso(DetallePlantillaDaoService.class, (n, a) -> {
+            if (!n.equals("selectByPlantillaYAuxiliar")) return null;
+            PlanCuenta pc = pl.get(((Number) a[1]).intValue());
+            if (pc == null) return null;
+            DetallePlantilla d = new DetallePlantilla();
+            d.setPlanCuenta(pc);
+            return d;
+        }));
+        com.saa.model.rhh.LiquidacionExterna lq = new com.saa.model.rhh.LiquidacionExterna();
+        lq.setFechaSalida(despues);
+        java.util.function.BiFunction<Long, Long, com.saa.model.rhh.DetalleLiquidacionExterna> det = (tipo, idCuenta) -> {
+            com.saa.model.rhh.DetalleLiquidacionExterna d = new com.saa.model.rhh.DetalleLiquidacionExterna();
+            d.setTipoConcepto(tipo);
+            d.setCuentaContable(cuenta(idCuenta, "X"));
+            return d;
+        };
+        Method mv = s.getClass().getDeclaredMethod("validaRepartoContraProvision", com.saa.model.rhh.LiquidacionExterna.class, List.class, Long.class, List.class);
+        mv.setAccessible(true);
+        List<com.saa.model.rhh.DetalleLiquidacionExterna> buenos = List.of(det.apply(3L, 9001L), det.apply(3L, 9040L), det.apply(1L, 5L));
+        mv.invoke(s, lq, buenos, 1236L, new java.util.ArrayList<String>());
+        verifica("la liquidacion con DOS lineas del decimo tercero (46 y 40) y un concepto que no se reparte pasa completa", true);
+        Throwable rechazo = null;
+        try {
+            mv.invoke(s, lq, List.of(det.apply(3L, 9001L), det.apply(4L, 9040L)), 1236L, new java.util.ArrayList<String>());
+        } catch (InvocationTargetException e) {
+            rechazo = e.getCause();
+        }
+        verifica("una linea del decimo cuarto a la 40 rechaza la liquidacion con IncomeException", rechazo instanceof com.saa.basico.util.IncomeException);
+
+        // sugerencias por fecha de salida
+        System.out.println("(H05 3) cuentasSugeridas antes y despues del corte");
+        Map<Integer, DetallePlantilla> lineas = new HashMap<>();
+        for (Map.Entry<Integer, PlanCuenta> e : pl.entrySet()) {
+            DetallePlantilla d = new DetallePlantilla();
+            d.setPlanCuenta(e.getValue());
+            lineas.put(e.getKey(), d);
+        }
+        DetallePlantilla l61 = new DetallePlantilla();
+        l61.setPlanCuenta(cuenta(9061L, "L61"));
+        lineas.put(61, l61);
+        SugerenciasCuentaLiquidacionExterna antesR = sugerir(166L, 9678L, lineas, antes);
+        verifica("salida antes del corte: cada concepto 2-6 sugiere SOLO la 46 (parte ANTERIOR) y el 7 su linea; salidaDesdeElCorte=false",
+                antesR.getSugerencias().stream().filter(c -> c.getTipoConcepto() >= 2 && c.getTipoConcepto() <= 6).allMatch(c -> c.getLineaPlantilla() == 46 && "ANTERIOR".equals(c.getParte()))
+                && antesR.getSugerencias().stream().filter(c -> c.getTipoConcepto() >= 2 && c.getTipoConcepto() <= 6).count() == 5
+                && de(antesR, 7) != null && "UNICA".equals(de(antesR, 7).getParte()) && !antesR.isSalidaDesdeElCorte());
+        SugerenciasCuentaLiquidacionExterna sinFecha = sugerir(166L, 9678L, lineas, null);
+        verifica("sin fecha de salida: igual que antes del corte", sinFecha.getSugerencias().size() == antesR.getSugerencias().size());
+        SugerenciasCuentaLiquidacionExterna despuesR = sugerir(166L, 9678L, lineas, despues);
+        long cuantas = despuesR.getSugerencias().stream().filter(c -> c.getTipoConcepto() >= 2 && c.getTipoConcepto() <= 6).count();
+        verifica("salida posterior: cada concepto 2-6 sugiere la 46 Y su linea del SAA (10 sugerencias), y se informa el corte", cuantas == 10 && despuesR.isSalidaDesdeElCorte()
+                && "2025-06-01".equals(despuesR.getFechaArranqueSaa()));
+        boolean lineas2 = true;
+        for (int[] t : saa) {
+            final int tipo = t[0], linea = t[1];
+            lineas2 &= despuesR.getSugerencias().stream().anyMatch(c -> c.getTipoConcepto() == tipo && c.getLineaPlantilla() == linea && "SAA".equals(c.getParte()))
+                    && despuesR.getSugerencias().stream().anyMatch(c -> c.getTipoConcepto() == tipo && c.getLineaPlantilla() == 46 && "ANTERIOR".equals(c.getParte()));
+        }
+        verifica("las lineas del SAA son 2->42, 3->40, 4->41, 5->43 y 6->45", lineas2);
+        verifica("el desahucio (6) ya no va a la 60 y los fondos de reserva (5) si tienen sugerencia", despuesR.getSugerencias().stream().noneMatch(c -> c.getLineaPlantilla() == 60)
+                && de(despuesR, 5) != null);
+        Map<Integer, DetallePlantilla> sin4345 = new HashMap<>(lineas);
+        sin4345.remove(43);
+        sin4345.remove(45);
+        SugerenciasCuentaLiquidacionExterna rSin = sugerir(166L, 9678L, sin4345, despues);
+        verifica("sin las lineas 43 y 45: no se rompe, esos conceptos solo traen la 46 y hay un aviso por cada linea",
+                rSin.getSugerencias().stream().filter(c -> c.getTipoConcepto() == 5 || c.getTipoConcepto() == 6).allMatch(c -> "ANTERIOR".equals(c.getParte()))
+                && rSin.getAvisos().size() == 2 && rSin.getAvisos().get(0).contains("línea 43") && rSin.getAvisos().get(1).contains("línea 45"));
+    }
+
     public static void main(String[] args) throws Throwable {
         h06();
         h05();
+        h05b();
         System.out.println();
         System.out.println("Pruebas: " + pruebas + ", fallos: " + fallos);
         if (fallos > 0) {

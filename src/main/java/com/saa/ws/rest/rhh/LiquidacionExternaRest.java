@@ -154,16 +154,25 @@ public class LiquidacionExternaRest {
 
 	/**
 	 * P3-e2 H05 (2): cuentas sugeridas por concepto, resueltas por la plantilla de liquidacion de la empresa (nunca un numero escrito en el codigo).
-	 * {@code GET /rest/lqex/cuentasSugeridas/{idEmpresa}}. 200 con {sugerencias:[{tipoConcepto,idPlanCuenta,cuentaContable,nombreCuenta,lineaPlantilla}], avisos:[texto]}.
+	 * {@code GET /rest/lqex/cuentasSugeridas/{idEmpresa}?fechaSalida=yyyy-MM-dd} (la fecha es opcional). 200 con {sugerencias:[{tipoConcepto,idPlanCuenta,cuentaContable,
+	 * nombreCuenta,lineaPlantilla,parte}], avisos:[texto], fechaArranqueSaa, salidaDesdeElCorte}; 400 si la fecha no es yyyy-MM-dd.
 	 * Sin la plantilla o la linea configurada: 200 con la lista vacia (o sin ese concepto) y un aviso. 500 solo ante un fallo inesperado.
 	 */
 	@GET
 	@Path("/cuentasSugeridas/{idEmpresa}")
 	@Produces(MediaType.APPLICATION_JSON)
-	public Response cuentasSugeridas(@PathParam("idEmpresa") Long idEmpresa) {
-		System.out.println("LLEGA AL SERVICIO GET /lqex/cuentasSugeridas/" + idEmpresa);
+	public Response cuentasSugeridas(@PathParam("idEmpresa") Long idEmpresa, @jakarta.ws.rs.QueryParam("fechaSalida") String fechaSalida) {
+		System.out.println("LLEGA AL SERVICIO GET /lqex/cuentasSugeridas/" + idEmpresa + " fechaSalida=" + fechaSalida);
 		try {
-			return Response.status(Response.Status.OK).entity(cuentaSugeridaService.sugerir(idEmpresa)).type(MediaType.APPLICATION_JSON).build();
+			java.time.LocalDate salida = null;
+			if (fechaSalida != null && !fechaSalida.trim().isEmpty()) {
+				try {
+					salida = java.time.LocalDate.parse(fechaSalida.trim());
+				} catch (java.time.format.DateTimeParseException ef) {
+					return Response.status(Response.Status.BAD_REQUEST).entity("fechaSalida debe ser yyyy-MM-dd.").type(MediaType.APPLICATION_JSON).build();
+				}
+			}
+			return Response.status(Response.Status.OK).entity(cuentaSugeridaService.sugerir(idEmpresa, salida)).type(MediaType.APPLICATION_JSON).build();
 		} catch (Throwable e) {
 			return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
 					.entity("Error al obtener las cuentas sugeridas: " + e.getMessage())
