@@ -11,6 +11,8 @@ import com.saa.ejb.rpr.service.ValidacionEstructurasGService;
 import com.saa.ejb.rpr.service.dto.ObservacionValidacionG;
 
 import jakarta.ejb.Stateless;
+import jakarta.ejb.TransactionAttribute;
+import jakarta.ejb.TransactionAttributeType;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Query;
@@ -36,7 +38,10 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
 
     private static final String RELLENO = " DATE '1901-01-01' ";
 
+    // L-3: REQUIRES_NEW porque una consulta nativa que falle marca la transaccion del llamador como rollback-only ANTES de que su
+    // catch la atrape, y el saveSingle posterior de la ejecucion reventaria. Es solo lectura de datos ya confirmados.
     @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     @SuppressWarnings("unchecked")
     public List<ObservacionValidacionG> validar(Long codigoEjrc) throws Throwable {
         List<ObservacionValidacionG> obs = new ArrayList<>();
@@ -155,10 +160,17 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
         }
         // ---- G49 ----
         if (d.containsKey("G49") && dAnt.containsKey("G48")) {
+            // D-207: la G49 puede traer una operación concedida y cancelada en el mismo mes (GeneracionG49ServiceImpl.yaNoEstabaEnLaG48):
+            // si está en la G46 de este mes, no es error.
+            String exentaPorG46 = d.containsKey("G46")
+                    ? " and not exists (select 1 from RPR.CG46 n where n.CG46EJRD = " + d.get("G46") + " and n.CG46NMOP = x.CG49NMOP)" : "";
             regla(obs, d, "G49", "CG49", ObservacionValidacionG.ERROR, "Cancelación de una operación que no estaba en la G48 del mes anterior",
-                    "not exists (select 1 from RPR.CG48 a where a.CG48EJRD = " + dAnt.get("G48") + " and a.CG48NMOP = x.CG49NMOP)",
+                    "not exists (select 1 from RPR.CG48 a where a.CG48EJRD = " + dAnt.get("G48") + " and a.CG48NMOP = x.CG49NMOP)"
+                            + exentaPorG46,
                     "x.CG49NMOP");
         }
+        // ---- L-3 (28-nov-2026): reglas (a)–(e), todas en ERROR: la validación bloquea la presentación ----
+        reglasL3(obs, d, dAnt);
         // ---- G51 ----
         if (d.containsKey("G46")) {
             String enG51 = d.containsKey("G51") ? "exists (select 1 from RPR.CG51 w where w.CG51EJRD = " + d.get("G51") + " and w.CG51NMOP = x.CG46NMOP)" : "1 = 0";
@@ -213,7 +225,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
     }
 
     private Long ultimaEjecucion(long periodo) {
-        Object r = em.createNativeQuery("select max(EJRCCDGO) from RPR.EJRC where EJRCANOO * 100 + EJRCMESS = :p and EJRCESTD = 3")
+        Object r = em.createNativeQuery("select max(EJRCCDGO) from RPR.EJRC where EJRCANOO * 100 + EJRCMESS = :p and EJRCESTD in (3, 4)")
                 .setParameter("p", periodo).getSingleResult();
         return r != null ? ((Number) r).longValue() : null;
     }
@@ -310,6 +322,103 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
             return java.math.BigDecimal.ZERO.setScale(2);
         }
         return new java.math.BigDecimal(valor.toString()).setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    /** Estructuras con detalle numérico que revisa la regla (a). */
+    private static final String[] ESTRUCTURAS_NUMERICAS = {"G40", "G41", "G42", "G43", "G44", "G45", "G46", "G47", "G48", "G49", "G50", "G51"};
+
+    /**
+     * L-3: reglas (a)–(e) de {@code docs/logica-negocio/rpr/L3-VALIDACION-G-BLOQUEA.md} §2. Todas en ERROR.
+     */
+    @SuppressWarnings("unchecked")
+    private void reglasL3(List<ObservacionValidacionG> obs, Map<String, Long> d, Map<String, Long> dAnt) {
+        System.out.println("Ingresa al metodo reglasL3 con estructuras: " + d.keySet());
+        // (a) valor negativo en cualquier columna NUMBER de cada detalle G40-G51 (salvo las que terminan en CDGO o EJRD).
+        for (String g : ESTRUCTURAS_NUMERICAS) {
+            if (!d.containsKey(g)) continue;
+            String tabla = "C" + g;
+            List<Object[]> cols = em.createNativeQuery("select COLUMN_NAME, DATA_TYPE from ALL_TAB_COLUMNS"
+                    + " where OWNER = 'RPR' and TABLE_NAME = :t order by COLUMN_ID").setParameter("t", tabla).getResultList();
+            boolean tieneNmop = false;
+            for (Object[] c : cols) if ((tabla + "NMOP").equals(String.valueOf(c[0]))) tieneNmop = true;
+            String ejemplo = null;
+            if (tieneNmop) {
+                ejemplo = "x." + tabla + "NMOP";
+            } else if ("G41".equals(g)) {
+                ejemplo = ENTIDAD_41;
+            } else if ("G45".equals(g)) {
+                ejemplo = ENTIDAD_45;
+            } else if ("G42".equals(g)) {
+                ejemplo = "(select min(e.ENTDCDGO) from CRD.ENTD e where e.ENTDNMID = x.CG42IDPR)";
+            } else if ("G43".equals(g)) {
+                ejemplo = "(select min(e.ENTDCDGO) from CRD.ENTD e where e.ENTDNMID = x.CG43IDPR)";
+            } else if ("G44".equals(g)) {
+                ejemplo = "(select min(e.ENTDCDGO) from CRD.ENTD e where e.ENTDNMID = x.CG44IDJB)";
+            }
+            for (Object[] c : cols) {
+                String col = String.valueOf(c[0]);
+                if (!"NUMBER".equals(String.valueOf(c[1])) || col.endsWith("CDGO") || col.endsWith("EJRD")) continue;
+                if (!col.matches("[A-Z0-9_]+")) continue;
+                String condicion = "x." + col + " < 0";
+                if (ejemplo != null) {
+                    regla(obs, d, g, tabla, ObservacionValidacionG.ERROR, "Valor negativo en " + col, condicion, ejemplo);
+                } else {
+                    reglaSinEjemplos(obs, g, ObservacionValidacionG.ERROR, "Valor negativo en " + col,
+                            " from RPR." + tabla + " x where x." + tabla + "EJRD = " + d.get(g) + " and " + condicion);
+                }
+            }
+        }
+        // (b) operación en la G48 y en la G49 del mismo mes.
+        if (d.containsKey("G48") && d.containsKey("G49")) {
+            regla(obs, d, "G49", "CG49", ObservacionValidacionG.ERROR, "Operación que está en la G48 y en la G49 del mismo mes",
+                    "exists (select 1 from RPR.CG48 a where a.CG48EJRD = " + d.get("G48") + " and a.CG48NMOP = x.CG49NMOP)", "x.CG49NMOP");
+        }
+        // (c) operación de la G48 del mes anterior que no sigue ni en la G48 ni en la G49 de este mes.
+        if (d.containsKey("G48") && dAnt.containsKey("G48")) {
+            String enG49 = d.containsKey("G49")
+                    ? " and not exists (select 1 from RPR.CG49 c where c.CG49EJRD = " + d.get("G49") + " and c.CG49NMOP = a.CG48NMOP)" : "";
+            reglaDesde(obs, "G48", ObservacionValidacionG.ERROR,
+                    "Operación de la G48 del mes anterior que no está en la G48 ni en la G49 de este mes",
+                    " from RPR.CG48 a where a.CG48EJRD = " + dAnt.get("G48")
+                            + " and not exists (select 1 from RPR.CG48 b where b.CG48EJRD = " + d.get("G48") + " and b.CG48NMOP = a.CG48NMOP)"
+                            + enG49,
+                    "a.CG48NMOP");
+        }
+        // (d) operación repetida en la G48 (la cantidad es el número de operaciones repetidas, no de filas).
+        if (d.containsKey("G48")) {
+            reglaDesde(obs, "G48", ObservacionValidacionG.ERROR, "Operación repetida en la G48",
+                    " from (select CG48NMOP op from RPR.CG48 where CG48EJRD = " + d.get("G48")
+                            + " group by CG48NMOP having count(*) > 1) x",
+                    "x.op");
+        }
+        // (e) alta de la G46 que no está en la G48 (ni en la G49: concedida y cancelada en el mes) de este mes.
+        if (d.containsKey("G46") && d.containsKey("G48")) {
+            String enG49 = d.containsKey("G49")
+                    ? " and not exists (select 1 from RPR.CG49 c where c.CG49EJRD = " + d.get("G49") + " and c.CG49NMOP = x.CG46NMOP)" : "";
+            regla(obs, d, "G46", "CG46", ObservacionValidacionG.ERROR, "Alta de la G46 que no está en la G48 de este mes",
+                    "not exists (select 1 from RPR.CG48 g where g.CG48EJRD = " + d.get("G48") + " and g.CG48NMOP = x.CG46NMOP)" + enG49,
+                    "x.CG46NMOP");
+        }
+    }
+
+    /**
+     * L-3: como {@link #regla} pero con el {@code from ... where} ya armado (otra tabla, otro mes, un group by): cuenta las
+     * filas y toma hasta 10 ejemplos distintos de la expresión {@code ejemplo}.
+     */
+    @SuppressWarnings("unchecked")
+    private void reglaDesde(List<ObservacionValidacionG> obs, String estructura, String nivel, String regla, String desde, String ejemplo) {
+        long n = contar("select count(*)" + desde);
+        if (n == 0) return;
+        List<Object> ej = em.createNativeQuery("select distinct to_char(" + ejemplo + ")" + desde + " fetch first 10 rows only").getResultList();
+        obs.add(new ObservacionValidacionG(estructura, nivel, regla, n,
+                ej.stream().map(o -> o == null ? "?" : o.toString()).collect(Collectors.joining(", "))));
+    }
+
+    /** L-3: igual que {@link #reglaDesde} pero sin ejemplos (tabla sin columna de identificación). */
+    private void reglaSinEjemplos(List<ObservacionValidacionG> obs, String estructura, String nivel, String regla, String desde) {
+        long n = contar("select count(*)" + desde);
+        if (n == 0) return;
+        obs.add(new ObservacionValidacionG(estructura, nivel, regla, n, null));
     }
 
     @SuppressWarnings("unchecked")
