@@ -1333,7 +1333,8 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
             }
             Map<Long, Double> sinRepartir = new HashMap<>();
             topeRepartido = TopeProvisionMora.repartir(topePorPrestamo, candidatas,
-                movimientoInteresCuotaDaoService.selectCuotaRespaldoMoraPorPrestamo(alCorte ? fechaCorte : null), sinRepartir);
+                TopeProvisionMora.repartoCompletoActivo() ? movimientoInteresCuotaDaoService.selectCuotaRespaldoMoraPorPrestamo(alCorte ? fechaCorte : null) : null,
+                sinRepartir, alCorte ? fechaCorte : null);
             // Lote 23: el sobrante que cae en una cuota de respaldo que el ⑦ no recorre (ya tiene su provisión) no se provisiona acá; el que no tiene cuota se avisa.
             for (Map.Entry<Long, Double> e : sinRepartir.entrySet()) {
                 System.out.println("  ⚠ ProvisionInteresService.calcularItems - el préstamo " + e.getKey() + " tiene $" + e.getValue()
@@ -1384,7 +1385,9 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
                 // provisión de mora a constituir = max(0, tope repartido de la cuota − saldo provisionado de mora)
                 Double tope = topeRepartido.get(cuota.getCodigo());
                 // Lote 23: el tope repartido ya es lo que se provisiona (la cuota más reciente puede pasar de su mora calculada).
-                pendienteMora = tope != null ? tope.doubleValue() : 0.0;
+                // Fix prod-1130: con saa.cartera.repartoTopeMoraCompleto apagada (por defecto) es el de antes del lote 23: min(pendiente, tope repartido).
+                pendienteMora = TopeProvisionMora.repartoCompletoActivo() ? (tope != null ? tope.doubleValue() : 0.0)
+                        : Math.min(pendienteMora, tope != null ? tope.doubleValue() : 0.0);
             }
 
             double[] provisionado = saldoProvisionado.get(cuota.getCodigo());
