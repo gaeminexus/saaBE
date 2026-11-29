@@ -31,6 +31,7 @@ public class EjecucionReporteRest {
     @EJB private EjecucionReporteService ejecucionReporteService;
     @EJB private GeneracionReportesService generacionReportesService;
     @EJB private com.saa.ejb.rpr.service.ValidacionEstructurasGService validacionService;
+    @EJB private com.saa.ejb.rpr.service.DatosFaltantesGService datosFaltantesService;
 
     /**
      * C39 (23-nov-2026): validación previa de las G40–G51 de una ejecución (lo que la Superintendencia rechazaría).
@@ -45,6 +46,22 @@ public class EjecucionReporteRest {
                     .entity("Error al validar la ejecucion " + codigo + ": " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
+
+    /**
+     * L-6 (28-nov-2026): datos del partícipe que faltan en las G de una ejecución (se miran en su origen: ficha, EXTR, histórico).
+     * URL: GET /ejrc/faltantes/{codigo}. Lista vacía = no falta nada. No lleva la cédula.
+     */
+    @GET @Path("/faltantes/{codigo}") @Produces(MediaType.APPLICATION_JSON)
+    public Response faltantes(@PathParam("codigo") Long codigo) {
+        System.out.println("Ingresa al metodo faltantes de EjecucionReporteRest con codigo: " + codigo);
+        try {
+            return Response.ok(datosFaltantesService.listar(codigo), MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al listar datos faltantes: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
     @Context private UriInfo context;
 
     public EjecucionReporteRest() {}

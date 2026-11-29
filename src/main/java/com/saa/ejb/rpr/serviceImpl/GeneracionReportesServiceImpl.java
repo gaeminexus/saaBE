@@ -41,6 +41,8 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
     @EJB private com.saa.ejb.cnt.service.EstadoCierreService estadoCierreService;
     /** C39: validación previa de las G (lo que la Super rechazaría) al terminar la generación. */
     @EJB private com.saa.ejb.rpr.service.ValidacionEstructurasGService validacionService;
+    /** L-6: datos del partícipe que faltan en las G generadas (se miran en su origen). */
+    @EJB private com.saa.ejb.rpr.service.DatosFaltantesGService datosFaltantesService;
 
     /** C50: dice si la ultima ejecucion del mes sigue valiendo (corrida de cartera vigente, asientos posteriores). */
     @EJB private com.saa.ejb.rpr.service.ActualizacionEjecucionGService actualizacionService;
@@ -209,8 +211,22 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
                 validacion = "no se pudo correr la validación previa: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
                 conErrores = true;
             }
-            ejrc.setEstado(conErrores ? EJRC_CON_ERRORES_VALIDACION : EJRC_COMPLETO);
-            ejrc.setObservaciones(truncar((avisoRegeneracionAutomatica != null ? avisoRegeneracionAutomatica : "") + "Todos los reportes G40-G51 generados correctamente; " + validacion, LIMITE_OBSERVACIONES_EJRC));
+            // L-6: ninguna G sale COMPLETA mientras falte un dato del partícipe. Con faltantes, o si no se pudo verificar (falla
+            // cerrado), la ejecución queda en 4 aunque la validación dé 0 errores.
+            String faltantes = "";
+            boolean conFaltantes;
+            try {
+                com.saa.ejb.rpr.service.dto.ResultadoFaltantesG rf = datosFaltantesService.listar(ejrc.getCodigo());
+                conFaltantes = rf.getTotalCampos() > 0;
+                if (conFaltantes) {
+                    faltantes = DatosFaltantesG.textoObservaciones(rf);
+                }
+            } catch (Throwable e) {
+                conFaltantes = true;
+                faltantes = DatosFaltantesG.textoNoVerificado(e);
+            }
+            ejrc.setEstado((conErrores || conFaltantes) ? EJRC_CON_ERRORES_VALIDACION : EJRC_COMPLETO);
+            ejrc.setObservaciones(truncar((avisoRegeneracionAutomatica != null ? avisoRegeneracionAutomatica : "") + "Todos los reportes G40-G51 generados correctamente; " + faltantes + validacion, LIMITE_OBSERVACIONES_EJRC));
         } else {
             ejrc.setEstado(EJRC_CON_NOVEDADES);
             // Con nombre y mensaje — antes decía "N reporte(s) con novedades: ver detalle en
