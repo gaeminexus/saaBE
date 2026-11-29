@@ -19,4 +19,10 @@ public interface DescuentoIndebidoPetroService {
 
     /** Marca la fila con su destino y genera el asiento de reclasificación. Una sola vez por fila. */
     DescuentoIndebidoFila marcar(SolicitudMarcaDescuento solicitud) throws Throwable;
+
+    /** Anula la marca de una fila (solo devolución con la orden de pago sin pagar): anula el asiento y la orden y limpia la marca. */
+    DescuentoIndebidoFila anular(Long idFila, String usuario, String motivo) throws Throwable;
+
+    /** Reproceso de la carga: anula los asientos D18 y las órdenes no pagadas; conserva la devolución ya pagada. Devuelve cuántas marcas anuló. */
+    int anularDeLaCarga(Long idCarga, String usuario, String motivo) throws Throwable;
 }

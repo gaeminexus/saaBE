@@ -1074,5 +1074,17 @@ elegido sigue la novedad bloqueante), DU3 (BE y FE completos, sin el resolutor d
   `usuarioCarga` del JSON. `revalidarCarga` recibe `?usuario=` obligatorio. La fase 2 corre DENTRO de
   `procesarArchivoPetro`; `/asgn/procesarCargaPetro` es una vía alterna sin llamador en el FE.
 
-## D18 (2026-11-29): descuento indebido y pago de más
-Marca manual por fila con asiento de reclasificación (líneas 62/63 de la plantilla 21), detrás de `saa.petro.descuentoIndebido` (apagada). No cambia la carga, la aplicación ni la generación. Detalle y contrato REST: `D18-DESCUENTO-INDEBIDO-Y-PAGO-DE-MAS.md`.
+## D18 (2026-11-29, corregido en P5): descuento indebido y pago de más
+Marca manual por fila, con tres destinos a elegir (devolver, siguiente cuota o aportes) y su asiento, detrás de `saa.petro.descuentoIndebido` (apagada) y `saa.petro.descuentoIndebido.tresDestinos` (apagada: solo devolver). Devolver = D puente del producto / H línea 61 (2.3.01.15.04) más orden de pago (origen `CRD_DEVOL_DESCUENTO_FILA`). Ya no hay líneas 62/63. No cambia la carga ni la generación. El reproceso anula los asientos D18 y las órdenes no pagadas. Detalle y contrato REST: `D18-DESCUENTO-INDEBIDO-Y-PAGO-DE-MAS.md`.
+
+## P5 (2026-11-29): el destino del sobrante actúa antes de la cascada (`saa.petro.destinoAntesDeCascada`, apagada)
+Cambia `CargaArchivoPetroServiceImpl` (`aplicarPagoNormalConMotor`, `distribuirAportePorDevengo`, `aplicarSobranteAAporte`) y `DestinoSobranteServiceImpl.registrar`. Con la propiedad apagada, o con destino 1 (siguiente cuota) o sin destino, todo queda exactamente igual.
+
+Encendida y con un destino activo de **devolución (3)** o **aporte (2)** del partícipe en la carga:
+- **Filas de préstamo (PH, PP, …):** al motor va solo lo **exigible al corte** (saldo real de las cuotas del préstamo que vencen hasta el último día del mes de afectación, `calcularSaldosRealesCuota` al mismo corte del motor); lo que sobre pasa por `aplicarDestinoSobrante` (devolución: DSSBVLPR y orden de pago por el asiento de aplicación; aporte: APRT). Antes, con cuotas futuras, el pago de más se adelantaba a ellas y el destino quedaba en 0 sin aviso.
+- **Filas de aportes (AH):** el devengo automático no anticipa meses posteriores al de la carga; el exceso va al destino.
+- **Destino «aporte»:** una sola fila APRT `EXCEDENTE_PETRO` con `periodoDevengo` NULL y la marca `[Entrada Petro XX]` del producto de entrada (AH si no se sabe), en lugar de repartirla por devengo. El asiento de aplicación acredita la línea del tipo (50 cesantía / 51 jubilación) y debita la puente del producto de entrada (aux1 3 si AH, 4 si préstamo).
+- **Registro del destino:** `POST /dssb` rechaza el tipo de aporte que el partícipe no tiene (ni vigencia de ese tipo en sus contratos ni aportes previos de ese tipo).
+- **Nunca en silencio:** si el destino elegido aplica menos de lo que le tocaba, queda una novedad bloqueante «Destino elegido sin efecto» (MONTO_INCONSISTENTE) con lo que faltó.
+- Fuera de alcance (sin cambio): el reproceso sigue mandando el excedente devuelto D-010 a un aporte `EXCEDENTE_PETRO` y no vuelve a aplicar el DSSB. En una fila con varios préstamos el exigible es el del préstamo al que va el pago normal.
+Pruebas: `tools/pruebas/correr-pruebas-p5destino.sh` (reglas puras). Control de solo lectura para el cuadre: `crd/sql/426`.

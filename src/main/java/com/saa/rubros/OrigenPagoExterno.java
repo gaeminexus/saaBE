@@ -102,6 +102,14 @@ public interface OrigenPagoExterno {
 	public static final String CRD_DEVOLUCION_DESCUENTO = "CRD_DEVOLUCION_DESCUENTO";
 
 	/**
+	 * D18 (P5): devolución al partícipe de un descuento indebido o pago de más que el usuario marcó en una fila de la carga
+	 * Petro/ARCH. {@code idOrigen} = {@code PXCACDGO}, un código real de CRD.PXCA. Es OTRO origen y no
+	 * {@link #CRD_DEVOLUCION_DESCUENTO} porque CXP no admite dos órdenes vivas del mismo (origen, idOrigen) y un DSSBCDGO y
+	 * un PXCACDGO pueden coincidir numéricamente. 24 caracteres (cabe en PGTRIDOR).
+	 */
+	public static final String CRD_DEVOL_DESCUENTO_FILA = "CRD_DEVOL_DESCUENTO_FILA";
+
+	/**
 	 * Pago de una planilla del IESS (rol normal, prestamos quirografarios, prestamos
 	 * hipotecarios o fondos de reserva), originado en RHH.PLIS. PGTRIDOR lleva el
 	 * RHH.PLIS.PLISCDGO correspondiente. Nace CONFIRMADO por debito automatico: el IESS ya

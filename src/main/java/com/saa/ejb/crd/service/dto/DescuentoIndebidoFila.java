@@ -22,6 +22,16 @@ public class DescuentoIndebidoFila implements Serializable {
     private String fechaDestino;
     private Long asiento;
     private String motivo;
+    /** Lo que quedó sin aplicar en la fila (lo máximo que se puede marcar). */
+    private Double sinAplicar;
+    /** DEVOLUCION, SIGUIENTE_CUOTA o APORTE (null si no se ha marcado). */
+    private String forma;
+    private Long tipoAporte;
+    private Long prestamo;
+    private Long ordenPago;
+    /** La orden de pago de la devolución ya está pagada (la marca ya no se puede anular). */
+    private boolean ordenPagada;
+    private boolean anulable;
 
     public Long getIdFila() { return idFila; }
     public void setIdFila(Long v) { this.idFila = v; }
@@ -51,4 +61,18 @@ public class DescuentoIndebidoFila implements Serializable {
     public void setAsiento(Long v) { this.asiento = v; }
     public String getMotivo() { return motivo; }
     public void setMotivo(String v) { this.motivo = v; }
+    public Double getSinAplicar() { return sinAplicar; }
+    public void setSinAplicar(Double v) { this.sinAplicar = v; }
+    public String getForma() { return forma; }
+    public void setForma(String v) { this.forma = v; }
+    public Long getTipoAporte() { return tipoAporte; }
+    public void setTipoAporte(Long v) { this.tipoAporte = v; }
+    public Long getPrestamo() { return prestamo; }
+    public void setPrestamo(Long v) { this.prestamo = v; }
+    public Long getOrdenPago() { return ordenPago; }
+    public void setOrdenPago(Long v) { this.ordenPago = v; }
+    public boolean isOrdenPagada() { return ordenPagada; }
+    public void setOrdenPagada(boolean v) { this.ordenPagada = v; }
+    public boolean isAnulable() { return anulable; }
+    public void setAnulable(boolean v) { this.anulable = v; }
 }
