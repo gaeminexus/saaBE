@@ -849,8 +849,102 @@ public class Rrhh20Pruebas {
         verifica("se borraron las provisiones del empleado (solo las suyas)", escrituras.contains("provisiones:eliminaByPeriodoYEmpleado"));
     }
 
+    // ---------------------------------------------------------------- recalculo individual: cabecera y variacion al IESS
+
+    /** Un proceso con calculaContrato corriendo entero, un empleado (5) con su nomina y un NovedadIessService que anota las llamadas (o falla). */
+    static ProcesoNominaServiceImpl procesoRecalculo(PeriodoNomina periodo, Map<Long, Nomina> nominas, List<String> llamadasIess, boolean iessFalla,
+            List<String> escrituras) throws Exception {
+        List<ContratoEmpleado> contratos = new ArrayList<>();
+        ContratoEmpleado contrato = contratoDe(5L);
+        contrato.setSalarioBase(500.0);
+        contrato.setFechaInicio(LocalDate.of(2026, 1, 1));
+        contratos.add(contrato);
+        ProcesoNominaServiceImpl s = procesoBase(periodo, contratos, nominas, escrituras, 1L);
+        ParametroNomina prnm = new ParametroNomina();
+        prnm.setDiasMes(30);
+        prnm.setSbu(470.0);
+        prnm.setDiasVacaciones(15);
+        prnm.setDiasAnio(360);
+        poner(s, "parametroNominaDaoService", falso(ParametroNominaDaoService.class, (n, a) -> n.equals("selectByAnio") ? prnm : null));
+        inyectaFalsosFaltantes(s);
+        poner(s, "nominaDaoService", falso(NominaDaoService.class, (n, a) -> {
+            if (n.equals("selectByPeriodoYEmpleado")) return nominas.get(a[1]);
+            if (n.equals("save")) { escrituras.add("nomina:save"); nominas.put(5L, (Nomina) a[0]); return a[0]; }
+            if (n.equals("sumasByPeriodo")) return new Object[] { 500.0, 50.0, 450.0, 60.0, Long.valueOf(1) };
+            return null;
+        }));
+        poner(s, "novedadIessService", falso(com.saa.ejb.rhh.service.NovedadIessService.class, (n, a) -> {
+            if (n.equals("generarVariacionPorExtras") || n.equals("anularVariacionPorExtrasPendiente")) {
+                llamadasIess.add(n);
+                if (iessFalla) throw new IncomeException("catalogo de plazos incompleto");
+            }
+            return null;
+        }));
+        return s;
+    }
+
+    static void pruebasRecalculo() throws Throwable {
+        System.out.println("(recalculo) recalcularEmpleado y reincorporarEmpleado: cabecera y variacion al IESS");
+        // recalcular un empleado normal
+        PeriodoNomina periodo = periodo(10L, 1L, Long.valueOf(3));
+        Map<Long, Nomina> nominas = new HashMap<>();
+        nominas.put(5L, nominaEstado(5L, 2L));
+        List<String> iess = new ArrayList<>();
+        List<String> esc = new ArrayList<>();
+        ProcesoNominaServiceImpl s = procesoRecalculo(periodo, nominas, iess, false, esc);
+        ResultadoCalculoNomina r = s.recalcularEmpleado(10L, 5L, true, "u");
+        verifica("recalcularEmpleado: la cabecera suma el detalle (500 / 50 / 450 / 60, 1 empleado)", periodo.getTotalIngresos() == 500.0 && periodo.getTotalDescuentos() == 50.0
+                && periodo.getTotalNeto() == 450.0 && periodo.getTotalPatronal() == 60.0 && periodo.getNumeroEmpleados() == 1);
+        verifica("recalcularEmpleado: el estado del periodo no cambia (sigue CALCULADO)", Long.valueOf(3L).equals(periodo.getEstado()));
+        verifica("recalcularEmpleado: llama a la variacion del IESS en el momento", iess.size() == 1);
+        verifica("recalcularEmpleado: sin falla, sin avisos en las advertencias", r.getAdvertencias().isEmpty());
+
+        // el IESS falla: el aviso va a las advertencias y NO lanza
+        PeriodoNomina periodo2 = periodo(10L, 1L, Long.valueOf(3));
+        Map<Long, Nomina> nominas2 = new HashMap<>();
+        nominas2.put(5L, nominaEstado(5L, 2L));
+        List<String> iess2 = new ArrayList<>();
+        ResultadoCalculoNomina r2 = procesoRecalculo(periodo2, nominas2, iess2, true, new ArrayList<>()).recalcularEmpleado(10L, 5L, true, "u");
+        verifica("recalcularEmpleado: si la variacion al IESS falla NO lanza y el aviso va a las advertencias",
+                iess2.size() == 1 && r2.getAdvertencias().size() == 1 && r2.getAdvertencias().get(0).startsWith("Aviso: no se pudo generar la novedad de variacion al IESS"));
+        verifica("y el recalculo y la cabecera igual se hicieron", periodo2.getTotalNeto() == 450.0 && Long.valueOf(2L).equals(nominas2.get(5L).getEstado()));
+
+        // reincorporar
+        PeriodoNomina periodo3 = periodo(10L, 1L, Long.valueOf(3));
+        Map<Long, Nomina> nominas3 = new HashMap<>();
+        nominas3.put(5L, nominaEstado(5L, 6L));
+        List<String> iess3 = new ArrayList<>();
+        ResultadoCalculoNomina r3 = procesoRecalculo(periodo3, nominas3, iess3, false, new ArrayList<>()).reincorporarEmpleado(10L, 5L, "regresa", "maria");
+        verifica("reincorporarEmpleado: llama a la variacion del IESS", iess3.size() == 1);
+        verifica("reincorporarEmpleado: cabecera desde el detalle y estado del periodo igual", periodo3.getTotalNeto() == 450.0 && Long.valueOf(3L).equals(periodo3.getEstado()));
+        PeriodoNomina periodo4 = periodo(10L, 1L, Long.valueOf(3));
+        Map<Long, Nomina> nominas4 = new HashMap<>();
+        nominas4.put(5L, nominaEstado(5L, 6L));
+        ResultadoCalculoNomina r4 = procesoRecalculo(periodo4, nominas4, new ArrayList<>(), true, new ArrayList<>()).reincorporarEmpleado(10L, 5L, "regresa", "maria");
+        verifica("reincorporarEmpleado: si el IESS falla no lanza y avisa en las advertencias", r4.getAdvertencias().size() == 1
+                && Long.valueOf(2L).equals(nominas4.get(5L).getEstado()));
+
+        // calcularPeriodo queda igual: tambien llama a la variacion del IESS, y sus avisos van a errores (no a advertencias)
+        PeriodoNomina periodo5 = periodo(10L, 1L, Long.valueOf(3));
+        Map<Long, Nomina> nominas5 = new HashMap<>();
+        nominas5.put(5L, nominaEstado(5L, 2L));
+        List<String> iess5 = new ArrayList<>();
+        ResultadoCalculoPeriodo rp = procesoRecalculo(periodo5, nominas5, iess5, false, new ArrayList<>()).calcularPeriodo(10L, "u");
+        verifica("calcularPeriodo queda igual: procesa 1, llama a la variacion del IESS una vez y la cabecera sale del detalle", rp.getEmpleadosProcesados() == 1
+                && rp.getEmpleadosConError() == 0 && iess5.size() == 1 && periodo5.getTotalNeto() == 450.0 && Long.valueOf(3L).equals(periodo5.getEstado()));
+        ResultadoCalculoPeriodo rpf = procesoRecalculo(periodo(10L, 1L, Long.valueOf(3)), new HashMap<>(Map.of(5L, nominaEstado(5L, 2L))), new ArrayList<>(), true, new ArrayList<>())
+                .calcularPeriodo(10L, "u");
+        verifica("calcularPeriodo con el IESS fallando: el aviso va a errores y no lanza (como antes)", rpf.getErrores().stream().anyMatch(e -> e.startsWith("Aviso: no se pudo generar la novedad de variacion al IESS")));
+        ResultadoCalculoNomina rn = new ResultadoCalculoNomina();
+        rn.getAdvertencias().add("previa");
+        ProcesoNominaServiceImpl.agregaAvisos(rn, List.of("nueva"));
+        ProcesoNominaServiceImpl.agregaAvisos(rn, null);
+        verifica("agregaAvisos: suma sin perder y acepta nulo", rn.getAdvertencias().equals(List.of("previa", "nueva")));
+    }
+
     public static void main(String[] args) throws Throwable {
         pruebasExcluida();
+        pruebasRecalculo();
         pruebasReincorporar();
         pruebasCiclo();
         pruebas9();
