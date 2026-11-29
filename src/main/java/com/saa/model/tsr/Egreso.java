@@ -133,6 +133,23 @@ public class Egreso implements Serializable {
     private Long estado;
 
     /**
+     * N-8 (b2): centro de costo elegido para el egreso (CNT.CNCS, solo el id: sin relacion para no cargarla). El asiento no se arma al
+     * registrar sino al pagar, y este es el dato que llega hasta ahi. Nulo = sin centro.
+     * <b>DDL e2-118 ({@code TSR.EGRS.CNCSCDGO}) ANTES de desplegar el WAR</b>: sin la columna toda lectura de egresos falla con ORA-00904.
+     */
+    @Basic
+    @Column(name = "CNCSCDGO")
+    private Long centroCosto;
+
+    public Long getCentroCosto() {
+        return centroCosto;
+    }
+
+    public void setCentroCosto(Long centroCosto) {
+        this.centroCosto = centroCosto;
+    }
+
+    /**
      * Asiento contable generado al confirmarse el pago. FK a CNT.ASNT.
      * Nulo mientras el egreso está pendiente.
      */

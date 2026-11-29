@@ -189,22 +189,52 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
                     + " credito tributario, D-126): se aplico la regla del IVA (01). Correr la semilla C37-01.");
             return r;
         }
-        if (r.getIdCentroCosto() == null) {
-            r.setSustento(SustentoTributarioSri.CREDITO_TRIBUTARIO_IVA);
-            r.setRegla(ResultadoSustento.REGLA_IVA_SIN_CENTRO);
+        // Con IVA y el rubro de centros con credito presente: la decision pura (ver decidirConIva).
+        String[] decision = decidirConIva(conCredito, r.getIdCentroCosto(), sustentoSinCentroCosto02());
+        r.setSustento(decision[0]);
+        r.setRegla(decision[1]);
+        if (ResultadoSustento.REGLA_IVA_SIN_CENTRO.equals(decision[1])) {
             r.setAviso(etiqueta(d) + " con IVA y sin centro de costo en su asiento"
                     + (d.idAsiento == null ? " (todavia no tiene asiento)" : "")
                     + ": se aplico la regla del IVA (01). Con el centro, D-126 puede dar 02: revisar.");
             return r;
         }
-        boolean credito = conCredito.contains(r.getIdCentroCosto());
-        r.setSustento(credito ? SustentoTributarioSri.CREDITO_TRIBUTARIO_IVA : SustentoTributarioSri.COSTO_GASTO_IR);
-        r.setRegla(credito ? ResultadoSustento.REGLA_CENTRO_CON_CREDITO : ResultadoSustento.REGLA_CENTRO_SIN_CREDITO);
+        if (ResultadoSustento.REGLA_IVA_SIN_CENTRO_02.equals(decision[1])) {
+            r.setAviso(etiqueta(d) + " con IVA y sin centro de costo en su asiento"
+                    + (d.idAsiento == null ? " (todavia no tiene asiento)" : "")
+                    + ": se aplico 02 por no tener centro (saa.sri.sustentoSinCentroCosto02). Con el centro, D-126 puede dar 01: revisar.");
+            return r;
+        }
         if (r.isCentroMixto()) {
             r.setAviso(etiqueta(d) + " tiene " + centros.size() + " centros de costo en su asiento: se tomo el de"
                     + " mayor valor (" + r.getCentroCosto() + "). Revisar.");
         }
         return r;
+    }
+
+    /** N-8 (a): propiedad de sistema; apagada por defecto. Encendida, una compra con IVA y sin centro de costo da 02 y no 01. */
+    public static final String PROPIEDAD_SUSTENTO_SIN_CENTRO_02 = "saa.sri.sustentoSinCentroCosto02";
+
+    /** {@code true} si {@link #PROPIEDAD_SUSTENTO_SIN_CENTRO_02} esta encendida. */
+    public static boolean sustentoSinCentroCosto02() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_SUSTENTO_SIN_CENTRO_02, "false").trim());
+    }
+
+    /**
+     * Decision del sustento de un documento CON IVA cuando el rubro de centros con credito existe. Pura: devuelve {sustento, regla}.
+     * Sin centro: 01 (regla del IVA de antes de D-126, con aviso); con {@code sinCentro02} encendida, 02. Con centro: 01 si tiene
+     * credito, 02 si no. (Sin IVA y sin el rubro se resuelven antes: 02 y 01, sin tocar.)
+     */
+    static String[] decidirConIva(Set<Long> conCredito, Long idCentroCosto, boolean sinCentro02) {
+        if (idCentroCosto == null) {
+            return sinCentro02
+                    ? new String[] { SustentoTributarioSri.COSTO_GASTO_IR, ResultadoSustento.REGLA_IVA_SIN_CENTRO_02 }
+                    : new String[] { SustentoTributarioSri.CREDITO_TRIBUTARIO_IVA, ResultadoSustento.REGLA_IVA_SIN_CENTRO };
+        }
+        boolean credito = conCredito != null && conCredito.contains(idCentroCosto);
+        return new String[] {
+            credito ? SustentoTributarioSri.CREDITO_TRIBUTARIO_IVA : SustentoTributarioSri.COSTO_GASTO_IR,
+            credito ? ResultadoSustento.REGLA_CENTRO_CON_CREDITO : ResultadoSustento.REGLA_CENTRO_SIN_CREDITO };
     }
 
     private static String etiqueta(Documento d) {

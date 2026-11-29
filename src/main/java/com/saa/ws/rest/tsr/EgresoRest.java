@@ -42,6 +42,10 @@ public class EgresoRest {
     @EJB
     private EgresoService egresoService;
 
+    /** N-8 (b): valida el centro de costo elegido (activo y de movimiento). */
+    @EJB
+    private com.saa.ejb.cnt.service.CentroCostoService centroCostoService;
+
     @Context
     private UriInfo context;
 
@@ -103,9 +107,19 @@ public class EgresoRest {
                         .type(MediaType.APPLICATION_JSON).build();
             }
 
-            Map<String, Object> resultado = egresoService.procesarEgreso(idEmpresa, idTitular,
-                    idProducto, descripcion, valor, fecha, idCuentaOrigen, idCuentaDest,
-                    debitoAut, referencia, observacion, idUsuario, formaPago, idAnticipo);
+            // N-8 (b2): centro de costo del egreso. Se guarda en el egreso (EGRS.CNCSCDGO, DDL e2-118) para el asiento que se arma al
+            // pagarse, y el contexto cubre el asiento inmediato (egreso contra anticipo o con debito automatico).
+            Long idCentroCosto = toLong(datos.get("idCentroCosto"));
+            centroCostoService.validarSeleccionable(idCentroCosto);
+            Map<String, Object> resultado;
+            com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto);
+            try {
+                resultado = egresoService.procesarEgreso(idEmpresa, idTitular,
+                        idProducto, descripcion, valor, fecha, idCuentaOrigen, idCuentaDest,
+                        debitoAut, referencia, observacion, idUsuario, formaPago, idAnticipo);
+            } finally {
+                com.saa.ejb.cnt.util.ContextoCentroCosto.limpiar();
+            }
             return Response.status(Response.Status.CREATED).entity(resultado)
                     .type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
@@ -114,6 +128,9 @@ public class EgresoRest {
         			.entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
         			.type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            if (com.saa.ejb.cnt.util.CentroCostoException.esDe(e)) {
+                return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                     .entity("Error al procesar el egreso: " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON).build();

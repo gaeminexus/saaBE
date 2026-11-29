@@ -499,6 +499,28 @@ public class AsientoContableServiceImpl implements AsientoContableService {
     }
 
     /**
+     * N-8 (b): aplica el centro de costo del contexto (ver {@link com.saa.ejb.cnt.util.ContextoCentroCosto}) a las lineas cuya cuenta maneja
+     * centro y no traen el suyo. Con {@code saa.cxp.centroCostoObligatorio} encendida y alguna de esas lineas sin centro, rechaza con
+     * CENTRO_COSTO_OBLIGATORIO (la transaccion entera se revierte). Sin contexto activo no hace nada.
+     */
+    private void aplicarCentroDeCostoDelContexto(String documento, List<DetalleAsiento> lineas) {
+        if (!com.saa.ejb.cnt.util.ContextoCentroCosto.activo()) {
+            return;
+        }
+        Long idCentro = com.saa.ejb.cnt.util.ContextoCentroCosto.actual();
+        com.saa.model.cnt.CentroCosto centro = idCentro != null ? em.find(com.saa.model.cnt.CentroCosto.class, idCentro) : null;
+        String error = com.saa.ejb.cnt.util.ContextoCentroCosto.errorCentro(idCentro, centro);
+        if (error != null) {
+            throw new com.saa.ejb.cnt.util.CentroCostoException(error);
+        }
+        int sinCentro = com.saa.ejb.cnt.util.ContextoCentroCosto.aplicar(lineas, centro);
+        if (sinCentro > 0 && com.saa.ejb.cnt.util.CentroCostoObligatorio.activo()) {
+            String doc = documento == null ? null : (documento.length() > 80 ? documento.substring(0, 80) : documento);
+            throw new com.saa.ejb.cnt.util.CentroCostoException(com.saa.ejb.cnt.util.CentroCostoException.mensajeObligatorio(doc, sinCentro));
+        }
+    }
+
+    /**
      * Modulo origen de un asiento cuyo llamador usa generarAsiento directo: alterno 1 (CREDITOS) es CRE y 6
      * (RECURSOS_HUMANOS) es RRH; si no, sale del moduloSistema que pasa (TESORERIA, CXP, RRHH, CXC, CNT).
      */
@@ -587,6 +609,9 @@ public class AsientoContableServiceImpl implements AsientoContableService {
     public Asiento generarAsiento(Long idEmpresa, int codigoAltTipoAsiento,
             LocalDate fechaAsiento, String observaciones, String usuario,
             List<DetalleAsiento> lineas, Long moduloSistema, String moduloOrigen) throws Throwable {
+
+        // N-8 (b): solo si un punto de entrada fijo el contexto del centro de costo (compras, gastos, egresos); sin contexto no cambia nada.
+        aplicarCentroDeCostoDelContexto(observaciones, lineas);
 
         System.out.println("=== generarAsiento | empresa=" + idEmpresa
                 + " | tipoAlt=" + codigoAltTipoAsiento + " | modulo=" + moduloSistema

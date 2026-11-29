@@ -11,6 +11,14 @@ import jakarta.ejb.Local;
 
 @Local
 public interface CentroCostoService extends EntityService<CentroCosto> {
+
+	/**
+	 * N-8 (b): valida el centro de costo que elige un documento: tiene que existir, estar activo (estado 1) y ser de movimiento (tipo 2). Con
+	 * {@code null} no hace nada (la obligatoriedad la decide el asiento, no esta validacion).
+	 * @param idCentroCosto : Id elegido, o null
+	 * @throws com.saa.ejb.cnt.util.CentroCostoException : {@code CENTRO_COSTO_INVALIDO: <id>}
+	 */
+	void validarSeleccionable(Long idCentroCosto) throws Throwable;
 	
 	/**
 	 * Método que verifica el numero de registros en una empresa

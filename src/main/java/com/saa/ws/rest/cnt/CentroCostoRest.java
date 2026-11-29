@@ -31,6 +31,21 @@ public class CentroCostoRest {
     @EJB
     private CentroCostoService centroCostoService;
 
+    /**
+     * N-8 (b): si el centro de costo es OBLIGATORIO en compras, gastos y asiento manual: {@code saa.cxp.centroCostoObligatorio}. El frontend lo
+     * consulta al abrir cada pantalla; el backend sigue siendo la ultima palabra cuando la propiedad esta encendida.
+     * URL: GET /cncs/obligatorio. 200 {"obligatorio": true|false}.
+     */
+    @GET
+    @Path("obligatorio")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response obligatorio() {
+        System.out.println("Ingresa al metodo obligatorio de CentroCostoRest");
+        return Response.status(Response.Status.OK)
+                .entity(java.util.Collections.singletonMap("obligatorio", com.saa.ejb.cnt.util.CentroCostoObligatorio.activo()))
+                .type(MediaType.APPLICATION_JSON).build();
+    }
+
     @Context
     private UriInfo context;
 
