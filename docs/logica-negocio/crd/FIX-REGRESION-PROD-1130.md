@@ -27,3 +27,6 @@ El control suma el saldo del módulo con `Σ APRT.APRTVLRR` vigente de **todos l
 - **Nueva propiedad:** `saa.cartera.repartoTopeMoraCompleto` — sin valor (apagada). No encenderla hasta que el cuadre confirme el fix con la regresión de julio.
 - **Nueva propiedad:** `saa.aportes.control21NivelError` — sin valor (ADVERTENCIA).
 - Sin DDL.
+
+## E. Lote 56: observaciones de EJCC y asientos por bytes
+`RPR.EJCC.EJCCOBSR` (500) recibía texto armado sin límite (`GeneracionReportesCarteraServiceImpl`, 2 sitios): ahora `TextoBytes.truncarBytes(…, 490)`. Mismo criterio en `ASNT.ASNTOBSR` (2000, tope 1990): `AsientoContableServiceImpl` (observación de los asientos de cierres) y `AsientoServiceImpl` (COPIA). Dejados: `GeneracionReportesServiceImpl` (EJRC, ya truncado por el equipo 2), `GeneracionUnReporteServiceImpl:186` (constante corta), `SeguimientoNovedad*` (VNNV/ADNV 1000, ya recortan por bytes con `recortar`), asientos de cierre/reversión de `AsientoServiceImpl` (prefijo fijo + número), `AsientoServiceImpl:593/751` (texto del usuario), `HistAsiento` (copia de una observación ya acotada a 2000). Prueba: `TextoBytesEjccPruebas`.
