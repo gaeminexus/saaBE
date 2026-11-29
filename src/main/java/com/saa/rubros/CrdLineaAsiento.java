@@ -300,6 +300,12 @@ public interface CrdLineaAsiento {
 	 */
 	public static final int DEVOLUCION_DESCUENTO_PARTICIPE = 61;
 
+	/** D18 (P3-e1): descuento INDEBIDO de Petro llevado a socios por pagar (HABER; cuenta por plantilla, semilla crd/sql/423). */
+	public static final int DESCUENTO_INDEBIDO_POR_PAGAR = 62;
+
+	/** D18 (P3-e1): PAGO DE MAS (DEBE; cuenta por plantilla, semilla crd/sql/423). */
+	public static final int PAGO_DE_MAS_POR_COBRAR = 63;
+
 	/**
 	 * Línea de la plantilla 21 (aplicación Petro/ARCH y liquidaciones) para un tipo de aporte
 	 * (CRD.TPAP.TPAPCDGO), o {@code null} si el tipo no tiene línea parametrizada. Es el mismo
