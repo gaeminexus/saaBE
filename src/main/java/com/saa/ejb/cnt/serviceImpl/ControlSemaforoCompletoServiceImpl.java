@@ -45,6 +45,8 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
     static final String PROPIEDAD_ALTERNO_RESULTADOS = "saa.esfo.alternoResultados";
     /** Longitud maxima de codigo del B17 que compara (el nivel maximo por defecto de /esfo es 6 digitos). */
     static final int MAX_DIGITOS = 6;
+    /** Fix 1130c: con {@code true}, ESFO_VS_B17 sale en ERROR (y lo toma el candado) cuando hay renglones distintos; sin ella (por defecto), ADVERTENCIA. */
+    static final String PROPIEDAD_ESFO_NIVEL_ERROR = "saa.semaforo.esfoNivelError";
     private static final int MAXIMO_LISTADAS = 12;
 
     @PersistenceContext
@@ -122,9 +124,12 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
                 c.setEstado(ControlCierre.OK);
                 c.setDetalle(resumen + " al " + corte + ", todos iguales al B17.");
             } else {
-                c.setEstado(ControlCierre.ERROR);
+                boolean nivelError = Boolean.getBoolean(PROPIEDAD_ESFO_NIVEL_ERROR);
+                c.setEstado(ComparacionesSemaforo.estadoEsfoConDiferencias(nivelError).equals("ERROR") ? ControlCierre.ERROR : ControlCierre.ADVERTENCIA);
                 c.setDetalle(total.diferencias.size() + " renglon(es) del estado distinto(s) del B17 al " + corte + " (" + resumen + "): "
-                        + ComparacionesSemaforo.textoDiferencias(total.diferencias, MAXIMO_LISTADAS) + ".");
+                        + ComparacionesSemaforo.textoDiferencias(total.diferencias, MAXIMO_LISTADAS) + "."
+                        + (nivelError ? "" : " (ADVERTENCIA, no bloquea el cierre: el /esfo acumulado toma el saldo anterior de la ultima mayorizacion y el B17 suma los asientos; si la mayorizacion esta desactualizada difieren."
+                                + " Con " + PROPIEDAD_ESFO_NIVEL_ERROR + "=true sale en ERROR. Diagnostico: docs/logica-negocio/cnt/esfo-diagnostico-mayorizacion.sql.)"));
             }
             return c;
         } catch (Throwable e) {
