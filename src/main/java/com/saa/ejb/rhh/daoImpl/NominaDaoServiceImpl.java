@@ -95,4 +95,27 @@ public class NominaDaoServiceImpl extends EntityDaoImpl<Nomina>  implements Nomi
 		List<Nomina> encontrados = query.getResultList();
 		return (encontrados == null || encontrados.isEmpty()) ? null : encontrados.get(0);
 	}
+
+	/* (non-Javadoc)
+	 * @see com.saa.ejb.rhh.dao.NominaDaoService#sumasByPeriodo(java.lang.Long)
+	 */
+	@Override
+	public Object[] sumasByPeriodo(Long idPeriodo) throws Throwable {
+		System.out.println("Ingresa al metodo sumasByPeriodo de Nomina, periodo: " + idPeriodo);
+		Query query = em.createQuery(" select   coalesce(sum(t.totalIngresos), 0), "
+				+ "          coalesce(sum(t.totalDescuentos), 0), "
+				+ "          coalesce(sum(t.netoPagar), 0), "
+				+ "          coalesce(sum(t.totalPatronal), 0), "
+				+ "          count(t) "
+				+ " from     Nomina t "
+				+ " where    t.periodoNomina.codigo = :idPeriodo ");
+		query.setParameter("idPeriodo", idPeriodo);
+		Object[] fila = (Object[]) query.getSingleResult();
+		return new Object[] {
+				Double.valueOf(((Number) fila[0]).doubleValue()),
+				Double.valueOf(((Number) fila[1]).doubleValue()),
+				Double.valueOf(((Number) fila[2]).doubleValue()),
+				Double.valueOf(((Number) fila[3]).doubleValue()),
+				Long.valueOf(((Number) fila[4]).longValue()) };
+	}
 }

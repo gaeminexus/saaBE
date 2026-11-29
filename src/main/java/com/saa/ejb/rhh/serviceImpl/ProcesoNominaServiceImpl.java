@@ -381,10 +381,6 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		for (ContratoEmpleado contrato : contratos) {
 			try {
 				Nomina nomina = calculaContrato(periodo, contrato, prnm, conceptos, usuario, true, true, null);
-				totalIngresos = RedondeoNomina.suma(totalIngresos, nomina.getTotalIngresos());
-				totalDescuentos = RedondeoNomina.suma(totalDescuentos, nomina.getTotalDescuentos());
-				totalNeto = RedondeoNomina.suma(totalNeto, nomina.getNetoPagar());
-				totalPatronal = RedondeoNomina.suma(totalPatronal, nomina.getTotalPatronal());
 				generaVariacionIess(periodo, contrato, nomina, prnm, usuario, errores);
 				procesados++;
 			} catch (Throwable e) {
@@ -397,11 +393,25 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 			}
 		}
 
+		// RRHH #20 (9): la cabecera sale de lo GUARDADO en RHH.NMNA, no de lo acumulado en memoria sobre los contratos de esta corrida. Una nomina
+		// de una corrida anterior de un contrato que ya no esta activo sigue en el detalle; antes no sumaba en la cabecera y cabecera y detalle
+		// divergian sin ruido.
+		em.flush();
+		Object[] sumas = nominaDaoService.sumasByPeriodo(idPeriodoNomina);
+		totalIngresos = RedondeoNomina.redondea((Double) sumas[0]);
+		totalDescuentos = RedondeoNomina.redondea((Double) sumas[1]);
+		totalNeto = RedondeoNomina.redondea((Double) sumas[2]);
+		totalPatronal = RedondeoNomina.redondea((Double) sumas[3]);
+		long enDetalle = ((Long) sumas[4]).longValue();
+		String avisoConteo = avisoConteo(enDetalle, procesados);
+		if (avisoConteo != null) {
+			errores.add(avisoConteo);
+		}
 		periodo.setTotalIngresos(totalIngresos);
 		periodo.setTotalDescuentos(totalDescuentos);
 		periodo.setTotalNeto(totalNeto);
 		periodo.setTotalPatronal(totalPatronal);
-		periodo.setNumeroEmpleados(Integer.valueOf(procesados));
+		periodo.setNumeroEmpleados(Integer.valueOf((int) enDetalle));
 		periodo.setEstado(Long.valueOf(RhhEstadoPeriodoNomina.CALCULADO));
 		periodoNominaDaoService.save(periodo, periodo.getCodigo());
 
@@ -1841,7 +1851,17 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 	 */
 	private void generaProvision(PeriodoNomina periodo, Empleado empleado, ConceptoNomina concepto,
 			int tipoProvision, Double base, Double valor, String usuario, boolean persistir) throws Throwable {
-		if (!persistir || valor == null || valor.doubleValue() == 0D) {
+		if (valor == null || valor.doubleValue() == 0D) {
+			return;
+		}
+		// RRHH #20 (17): una provision con valor y sin concepto se grababa con CPNMCDGO nulo y la cuenta contable quedaba nula. Se rechaza, con o sin
+		// persistir, para que tambien la simulacion muestre el problema. Con valor 0 no pasa nada: una empresa sin ese concepto y sin nadie con derecho
+		// no se bloquea. calcularPeriodo atrapa la excepcion por contrato (queda en errores) sin cruzar ningun EJB.
+		if (concepto == null) {
+			throw new IncomeException("No hay un concepto de nomina activo con el rol de provision de " + nombreTipoProvision(tipoProvision)
+					+ ": la provision quedaria sin cuenta contable. Configure el concepto y vuelva a calcular.");
+		}
+		if (!persistir) {
 			return;
 		}
 		ProvisionNomina provision = new ProvisionNomina();
@@ -1855,6 +1875,41 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		provision.setFechaRegistro(LocalDateTime.now());
 		provision.setUsuarioRegistro(usuario);
 		provisionNominaDaoService.save(provision, provision.getCodigo());
+	}
+
+	/**
+	 * El aviso de la cabecera del periodo (RRHH #20, 9): una nomina huerfana (de un contrato que ya no esta activo) o la de un contrato que fallo a
+	 * medias (su cabecera queda en cero) cuentan en el detalle pero no son «procesados».
+	 *
+	 * @param enDetalle		: Cantidad de nominas guardadas del periodo (COUNT de RHH.NMNA)
+	 * @param procesados	: Contratos de esta corrida que terminaron sin error
+	 * @return				: «Aviso: ...» con los dos numeros, o null si coinciden
+	 */
+	static String avisoConteo(long enDetalle, int procesados) {
+		if (enDetalle == procesados) {
+			return null;
+		}
+		return "Aviso: el periodo tiene " + enDetalle + " nomina(s) guardada(s) y esta corrida proceso " + procesados
+				+ " contrato(s) sin error; la cabecera suma las " + enDetalle + " del detalle.";
+	}
+
+	/**
+	 * Nombre, en lenguaje de usuario, del tipo de provision (para el mensaje de «sin concepto»).
+	 *
+	 * @param tipoProvision	: Codigo alterno del detalle del rubro RHH_TIPO_PROVISION
+	 * @return				: Por ejemplo «decimo tercero»
+	 */
+	static String nombreTipoProvision(int tipoProvision) {
+		switch (tipoProvision) {
+		case RhhTipoProvision.DECIMO_TERCERO: return "decimo tercero";
+		case RhhTipoProvision.DECIMO_CUARTO: return "decimo cuarto";
+		case RhhTipoProvision.VACACIONES: return "vacaciones";
+		case RhhTipoProvision.FONDOS_DE_RESERVA: return "fondos de reserva";
+		case RhhTipoProvision.APORTE_PATRONAL: return "aporte patronal";
+		case RhhTipoProvision.JUBILACION_PATRONAL: return "jubilacion patronal";
+		case RhhTipoProvision.DESAHUCIO: return "desahucio";
+		default: return "tipo " + tipoProvision;
+		}
 	}
 
 	/**
@@ -2132,10 +2187,8 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 	 */
 	private void exigeEstadoCalculable(PeriodoNomina periodo) throws Throwable {
 		Long estado = periodo.getEstado();
-		boolean calculable = estado == null
-				|| Long.valueOf(RhhEstadoPeriodoNomina.ABIERTO).equals(estado)
-				|| Long.valueOf(RhhEstadoPeriodoNomina.EN_CALCULO).equals(estado)
-				|| Long.valueOf(RhhEstadoPeriodoNomina.CALCULADO).equals(estado);
+		// El criterio vive en EstadoPeriodoNomina: tambien lo usa NovedadNominaService.aprobar (RRHH #20, 23).
+		boolean calculable = com.saa.ejb.rhh.util.EstadoPeriodoNomina.admiteCalculo(estado);
 		if (!calculable) {
 			throw new IncomeException("El periodo esta en estado " + estado
 					+ " y ya no admite calculo. Reabralo primero si necesita recalcularlo.");

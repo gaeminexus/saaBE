@@ -52,4 +52,25 @@ public interface NovedadNominaDaoService extends EntityDao<NovedadNomina> {
 	 * @throws Throwable	: Excepcion
 	 */
 	Double sumaCantidadAprobada(Long idPeriodo, Long idEmpleado, Long idConcepto) throws Throwable;
+
+	/**
+	 * Recupera una novedad por su codigo SIN lanzar excepcion si no existe (el {@code selectById} generico lanza NoResultException).
+	 *
+	 * @param id			: Codigo de la novedad
+	 * @return				: La novedad, o null si no existe
+	 * @throws Throwable	: Excepcion
+	 */
+	NovedadNomina selectByIdONulo(Long id) throws Throwable;
+
+	/**
+	 * Lee un detalle de rubro (por codigos alternos) en UNA lectura, con {@code getResultList}: devuelve null si no hay fila o si hay mas de una.
+	 * Existe porque {@code DetalleRubroDaoService.selectValorStringByRubAltDetAlt} usa {@code getSingleResult}, cuya excepcion sale del EJB como
+	 * excepcion de sistema y deja la transaccion que llama en rollback-only aunque se la atrape.
+	 *
+	 * @param rubro			: Codigo alterno del rubro
+	 * @param detalle		: Codigo alterno del detalle
+	 * @return				: {valorAlfanumerico, descripcion} (cada uno puede ser nulo), o null si no hay exactamente una fila
+	 * @throws Throwable	: Excepcion
+	 */
+	String[] selectDetalleRubro(int rubro, int detalle) throws Throwable;
 }
