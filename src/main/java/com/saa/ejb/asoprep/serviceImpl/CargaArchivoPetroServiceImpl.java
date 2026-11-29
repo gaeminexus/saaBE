@@ -3369,6 +3369,8 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			+ idCarga + ") ===");
 
 		double recibido = transferenciaCargaPetroDaoService.sumaValorVigentesByCarga(idCarga);
+		// N-14 (D-218): el excedente sin dueño que la confirmacion llevo a otros ingresos no es dinero por aplicar.
+		recibido = com.saa.ejb.crd.service.ReglaExcedenteSinDueno.recibidoNeto(recibido, cobroPetroContableService.excedenteAOtrosIngresos(idCarga));
 		String notaReproceso = "";
 		if (modoReproceso && montoSinParticipeCargaActual > 0.0) {
 			// MODO REPROCESO (C4): lo descontado a roles Petro sin partícipe en el SAA no se
