@@ -167,12 +167,15 @@ public class EntidadRest {
         System.out.println("LLEGA AL SERVICIO PUT");
         Response respuesta = null;
         try {
-            respuesta = Response.status(Response.Status.OK).entity(entidadService.saveSingle(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
+            respuesta = Response.status(Response.Status.OK).entity(entidadService.saveFicha(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
             // U-2: usuario faltante o inexistente -> 400; no se procesó nada.
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.ejb.crd.util.DatosObligatoriosParticipeException eDatos) {
+            // L-4: faltan datos obligatorios de la ficha o la identificacion no vale / ya existe -> 400 con el texto tal cual.
+            return Response.status(Response.Status.BAD_REQUEST).entity(eDatos.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             respuesta = Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
@@ -191,12 +194,15 @@ public class EntidadRest {
         System.out.println("LLEGA AL POST");
         Response respuesta = null;
         try {
-            respuesta = Response.status(Response.Status.OK).entity(entidadService.saveSingle(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
+            respuesta = Response.status(Response.Status.OK).entity(entidadService.saveFicha(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
             // U-2: usuario faltante o inexistente -> 400; no se procesó nada.
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.ejb.crd.util.DatosObligatoriosParticipeException eDatos) {
+            // L-4: faltan datos obligatorios de la ficha o la identificacion no vale / ya existe -> 400 con el texto tal cual.
+            return Response.status(Response.Status.BAD_REQUEST).entity(eDatos.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             respuesta = Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }

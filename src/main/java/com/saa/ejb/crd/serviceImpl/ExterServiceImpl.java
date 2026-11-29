@@ -6,6 +6,7 @@ import com.saa.basico.util.DatosBusqueda;
 import com.saa.basico.util.IncomeException;
 import com.saa.ejb.crd.dao.ExterDaoService;
 import com.saa.ejb.crd.service.ExterService;
+import com.saa.ejb.crd.util.ObligatoriosFichaParticipe;
 import com.saa.model.crd.Exter;
 import com.saa.model.crd.NombreEntidadesCredito;
 
@@ -73,6 +74,26 @@ public class ExterServiceImpl implements ExterService {
     	return exter;
     }
 
+
+    @Override
+    public Exter saveFicha(Exter exter, boolean esAlta) throws Throwable {
+        System.out.println("saveFicha - Exter, esAlta: " + esAlta);
+        if (exter == null) {
+            throw new IncomeException("Exter no recibido");
+        }
+        // La cedula es la PK de EXTR: solo se recorta en un alta. En un PUT se deja tal como llego (es la llave de la fila que se
+        // edita; recortarla insertaria una fila NUEVA). validarExter ya valida la forma sobre la version recortada, sin escribirla.
+        if (esAlta && exter.getCedula() != null) {
+            exter.setCedula(exter.getCedula().trim());
+        }
+        List<String> errores = ObligatoriosFichaParticipe.validarExter(exter);
+        if (esAlta && exter.getCedula() != null && !exter.getCedula().isEmpty()
+                && !exterDaoService.selectByCedula(exter.getCedula()).isEmpty()) {
+            errores.add(0, ObligatoriosFichaParticipe.IDENTIFICACION_YA_REGISTRADA);
+        }
+        ObligatoriosFichaParticipe.exigir(errores);
+        return saveSingle(exter);
+    }
 
     /**
      * Recupera registros de Exter segun criterios de búsqueda.

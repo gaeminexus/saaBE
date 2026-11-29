@@ -10,6 +10,8 @@ import com.saa.basico.util.DatosBusqueda;
 import com.saa.basico.util.IncomeException;
 import com.saa.ejb.crd.dao.EntidadDaoService;
 import com.saa.ejb.crd.service.EntidadService;
+import com.saa.ejb.crd.util.DatosObligatoriosParticipeException;
+import com.saa.ejb.crd.util.ObligatoriosFichaParticipe;
 import com.saa.ejb.crd.util.ValidacionFichaParticipe;
 import com.saa.model.crd.Entidad;
 import com.saa.model.crd.NombreEntidadesCredito;
@@ -180,6 +182,31 @@ public class EntidadServiceImpl implements EntidadService {
 		entidad = saveSingle(entidad);
 		sellarActualizacion(entidad.getCodigo(), usuario);
 		return entidad;
+	}
+
+	@Override
+	public Entidad saveFicha(Entidad entidad, String usuario) throws Throwable {
+		System.out.println("saveFicha(Entidad, usuario) - usuario: " + usuario);
+		if (entidad == null) {
+			throw new IncomeException("Entidad no recibida");
+		}
+		if (entidad.getNumeroIdentificacion() != null) {
+			entidad.setNumeroIdentificacion(entidad.getNumeroIdentificacion().trim());
+		}
+		ValidacionFichaParticipe.validar(entidad); // normaliza el sexo antes de exigirlo
+		List<String> errores = ObligatoriosFichaParticipe.validarEntidad(entidad, true);
+		Long otra = null;
+		String id = entidad.getNumeroIdentificacion();
+		if (id != null && !id.isEmpty()) {
+			otra = entidadDaoService.selectCodigoOtraConIdentificacion(id, entidad.getCodigo());
+			if (otra != null) {
+				errores.add(0, ObligatoriosFichaParticipe.IDENTIFICACION_YA_REGISTRADA);
+			}
+		}
+		if (!errores.isEmpty()) {
+			throw new DatosObligatoriosParticipeException(errores, otra);
+		}
+		return saveSingle(entidad, usuario);
 	}
 
 	@Override

@@ -8,7 +8,9 @@ import com.saa.ejb.crd.dao.ParticipeDaoService;
 import com.saa.ejb.crd.service.EntidadService;
 import com.saa.ejb.crd.service.ParticipeService;
 import com.saa.model.crd.NombreEntidadesCredito;
+import com.saa.ejb.crd.util.ObligatoriosFichaParticipe;
 import com.saa.ejb.crd.util.ValidacionFichaParticipe;
+import com.saa.model.crd.Entidad;
 import com.saa.model.crd.Participe;
 import com.saa.rubros.Estado;
 
@@ -82,6 +84,29 @@ public class ParticipeServiceImpl implements ParticipeService {
 		}
         participe = participeDaoService.save(participe, participe.getCodigo());
         return participe;
+    }
+
+    @Override
+    public Participe saveFicha(Participe participe, String usuario) throws Throwable {
+        System.out.println("saveFicha(Participe, usuario) - usuario: " + usuario);
+        if (participe == null) {
+            throw new IncomeException("Participe no recibido");
+        }
+        ValidacionFichaParticipe.validar(participe);
+        List<String> errores = new java.util.ArrayList<>();
+        // Los datos de ENTD: los del cuerpo si la entidad viene completa (trae su numero de identificacion, que es lo que
+        // decide si es persona juridica); si no, los de la base por su codigo.
+        Entidad entidad = participe.getEntidad();
+        if (entidad != null && entidad.getNumeroIdentificacion() == null && entidad.getCodigo() != null) {
+            entidad = entidadService.findById(entidad.getCodigo());
+        }
+        if (entidad != null) {
+            ValidacionFichaParticipe.validar(entidad); // normaliza el sexo antes de exigirlo
+            errores.addAll(ObligatoriosFichaParticipe.validarEntidad(entidad, false));
+        }
+        errores.addAll(ObligatoriosFichaParticipe.validarParticipe(participe));
+        ObligatoriosFichaParticipe.exigir(errores);
+        return saveSingle(participe, usuario);
     }
 
     /**

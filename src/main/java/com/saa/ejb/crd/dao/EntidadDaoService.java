@@ -116,6 +116,15 @@ public interface EntidadDaoService extends EntityDao<Entidad> {
 	Entidad selectByNumeroIdentificacion(String numeroIdentificacion) throws Throwable;
 
 	/**
+	 * L-4 — Unicidad de la identificación al grabar la ficha: código de OTRA entidad cuyo número, sin espacios en los
+	 * extremos, es igual al dado (se compara con trim en la base: hay duplicados creados por un espacio).
+	 * @param numeroIdentificacion : Número ya trimeado
+	 * @param codigoExcluido       : Código de la entidad que se está grabando (null en un alta)
+	 * @return : Código de otra entidad con ese número, o null si no hay
+	 */
+	Long selectCodigoOtraConIdentificacion(String numeroIdentificacion, Long codigoExcluido) throws Throwable;
+
+	/**
 	 * Carga de la respuesta de ARCH (DISENO-CARGA-RESPUESTA-ARCH.md §9.2): busca una Entidad por su
 	 * número de identificación DENTRO de una filial. A diferencia de
 	 * {@link #selectByNumeroIdentificacion}, no mezcla cédulas de otras filiales.
