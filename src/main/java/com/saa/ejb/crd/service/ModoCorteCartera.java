@@ -104,6 +104,20 @@ public final class ModoCorteCartera {
             + " AND NOT EXISTS (SELECT 1 FROM CRD.PGPR cz WHERE cz.PRSTCDGO = p.PRSTCDGO"
             + "      AND NVL(cz.PGPRANUL,0) = 0 AND cz.PGPRFCHA >= :corteSig)) ";
 
+    /**
+     * L-23c: propiedad {@code saa.cartera.reversoCobroSaldoALaFecha}, <b>apagada por defecto</b> (apagada, los cuatro reversos de provision leen el saldo igual que siempre, byte a byte).
+     * Encendida, el saldo provisionado que acota el reverso de un cobro, de una condonacion, de un cobro por prestamo o de un cobro tardio se lee a la FECHA CONTABLE del movimiento que
+     * se escribe ({@code MVICFCCT}), con {@code selectSaldoProvisionadoPorCuotas(ids, fecha)}: un reverso con fecha de julio ya no se acota contra una constitucion de agosto, que dejaba
+     * la provision de la cuota al 31-jul NEGATIVA. <b>No corrige lo ya escrito</b>: las filas negativas existentes se ajustan aparte (A1, tipo 14, o un UPDATE aprobado). Se enciende solo
+     * cuando el cuadre confirme la causa con el SELECT de movimientos de mora por cuota.
+     */
+    public static final String PROPIEDAD_REVERSO_COBRO_SALDO_A_LA_FECHA = "saa.cartera.reversoCobroSaldoALaFecha";
+
+    /** L-23c: ¿el saldo que acota los reversos de provision se lee a la fecha contable del movimiento? Apagada por defecto. */
+    public static boolean reversoCobroSaldoALaFechaActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_REVERSO_COBRO_SALDO_A_LA_FECHA, "false").trim());
+    }
+
     // ------------------------------------------------------------------------
     // C49e — el ④ lee el estado de la cuota AL CORTE, no el de hoy
     // ------------------------------------------------------------------------
