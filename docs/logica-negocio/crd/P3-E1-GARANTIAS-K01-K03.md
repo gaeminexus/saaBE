@@ -1,0 +1,20 @@
+# P3-e1 (garantías) — K01 la garantía pasa al préstamo nuevo y K03 pagaré de la reestructuración
+
+Equipo omen-saa-1 · 2026-11-29 · rama `omen1-p3-garantias`. Las dos propiedades están **apagadas por defecto** (apagadas = como hoy, byte a byte). Nada corrió contra base ni WildFly.
+
+## K03 — `saa.reestructuracion.pagare`
+Una **reestructuración** no movía el pagaré: el del original quedaba en cuentas de orden y el del nuevo nunca entraba (la novación quirografaria sí, con las líneas 11–14 de las plantillas 2 y 3). Con la propiedad, `ContabilidadPrestamoServiceImpl.lineasNoBandaSustitucion` agrega a las plantillas de reestructuración (alternos 4, 5, 6, 7, 10, 11, 14 y 15) cuatro líneas **por plantilla**: aux1 **16** (orden, HABER, sale el original por su monto entregado), **17** (garantía, DEBE, sale el original), **18** (orden, DEBE, entra el nuevo por su monto) y **19** (garantía, HABER, entra el nuevo). Cuadran entre sí (dos pares de orden). `ReglaPagareReestructuracion` decide cuándo aplica; la baja del original exige monto entregado.
+- **Semilla:** `crd/sql/419_LINEAS_PAGARE_PLANTILLAS_REESTRUCTURACION.sql` copia las líneas 11–14 de la plantilla 2 como 16–19 en las plantillas 4–7 (quirografario). Con guarda, controles antes y después y reverso comentado.
+- **Pendiente de contabilidad:** 10, 11, 14 y 15 (prendario e hipotecario): la plantilla 2 es quirografaria; las cuentas de orden de su garantía las define contabilidad. Con la propiedad encendida esas reestructuraciones fallan ruidoso («la plantilla alterno N no tiene la línea aux1=16») hasta que existan.
+
+## K01 — `saa.garantia.pasaAlNuevoEnSustitucion` (decisión del usuario)
+En la cancelación del original por **novación (5)** o **reestructuración (13)** la garantía del bien **pasa al préstamo nuevo**: no se da de baja (la baja de C31 es solo para los terminados 3 y 4, así que **no hay doble baja**; el pagaré por el monto lo mueven la novación y K03, así que **no hay doble alta**). El usuario ve el valor anterior y puede ingresar uno nuevo (reavalúo).
+- **Dónde:** `SustitucionPrestamoServiceImpl.cancelarOriginal` (en el aprobar o en el desembolso, según el caso) llama a `GarantiaOrdenPrestamoService.ajustarGarantiaPorSustitucion`. Solo HIPOTECARIO (inmueble) y PRENDARIO (vehículo).
+- **Valor:** el anterior es el de las líneas del asiento de entrega (como la baja C31); si no hay, el avalúo `PRSTVLGR`; si no, la suma asegurada `PRSTVLAS`. El **nuevo** es el `valorGarantia` del préstamo NUEVO; **si no viene, se conserva el anterior** y queda en el nuevo.
+- **Constancia:** `[K01 GARANTIA PASA AL NUEVO original=… nuevo=… valorAnterior=… valorNuevo=…] <fecha> <usuario> asiento=…` en la observación del evento de la sustitución (`EVPR`) y en la descripción de las líneas del asiento de ajuste.
+- **Cuentas de orden por la diferencia, por plantilla 26** (`LEVANTAMIENTO_GARANTIA`, sin números en el código): aumento → D aux1 (cartera de créditos, orden) / H aux3 (inmueble) o aux4 (vehículo); disminución → al revés. Sin diferencia no hay asiento. Fecha: la de negocio de la operación (`FechaContableNegocio`).
+- **Contrato para la pantalla:** (1) `GET /SaaBE/rest/prst/garantiaSustitucion/{idOriginal}` → `{aplica, familia, valorAnterior, propiedadEncendida}` para **precargar** el valor del original; (2) el usuario lo confirma o lo cambia en el campo **`valorGarantia`** del préstamo NUEVO (el mismo de K02) al guardarlo (`POST/PUT /prst`); no hay parámetro nuevo en la aprobación.
+- **Encaje con C30:** la novación sigue moviendo el **pagaré** con las líneas 11–14 de las plantillas 2 y 3 (solo quirografario; la novación de prendario o hipotecario no tiene plantilla y se rechaza hoy). K01 solo ajusta el **bien**; por eso en la práctica aplica a la **reestructuración** de prendario e hipotecario y a una novación futura de esas familias.
+
+## Pruebas
+`tools/pruebas/correr-pruebas-p3gar.sh` (`P3GarantiasPruebas`): los ocho alternos de reestructuración, la novación excluida, líneas 16–19, valor anterior/nuevo, diferencia, sentido de las líneas y constancia. No cubre los EJB (necesitan base).

@@ -81,4 +81,18 @@ public interface GarantiaOrdenPrestamoService {
      */
     ResultadoSincronizacionGarantia sincronizarExplicito(Long idPrestamo, Long idEmpresa, LocalDate fecha,
             String usuario, String motivo) throws Throwable;
+
+    /**
+     * K01 (P3-e1): lo que la pantalla de novacion/reestructuracion precarga: el valor de la garantia del bien del prestamo ORIGINAL, para confirmarlo o modificarlo (reavaluo).
+     * Respuesta: {@code {aplica, familia, valorAnterior, propiedadEncendida}}. {@code aplica} solo para HIPOTECARIO y PRENDARIO con bien en orden.
+     */
+    java.util.Map<String, Object> valorGarantiaParaSustitucion(Long idOriginal) throws Throwable;
+
+    /**
+     * K01 (P3-e1): en la cancelacion del original por novacion (5) o reestructuracion (13) la garantia del bien PASA al nuevo: con {@code saa.garantia.pasaAlNuevoEnSustitucion}
+     * (apagada) toma el valor nuevo del prestamo nuevo ({@code valorGarantia}; si no trae, conserva el anterior), lo deja en el nuevo, ajusta las cuentas de orden por la diferencia (plantilla 26) y
+     * devuelve el texto de constancia (valor anterior y nuevo, usuario y fecha). {@code null} si no aplica (propiedad apagada, familia sin bien o sin valor). No da de baja nada.
+     */
+    String ajustarGarantiaPorSustitucion(Prestamo original, Prestamo nuevo, java.time.LocalDate fecha, String usuario) throws Throwable;
 }
+

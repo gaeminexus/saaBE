@@ -48,6 +48,9 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
     private static final double TOLERANCIA_MONTO = 0.01;
 
     @EJB
+    private com.saa.ejb.crd.service.GarantiaOrdenPrestamoService garantiaOrdenPrestamoService;
+
+    @EJB
     private PrestamoDaoService prestamoDaoService;
 
     @EJB
@@ -319,8 +322,15 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
         // un mes pasado): ahora la fecha de negocio del asiento; hoy solo si no llega o es la de hoy.
         evento.setFecha(fechaEvento == null || !fechaEvento.isBefore(java.time.LocalDate.now())
             ? LocalDateTime.now() : fechaEvento.atStartOfDay());
+        // K01 (P3-e1): con saa.garantia.pasaAlNuevoEnSustitucion (apagada) la garantia del bien pasa al nuevo: constancia del valor anterior y nuevo y ajuste de las cuentas de orden.
+        // El nuevo ya trae esNovacion/reestructurado al terminar este metodo; aqui se marca antes para que el asiento diga la operacion correcta.
+        if (contexto.isNovacion()) {
+            nuevo.setEsNovacion(1L);
+        }
+        String constanciaGarantia = garantiaOrdenPrestamoService.ajustarGarantiaPorSustitucion(original, nuevo, fechaEvento, usuario);
         evento.setObservacion("Sustituido por el préstamo nuevo " + nuevo.getCodigo()
-            + (nuevo.getIdAsoprep() != null ? " (N° " + nuevo.getIdAsoprep() + ")" : ""));
+            + (nuevo.getIdAsoprep() != null ? " (N° " + nuevo.getIdAsoprep() + ")" : "")
+            + (constanciaGarantia != null ? " " + constanciaGarantia : ""));
         evento.setUsuario(usuario);
         evento.setFechaRegistro(LocalDateTime.now());
         evento.setEstado(1L);
