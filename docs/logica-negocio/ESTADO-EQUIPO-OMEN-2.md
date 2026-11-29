@@ -4916,3 +4916,22 @@ trabajó con el mismo esquema del §61: un worktree por pedido en `F:\work\equip
 - Manual de estructuras de la Super v2.4 (los tipos de columna de N-11 e); formato de `RPR.HM49.HM49FCCN`.
 - Antes de activar `RECHAZO` en N-10: comparar `SUM(SLAPVLOR)` contra 2.5.09/2.5.14.
 - Encender en el pase, después de la regresión: `saa.rpr.gTransliterarAscii` + `saa.rpr.gSoloAscii`.
+
+### §62bis — 🔴 La regresión de prod-1130 tumbó la generación de las G por un paréntesis nuestro (2026-11-28)
+- **ORA-00907.** N-11 (d) reescribió la condición de la regla G46 contra G45 para meter la propiedad y dejó **dos**
+  cierres donde había **tres**. Ninguna generación de G terminaba, y con el candado encendido `/prdo/cerrar` y
+  `/prdo/candado` daban 500. **Ninguna prueba nuestra podía verlo:** la SQL se armaba como texto y solo la validaba
+  Oracle. Lo encontró la regresión del líder en el ambiente aislado, no producción.
+- **ORA-12899.** `EJRCOBSR` mide 500 **bytes** y se truncaba a 500 **caracteres**. Con tildes se pasaba el límite y se
+  perdía la generación. Lo mismo pasaba con `EJRDNVDD`.
+- **Fix** `omen2-fix-prod1130` `e6b72d5f`, sobre `ear/prod-1130`:
+  - se cierra el paréntesis;
+  - **chequeo de paréntesis antes de ejecutar cada regla**;
+  - cada regla corre por JDBC aislada, y si falla queda un ERROR visible, no una caída;
+  - truncado por bytes UTF-8.
+- **Lo que hay que llevarse:**
+  1. Toda SQL armada por concatenación lleva una prueba de forma (balance, y la armamos con todas las combinaciones de
+     propiedades) además de la regresión contra la base.
+  2. Un límite de columna `VARCHAR2(n)` es de **bytes** salvo que se declare `CHAR`: con texto en español, truncar por
+     caracteres es un ORA-12899 esperando a que llegue una tilde.
+  3. Una validación que puede fallar no debe compartir el destino de lo que valida: cada regla aislada.
