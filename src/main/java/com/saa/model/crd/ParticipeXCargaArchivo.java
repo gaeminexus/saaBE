@@ -143,11 +143,56 @@ public class ParticipeXCargaArchivo implements Serializable {
     @JoinColumn(name = "PRSTCDGO", referencedColumnName = "PRSTCDGO")
     private Prestamo prestamo;
 
+    /**
+     * D18 (P3-e1): destino que el usuario confirmo para el descuento de esta fila (DESCUENTO_INDEBIDO o PAGO_DE_MAS); NULL = sin marca. DDL: docs/logica-negocio/crd/sql/422_PXCA_MARCA_DESCUENTO_INDEBIDO.sql.
+     */
+    @Basic
+    @Column(name = "PXCADSDI", length = 30)
+    private String destinoDescuento;
+
+    /** D18: usuario que confirmo la marca. */
+    @Basic
+    @Column(name = "PXCAUSDI", length = 50)
+    private String usuarioDestinoDescuento;
+
+    /** D18: fecha y hora de la marca. */
+    @Basic
+    @Column(name = "PXCAFCDI")
+    private java.time.LocalDateTime fechaDestinoDescuento;
+
+    /** D18: valor llevado al destino. */
+    @Basic
+    @Column(name = "PXCAVLDI")
+    private Double valorDestinoDescuento;
+
+    /** D18: asiento que reclasifico el valor (CNT.ASNT.ASNTCDGO, sin FK). */
+    @Basic
+    @Column(name = "PXCAASDI")
+    private Long asientoDestinoDescuento;
+
+    /** D18: motivo de la marca. */
+    @Basic
+    @Column(name = "PXCAMTDI", length = 500)
+    private String motivoDestinoDescuento;
+
 
 
     // ============================================================
     // GETTERS Y SETTERS
     // ============================================================
+
+    public String getDestinoDescuento() { return destinoDescuento; }
+    public void setDestinoDescuento(String v) { this.destinoDescuento = v; }
+    public String getUsuarioDestinoDescuento() { return usuarioDestinoDescuento; }
+    public void setUsuarioDestinoDescuento(String v) { this.usuarioDestinoDescuento = v; }
+    public java.time.LocalDateTime getFechaDestinoDescuento() { return fechaDestinoDescuento; }
+    public void setFechaDestinoDescuento(java.time.LocalDateTime v) { this.fechaDestinoDescuento = v; }
+    public Double getValorDestinoDescuento() { return valorDestinoDescuento; }
+    public void setValorDestinoDescuento(Double v) { this.valorDestinoDescuento = v; }
+    public Long getAsientoDestinoDescuento() { return asientoDestinoDescuento; }
+    public void setAsientoDestinoDescuento(Long v) { this.asientoDestinoDescuento = v; }
+    public String getMotivoDestinoDescuento() { return motivoDestinoDescuento; }
+    public void setMotivoDestinoDescuento(String v) { this.motivoDestinoDescuento = v; }
 
     public Long getCodigo() {
         return codigo;

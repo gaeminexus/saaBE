@@ -194,4 +194,41 @@ public class CargaArchivoRest {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al eliminar carga de archivo: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
+    @jakarta.ejb.EJB
+    private com.saa.ejb.crd.service.DescuentoIndebidoPetroService descuentoIndebidoPetroService;
+
+    /** D18 (P3-e1): GET /crar/descuentoIndebido/{idCarga}?todas=false. Filas candidatas a descuento indebido / pago de mas, con su marca. Solo lectura. */
+    @GET
+    @Path("/descuentoIndebido/{idCarga}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response descuentoIndebidoListar(@PathParam("idCarga") Long idCarga, @jakarta.ws.rs.QueryParam("todas") boolean todas) {
+        System.out.println("REST: DESCUENTO INDEBIDO LISTAR - Carga: " + idCarga);
+        try {
+            return Response.ok(descuentoIndebidoPetroService.listar(idCarga, todas)).type(MediaType.APPLICATION_JSON).build();
+        } catch (IncomeException e) {
+            return Response.status(Response.Status.CONFLICT).entity(new FileResponse(false, e.getMessage(), null)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(new FileResponse(false, "Error al listar: " + e.getMessage(), null)).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** D18 (P3-e1): POST /crar/descuentoIndebido/marcar. Cuerpo {idFila, destino, valor?, motivo, usuario}. Genera el asiento de reclasificacion. 409 con el motivo si no procede. */
+    @POST
+    @Path("/descuentoIndebido/marcar")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response descuentoIndebidoMarcar(com.saa.ejb.crd.service.dto.SolicitudMarcaDescuento solicitud) {
+        System.out.println("REST: DESCUENTO INDEBIDO MARCAR - Fila: " + (solicitud != null ? solicitud.getIdFila() : null));
+        try {
+            return Response.ok(descuentoIndebidoPetroService.marcar(solicitud)).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST).entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (IncomeException e) {
+            return Response.status(Response.Status.CONFLICT).entity(new FileResponse(false, e.getMessage(), null)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            e.printStackTrace();
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(new FileResponse(false, "Error al marcar: " + e.getMessage(), null)).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
 }
