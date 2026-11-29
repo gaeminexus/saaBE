@@ -748,6 +748,18 @@ public class ContabilizacionIndividualCreditoServiceImpl implements Contabilizac
     @Override
     public List<DetalleAsiento> haberDesdePagos(List<PagoPrestamo> pagos, Long idEmpresa,
             Long idPlantillaAplicacion, LocalDate fechaCorte, String prefijoDescripcion, String usuario) throws Throwable {
+        return construirHaberDesdePagos(pagos, idEmpresa, idPlantillaAplicacion, fechaCorte, prefijoDescripcion, usuario, null);
+    }
+
+    @Override
+    public List<DetalleAsiento> haberReclasificacion(List<PagoPrestamo> pagos, Long idEmpresa, Long idPlantillaAplicacion,
+            LocalDate fechaCorte, String prefijoDescripcion, double moraAIngreso) throws Throwable {
+        return construirHaberDesdePagos(pagos, idEmpresa, idPlantillaAplicacion, fechaCorte, prefijoDescripcion, null, Double.valueOf(moraAIngreso));
+    }
+
+    /** {@code moraIngresoFija} nulo = el asiento del cobro (separa la mora no devengada y escribe MVIC); con valor = sin efectos, N-3. */
+    private List<DetalleAsiento> construirHaberDesdePagos(List<PagoPrestamo> pagos, Long idEmpresa,
+            Long idPlantillaAplicacion, LocalDate fechaCorte, String prefijoDescripcion, String usuario, Double moraIngresoFija) throws Throwable {
         List<DetalleAsiento> lineas = new ArrayList<>();
         if (pagos == null) {
             return lineas;
@@ -760,7 +772,7 @@ public class ContabilizacionIndividualCreditoServiceImpl implements Contabilizac
         Long idTipoPrestamo = null;
 
         for (PagoPrestamo pago : pagos) {
-            if (pago.getAnulado() != null && pago.getAnulado() == 1L) {
+            if (moraIngresoFija == null && pago.getAnulado() != null && pago.getAnulado() == 1L) {
                 continue;
             }
             DetallePrestamo cuota = pago.getDetallePrestamo();
@@ -842,8 +854,12 @@ public class ContabilizacionIndividualCreditoServiceImpl implements Contabilizac
         // C15 / D-017 (H4): la mora cobrada que no estaba devengada para su cuota (la del mes en
         // curso) va directo a ingreso; solo la ya devengada cancela 1.4.02.xx.
         double totalMoraIngreso = 0.0;
-        for (Double excedente : provisionInteresService.separarMoraNoDevengada(pagos, usuario).values()) {
-            totalMoraIngreso += nvl(excedente);
+        if (moraIngresoFija != null) {
+            totalMoraIngreso = Math.max(0.0, Math.min(moraIngresoFija.doubleValue(), redondear(totalMora)));
+        } else {
+            for (Double excedente : provisionInteresService.separarMoraNoDevengada(pagos, usuario).values()) {
+                totalMoraIngreso += nvl(excedente);
+            }
         }
         totalMoraIngreso = redondear(totalMoraIngreso);
         totalMora = totalMora - totalMoraIngreso;

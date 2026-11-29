@@ -11,7 +11,9 @@ import java.util.Map;
 import com.saa.basico.util.IncomeException;
 import com.saa.ejb.crd.dao.DetallePrestamoDaoService;
 import com.saa.ejb.crd.dao.PagoPrestamoDaoService;
+import com.saa.ejb.crd.service.ContabilizacionIndividualCreditoService;
 import com.saa.ejb.crd.service.MotorPagoPrestamoService;
+import com.saa.ejb.crd.service.ReclasificacionReimputacion;
 import com.saa.ejb.crd.service.PrelacionCuotas;
 import com.saa.ejb.crd.service.PrelacionCuotasService;
 import com.saa.ejb.crd.service.ProvisionInteresService;
@@ -26,6 +28,8 @@ import jakarta.ejb.SessionContext;
 import jakarta.ejb.Stateless;
 import jakarta.ejb.TransactionAttribute;
 import jakarta.ejb.TransactionAttributeType;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 /**
  * @see PrelacionCuotasService
@@ -56,6 +60,22 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
 
     @EJB
     private com.saa.ejb.crd.service.ProcesoMoraPrestamoService procesoMoraPrestamoService;
+
+    /** N-3: asiento de reclasificación por componente (mismas lineas por plantilla que el cobro) y su anulación. */
+    @EJB
+    private ContabilizacionIndividualCreditoService contabilizacionIndividualCreditoService;
+
+    @EJB
+    private com.saa.ejb.cnt.service.AsientoContableService asientoContableService;
+
+    @EJB
+    private com.saa.ejb.cnt.service.AsientoService asientoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.MovimientoInteresCuotaDaoService movimientoInteresCuotaDaoService;
+
+    @PersistenceContext
+    private EntityManager em;
 
     /** Lote 10: para deshacer la transacción de un préstamo que quedaría roto (rollback por préstamo). */
     @Resource
@@ -271,9 +291,29 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
                 + quedaria.texto() + "). Revisar con crédito.");
             return resultado;
         }
+        // N-3: el asiento de reclasificación por componente se arma ANTES de tocar nada (los pagos anulados ya no se pueden leer como vigentes ni sus MVIC de mora siguen).
+        Reclasificacion rec = null;
+        String avisoReclasificacion = null;
+        if (idEmpresa != null) {
+            rec = proponerReclasificacion(idPrestamo, idEmpresa, dia, plan, movibles, cuotaPorId);
+            for (ReclasificacionReimputacion.Linea l : rec.asiento.lineas) {
+                resultado.getReclasificacion().add(ReclasificacionReimputacion.texto(l));
+            }
+            if (!rec.asiento.cuadra()) {
+                String m = "la reclasificación no cuadra (Debe " + rec.asiento.totalDebe / 100.0 + " / Haber " + rec.asiento.totalHaber / 100.0 + ")";
+                if (!simular) {
+                    throw new IncomeException("N3_RECLASIFICACION_NO_CUADRA: " + m + " en el préstamo " + idPrestamo + ": no se re-imputa. Revisar con crédito.");
+                }
+                avisoReclasificacion = " AVISO: " + m + "; la re-imputación real se rechazaría.";
+            }
+        } else {
+            avisoReclasificacion = " Sin empresa contable: no se propone el asiento de reclasificación.";
+        }
         if (simular) {
             resultado.setMensaje("Simulación: " + plan.asignaciones.size() + " pago(s) cambiarían de cuota ("
-                + rotura.texto() + "). Diferencia por componente: " + PrelacionCuotas.texto(plan.deltaComponentes) + ".");
+                + rotura.texto() + "). Diferencia por componente: " + PrelacionCuotas.texto(plan.deltaComponentes) + "."
+                + (rec != null ? (rec.asiento.vacio() ? " Reclasificación: ninguna cuenta cambia de valor." : " Reclasificación propuesta (" + rec.asiento.lineas.size() + " línea(s), " + rec.asiento.totalDebe / 100.0 + "): " + resultado.getReclasificacion() + ".") : "")
+                + (avisoReclasificacion != null ? avisoReclasificacion : ""));
             return resultado;
         }
 
@@ -360,11 +400,27 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
             System.out.println("  C33: " + resultado.getMensaje());
             return resultado;
         }
-        resultado.setAplicado(true);
-        if (!resultado.getDeltaComponentes().isEmpty()) {
+        // N-3: la reclasificación va en la MISMA transacción: si falla, se deshace la re-imputación entera (mismo todo-o-nada del préstamo).
+        if (rec != null && !rec.asiento.vacio()) {
+            Long existente = asientoPorObservacion(idEmpresa, ReclasificacionReimputacion.patronMarca(idPrestamo, rec.menorAnulado));
+            if (existente != null) {
+                resultado.setReclasificacionYaAsentada(true);
+                resultado.setAsientoReclasificacion(existente);
+                avisos.append(" La reclasificación de esta corrida ya estaba asentada (asiento ").append(existente).append("): no se repite.");
+            } else {
+                com.saa.model.cnt.Asiento asiento = asientoContableService.generarAsiento(idEmpresa, com.saa.rubros.TipoAsientos.CREDITOS, dia,
+                    rec.marca + " al " + dia + " | Reclasificación por componente de la re-imputación en orden: " + anulados.size() + " pago(s) anulado(s), " + nuevos.size() + " nuevo(s)",
+                    usuario, rec.lineas, Long.valueOf(com.saa.rubros.ModuloSistema.CUENTAS_POR_COBRAR));
+                resultado.setAsientoReclasificacion(asiento != null ? asiento.getCodigo() : null);
+                avisos.append(" Reclasificación asentada (asiento ").append(resultado.getAsientoReclasificacion()).append(").");
+            }
+        } else if (rec != null) {
+            avisos.append(" Reclasificación: ninguna cuenta cambia de valor, no hay asiento.");
+        } else if (!resultado.getDeltaComponentes().isEmpty()) {
             avisos.append(" El reparto por componente cambió (").append(PrelacionCuotas.texto(plan.deltaComponentes))
-                .append("): falta el asiento de reclasificación de la aplicación.");
+                .append("): falta el asiento de reclasificación de la aplicación (sin empresa contable no se asentó).");
         }
+        resultado.setAplicado(true);
         resultado.setMensaje("Re-imputados " + anulados.size() + " pago(s) en " + nuevos.size() + " registro(s) al " + dia
             + " (" + rotura.texto() + ")." + (residual != null ? " Queda: " + residual + "." : "") + avisos);
         System.out.println("  C33: " + resultado.getMensaje());
@@ -404,6 +460,111 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
         n.setAnulado(0L);
         n.setRutaDocumentoRespaldo(original.getRutaDocumentoRespaldo());
         return n;
+    }
+
+    // ========================================================================
+    // N-3 — asiento de reclasificación de la re-imputación
+    // ========================================================================
+
+    /** La reclasificación armada: el asiento puro, las líneas del modelo listas para asentar, la marca y el menor PGPR anulado. */
+    private static final class Reclasificacion {
+        ReclasificacionReimputacion.Asiento asiento;
+        List<com.saa.model.cnt.DetalleAsiento> lineas = new ArrayList<>();
+        String marca;
+        Long menorAnulado;
+    }
+
+    /**
+     * Arma la reclasificación: por cada pago movible, las líneas de Haber del pago ORIGINAL (capital por banda de su cuota, interés, mora, seguros: la regla del asiento del
+     * cobro, por plantilla) contra las de sus copias en las cuotas nuevas; el asiento lleva a cada cuenta la diferencia. Solo lee: no escribe MVIC ni toca los pagos. La banda de
+     * capital se mide a la fecha del pago (la del asiento original). La mora que el cobro asentó a ingreso (MVIC tipo 5, origen COBRO, de ese pago) conserva su proporción en las
+     * copias.
+     */
+    private Reclasificacion proponerReclasificacion(Long idPrestamo, Long idEmpresa, LocalDate dia, PrelacionCuotas.Plan plan,
+            Map<Long, PagoPrestamo> movibles, Map<Long, DetallePrestamo> cuotaPorId) throws Throwable {
+        Long idPlantilla = contabilizacionIndividualCreditoService.resolverPlantillaAplicacion(idEmpresa);
+        String prefijo = "Reclasificación N3 préstamo " + idPrestamo;
+        List<ReclasificacionReimputacion.Linea> deAnulados = new ArrayList<>();
+        List<ReclasificacionReimputacion.Linea> deNuevos = new ArrayList<>();
+        Map<String, com.saa.model.cnt.DetalleAsiento> modelos = new LinkedHashMap<>();
+        Long menor = null;
+        for (Map.Entry<Long, List<PrelacionCuotas.Asignacion>> e : plan.asignaciones.entrySet()) {
+            PagoPrestamo original = movibles.get(e.getKey());
+            menor = menor == null || e.getKey() < menor ? e.getKey() : menor;
+            LocalDate fechaPago = original.getFecha() != null ? original.getFecha().toLocalDate() : dia;
+            double moraIngresoOriginal = 0.0;
+            for (com.saa.model.crd.MovimientoInteresCuota mv : movimientoInteresCuotaDaoService.selectVigentesPorOrigen("COBRO", original.getCodigo(),
+                    java.util.Collections.singletonList(Long.valueOf(com.saa.rubros.TipoMovimientoInteresCuota.DEVENGO_MORA)))) {
+                moraIngresoOriginal += mv.getValor() != null ? mv.getValor() : 0.0;
+            }
+            moraIngresoOriginal = PrelacionCuotas.redondear(moraIngresoOriginal);
+            agrega(deAnulados, modelos, contabilizacionIndividualCreditoService.haberReclasificacion(
+                java.util.Collections.singletonList(original), idEmpresa, idPlantilla, fechaPago, prefijo, moraIngresoOriginal));
+            for (PrelacionCuotas.Asignacion a : e.getValue()) {
+                PagoPrestamo copia = copiaReimputada(original, cuotaPorId.get(a.idCuota), a.componentes);
+                double moraIngresoCopia = ReclasificacionReimputacion.moraIngresoNuevo(ReclasificacionReimputacion.centavos(PrelacionCuotas.nvl(original.getMoraPagada())),
+                    ReclasificacionReimputacion.centavos(moraIngresoOriginal), ReclasificacionReimputacion.centavos(PrelacionCuotas.nvl(copia.getMoraPagada()))) / 100.0;
+                agrega(deNuevos, modelos, contabilizacionIndividualCreditoService.haberReclasificacion(
+                    java.util.Collections.singletonList(copia), idEmpresa, idPlantilla, fechaPago, prefijo, moraIngresoCopia));
+            }
+        }
+        Reclasificacion r = new Reclasificacion();
+        r.menorAnulado = menor;
+        r.marca = ReclasificacionReimputacion.marca(idPrestamo, menor);
+        r.asiento = ReclasificacionReimputacion.asiento(ReclasificacionReimputacion.neto(deNuevos, deAnulados));
+        for (ReclasificacionReimputacion.Linea l : r.asiento.lineas) {
+            com.saa.model.cnt.DetalleAsiento modelo = modelos.get(l.cuenta);
+            com.saa.model.cnt.DetalleAsiento d = new com.saa.model.cnt.DetalleAsiento();
+            d.setPlanCuenta(modelo.getPlanCuenta());
+            d.setNombreCuenta(modelo.getNombreCuenta());
+            d.setNumeroCuenta(modelo.getNumeroCuenta());
+            d.setCentroCosto(modelo.getCentroCosto());
+            d.setDescripcion(prefijo + " - " + (l.haber > 0 ? "más" : "menos") + " en esta cuenta por el nuevo reparto");
+            d.setValorDebe(l.debe / 100.0);
+            d.setValorHaber(l.haber / 100.0);
+            r.lineas.add(d);
+        }
+        return r;
+    }
+
+    private static void agrega(List<ReclasificacionReimputacion.Linea> destino, Map<String, com.saa.model.cnt.DetalleAsiento> modelos,
+            List<com.saa.model.cnt.DetalleAsiento> lineas) throws IncomeException {
+        for (com.saa.model.cnt.DetalleAsiento l : lineas) {
+            if (l.getPlanCuenta() == null || l.getNumeroCuenta() == null) {
+                throw new IncomeException("La plantilla devolvió una línea sin cuenta: no se puede reclasificar.");
+            }
+            String cuenta = l.getNumeroCuenta().trim();
+            modelos.putIfAbsent(cuenta, l);
+            destino.add(new ReclasificacionReimputacion.Linea(cuenta, ReclasificacionReimputacion.centavos(l.getValorDebe() != null ? l.getValorDebe() : 0.0),
+                ReclasificacionReimputacion.centavos(l.getValorHaber() != null ? l.getValorHaber() : 0.0)));
+        }
+    }
+
+    /** Código del primer asiento vigente (activo o mayorizado) de la empresa cuya observación cumple el patrón; nulo si no hay. */
+    private Long asientoPorObservacion(Long idEmpresa, String patron) {
+        List<?> l = em.createNativeQuery(
+            " SELECT MIN(a.ASNTCDGO) FROM CNT.ASNT a WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTOBSR LIKE :patron")
+            .setParameter("empresa", idEmpresa).setParameter("patron", patron).getResultList();
+        return l.isEmpty() || l.get(0) == null ? null : Long.valueOf(((Number) l.get(0)).longValue());
+    }
+
+    @Override
+    public List<Long> reversarReclasificacion(Long idPrestamo, Long idEmpresa, String usuario, String motivo) throws Throwable {
+        System.out.println("PrelacionCuotasService.reversarReclasificacion - préstamo: " + idPrestamo);
+        if (idPrestamo == null || idEmpresa == null || usuario == null || usuario.trim().isEmpty()) {
+            throw new IncomeException("PARAMETRO_INVALIDO: idPrestamo, idEmpresa y usuario son obligatorios");
+        }
+        List<?> ids = em.createNativeQuery(
+            " SELECT a.ASNTCDGO FROM CNT.ASNT a WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTOBSR LIKE :patron ORDER BY a.ASNTCDGO")
+            .setParameter("empresa", idEmpresa).setParameter("patron", ReclasificacionReimputacion.patronPrestamo(idPrestamo)).getResultList();
+        List<Long> reversados = new ArrayList<>();
+        for (Object o : ids) {
+            Long id = Long.valueOf(((Number) o).longValue());
+            asientoService.anulaAsiento(id, usuario, truncar(motivo != null && !motivo.trim().isEmpty() ? motivo
+                : "Reverso de la re-imputación en orden del préstamo " + idPrestamo + " (N-3)", MAX_MOTIVO), null);
+            reversados.add(id);
+        }
+        return reversados;
     }
 
     // ========================================================================

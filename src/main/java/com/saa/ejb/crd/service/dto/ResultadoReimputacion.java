@@ -32,6 +32,12 @@ public class ResultadoReimputacion {
     private Long asientoReversoProvision;
     /** Rotura que queda después de re-imputar (normalmente nula). */
     private String roturaResidual;
+    /** N-3: asiento de reclasificacion por componente de esta re-imputacion (nulo en simulacion, sin cambio de cuentas o sin empresa). */
+    private Long asientoReclasificacion;
+    /** N-3: el asiento propuesto (simulacion) o asentado: una linea de texto por cuenta, «D 1.4.02.15 58.21». */
+    private List<String> reclasificacion = new ArrayList<>();
+    /** N-3: la reclasificacion de esta corrida ya estaba asentada (idempotencia). */
+    private boolean reclasificacionYaAsentada;
 
     public Long getIdPrestamo() { return idPrestamo; }
     public void setIdPrestamo(Long idPrestamo) { this.idPrestamo = idPrestamo; }
@@ -65,4 +71,10 @@ public class ResultadoReimputacion {
     public void setAsientoReversoProvision(Long asientoReversoProvision) { this.asientoReversoProvision = asientoReversoProvision; }
     public String getRoturaResidual() { return roturaResidual; }
     public void setRoturaResidual(String roturaResidual) { this.roturaResidual = roturaResidual; }
+    public Long getAsientoReclasificacion() { return asientoReclasificacion; }
+    public void setAsientoReclasificacion(Long asientoReclasificacion) { this.asientoReclasificacion = asientoReclasificacion; }
+    public List<String> getReclasificacion() { return reclasificacion; }
+    public void setReclasificacion(List<String> reclasificacion) { this.reclasificacion = reclasificacion; }
+    public boolean isReclasificacionYaAsentada() { return reclasificacionYaAsentada; }
+    public void setReclasificacionYaAsentada(boolean reclasificacionYaAsentada) { this.reclasificacionYaAsentada = reclasificacionYaAsentada; }
 }

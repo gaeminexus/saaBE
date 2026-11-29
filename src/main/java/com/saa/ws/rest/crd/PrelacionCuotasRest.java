@@ -105,6 +105,21 @@ public class PrelacionCuotasRest {
         }
     }
 
+    /** N-3: POST /prelacioncuotas/reversarReclasificacion?idPrestamo=&idEmpresa=&usuario=&motivo= — anula los asientos de reclasificacion de la re-imputacion de un prestamo. */
+    @POST
+    @Path("/reversarReclasificacion")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response reversarReclasificacion(@QueryParam("idPrestamo") Long idPrestamo, @QueryParam("idEmpresa") Long idEmpresa,
+            @QueryParam("usuario") String usuario, @QueryParam("motivo") String motivo) {
+        System.out.println("LLEGA AL SERVICIO REVERSAR_RECLASIFICACION - PRELACION_CUOTAS - préstamo: " + idPrestamo);
+        try {
+            return Response.ok(prelacionCuotasService.reversarReclasificacion(idPrestamo, idEmpresa, usuarioValidacionService.validar(usuario), motivo),
+                MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return error("Error al reversar la reclasificación: ", e);
+        }
+    }
+
     private static LocalDate fecha(SolicitudReimputacion s) {
         return s.getFecha() == null || s.getFecha().trim().isEmpty() ? null : LocalDate.parse(s.getFecha().trim());
     }
