@@ -148,7 +148,9 @@ public class FallecimientoParticipeServiceImpl implements FallecimientoParticipe
             p.beneficiarios.add(r);
         }
         for (com.saa.model.crd.RecepcionValorSeguro r : recepcionValorSeguroDaoService.selectByEntidad(entidad.getCodigo())) {
-            if (r.getEstado() != null && (r.getEstado() == com.saa.rubros.CrdEstadoRecepcionSeguro.REGISTRADO
+            if (r.getTipoAporte() != null && r.getTipoAporte().getCodigo() != null
+                    && r.getTipoAporte().getCodigo() == ReglaFallecimiento.TIPO_APORTE_VALOR_POR_ENTREGAR
+                    && r.getEstado() != null && (r.getEstado() == com.saa.rubros.CrdEstadoRecepcionSeguro.REGISTRADO
                     || r.getEstado() == com.saa.rubros.CrdEstadoRecepcionSeguro.APROBADO)) {
                 p.sepelioRegistrado = true;
             }
