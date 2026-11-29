@@ -4798,3 +4798,67 @@ Hallazgos que valen para todo el sistema:
 1. Un backend que empieza a exigir el usuario real destapa los rellenos (1, 0, 'SISTEMA') que tenía el FE.
 2. Un saldo de PRCC tipo 2 cargado a mano, sin su fila en ANTP, no aparece en el estado de cuenta y no se puede
    cruzar.
+
+## §61 — Versión de producción del 30-nov: L-3 a L-6 entregados (2026-11-28) · árbitro nuevo
+
+**Origen.** Mensaje del líder `MENSAJE-EQUIPO-DESARROLLO-PRODUCCION-29112026` y su
+`AUDITORIA-CONTROLES-VERSION-PRODUCCION.md` §3.1. El equipo 2 tomó L-3 a L-6 (estructuras G y datos del partícipe).
+Lo pidió `omen-saa-1-arb`, que integra, y el usuario lo confirmó el mismo día. **El alcance se amplió solo para estos
+pedidos**: `rpr` y la ficha del partícipe de `crd`. El usuario lo confirmó en la sesión de cada ejecutor.
+
+**Esquema de trabajo, distinto del habitual (lo pidió el integrador y lo autorizó el usuario):**
+- Clon aparte en `F:\work\equipo2`, con un worktree por pedido en `F:\work\equipo2\wt\{be,fe}-lN`.
+- BE sobre `origin/ear/siguiente` (**no `main`**: `main` trae C19b y los lotes VCN sin validar); FE sobre saaFE `main`.
+- Una rama por pedido, sin empujar a `main` ni a `ear/siguiente`. Las integra `omen-saa-1-arb`.
+
+| Pedido | BE (saaBE) | FE (saaFE) | Integrado |
+|---|---|---|---|
+| L-3 validación de las G bloquea | `omen2-l3-validacion-g-bloquea` `c714510f` | `omen2-l3-fe-descarga-preliminar` `9e041b79` | BE en `ear/siguiente` 89394495 |
+| L-4 obligatorios del partícipe | `omen2-l4-obligatorios-participe` `b779712a` | `omen2-l4-fe-obligatorios-participe` `85c3878c` | BE en `ear/siguiente`; FE en saaFE `main` |
+| L-5 fuente única G41/G45 | `omen2-l5-fuente-unica-g41-g45` `5a43709c` | — | BE en `ear/siguiente` |
+| L-6 datos faltantes | `omen2-l6-datos-faltantes` `7d345a39` | `omen2-l6-fe-datos-faltantes` `3b286326` | BE en `ear/siguiente` 78b93bcb |
+
+Diseños en cada rama: `rpr/L3-…`, `crd/L4-…`, `rpr/L5-…` y `rpr/L6-…`. Scripts: `crd/sql/e2-113` y `e2-114`, sin correr.
+
+### Hallazgos, que valen más que la lista
+
+1. 🔴 **El PUT /entd borraba datos de la ficha en producción.** `entidad-edit` y `participe-info` armaban el cuerpo
+   con `{...formValue}`, solo con los campos de su formulario. Con el `merge` desnudo del backend (registro §8.2), cada
+   guardado ponía en NULL el estado civil y el rol petro comercial. En `participe-info` también borraba el sexo y las
+   cargas familiares. Lo destapó L-4: con la ficha obligatoria, esas pantallas iban a dar 400 en **todos** los
+   guardados. Está corregido en L-4 FE (parten de la ficha cargada). **Los datos ya borrados no se recuperan solos.**
+   La medición está pensada como `e2-115` y espera el sí del usuario. Defecto vecino, sin tocar: en `participe-info`
+   lo que se edita en «Cargas familiares» no se guarda.
+2. 🔴 **Un `catch` no salva una transacción ajena.** La validación de las G corría en la misma transacción
+   REQUIRED que la generación. Si una consulta fallaba, el contenedor marcaba la transacción rollback-only **antes**
+   del `catch`. La rama «no se pudo validar → estado 4» nunca habría llegado a la base, y el `catch` del
+   `cuadreContableG48` ya era inefectivo por lo mismo. Corregido con `REQUIRES_NEW` en `validar`, y en `listar` de L-6.
+   **Regla:** un servicio de solo lectura que puede fallar y que se llama desde un proceso que graba va en su
+   propia transacción.
+3. **«Antes de generar» no existía para la G43 ni para la G45.** Sus universos salen de filas que la propia ejecución
+   genera (la CG42 y la CG46 del mes). El ejecutor lo midió antes de programar (ítem 0). L-6 se rediseñó para chequear
+   **después**, sobre los sujetos reales, pero **contra el dato de origen** (ficha, EXTR, PRTCFCSL e histórico G44), no
+   contra lo grabado en la G, donde el relleno ya está inventado. Con faltantes, la ejecución queda en 4 y nunca sale
+   definitiva. **Difiere de la prueba J-5 de la auditoría** (`/ejrc/ejecutar` no rechaza); el integrador lo aceptó.
+4. **En EXTR la cédula es la PK.** Recortarla en un PUT, con el `merge`, inserta una persona duplicada. En ENTD sí se
+   recorta, porque la PK es `ENTDCDGO`.
+5. **La G45 invertía el género.** Traducía por la primera letra, así que un `M`/`MASCULINO` de EXTR salía F. Corregido
+   en L-5 con la regla única de la G41 (`DatosPersonalesG`).
+6. **La validación de obligatorios va en `saveFicha`, no en `saveSingle`.** `AporteServiceImpl:640` (jubilación)
+   regraba la entidad y habría empezado a fallar con fichas viejas incompletas.
+
+### Riesgos avisados al integrador para la regresión del líder
+- Las reglas nuevas de L-3 (negativos, G48∩G49, desaparecidas, repetidas, alta fuera de la G48) pueden dar ERROR real
+  en mayo, junio o julio v9. Ese mes quedaría en 4.
+- L-6 deja julio en 4 si hay jubilados sin fecha en el histórico G44 o cesantes sin fecha de salida anterior a la
+  liquidación.
+- Con L-4, una ficha incompleta no se edita sin completarla, y las entidades duplicadas por cédula quedan sin poder
+  editarse hasta depurarlas (`e2-113`).
+- En 2025 la G44 **omite** al jubilado sin fecha, así que L-6 no lo ve.
+
+### Proceso
+- Los dos ejecutores se negaron a tocar `crd` y `rpr` con una autorización que transmitía el árbitro, y esperaron la
+  confirmación del usuario en su propia sesión. **Es lo correcto.** Para la próxima: la ampliación de alcance se le pide
+  al usuario para las dos sesiones en el mismo mensaje en que se decide.
+- El usuario autorizó al árbitro a mandar los avisos de entrega a `omen-saa-1-arb` sin pedir permiso cada vez (rama,
+  commit, prueba y avisos para el líder). Cualquier otro tema con otro árbitro se le sigue consultando.
