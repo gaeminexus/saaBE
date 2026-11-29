@@ -267,3 +267,65 @@ pases 1:1, N:1 y 1:N y el tope de 8 candidatos, más `conciliarGrupo`. Las progr
 
   **Sin la respuesta a la 1, solo se programan los puntos 1 y 2**: la línea de plantilla con su semilla, quitar los
   números del FE y sugerir por plantilla. Es una corrección de regla, no de negocio. El rechazo del punto 3 espera.
+
+---
+
+## Decisiones del usuario (2026-11-29, transmitidas por `omen-saa-1-arb`): diseño final de los 🔴
+Todo va detrás de propiedades apagadas, desde la punta de `origin/ear/siguiente`.
+
+### F04, decidido
+- **La fecha del contra-movimiento** es la **del mes del devengo**:
+  - en `sincronizarPago`, para una orden anulada sin respuesta, `orden.fechaProgramada`;
+  - en `volverAPendienteSiReversada`, `fechaReverso`, después `fechaRespuesta` y después `fechaProgramada`.
+- **Solo se rechaza si no hay ninguna fecha:** `IncomeException` «FECHA_HECHO_OBLIGATORIA…», con un mensaje que pide
+  `fechaReverso` en la reversión de CXP.
+- **Una `fechaReverso` futura se rechaza.**
+- **Validación nueva, pedida por el usuario:** el mes de esa fecha tiene que estar **ABIERTO en contabilidad y en
+  cartera**. Se reúsan los verificadores que ya existen; `PPC.verificarPeriodoAbiertoReproceso` es el modelo.
+- **Mes cerrado:** por ahora **se rechaza con un mensaje claro** («el mes <mm/aaaa> del devengo está cerrado en
+  <contabilidad|cartera>: no se genera el contra-movimiento»). El integrador está consultando al usuario qué hacer en
+  ese caso. **No se inventa otro destino.**
+- ⚠ **En `sincronizarPago`, rechazar deja la pensión trabada** (§F04 arriba). El rechazo va sin cruzar EJB: la
+  sincronización atrapa el error por pago y lo reporta en `conError` con el mensaje. Ninguna otra acción hasta la
+  respuesta del usuario.
+- **Propiedad:** `saa.pensiones.contraMovimientoFechaHecho`.
+
+### F06, decidido
+- `neto = min(neto, saldoLibre)`, con `saldoLibre = max(0, saldo23 − seguro por debitar − retenidas reservadas)`. **Las
+  retenidas se reservan como en la corrida normal.**
+- **El seguro también se topa** al saldo libre, como `generarSeguroIndividual`.
+- **Con `fechaPagoBanco` (el banco pagó completo):** la orden confirmada va por el neto limitado, y **la diferencia
+  contra lo pagado por el banco va a PEN contra 1.4.90.90.05 según D-105**.
+  - Esa cuenta se resuelve **por plantilla**: si no hay una línea, se crea con su semilla y se avisa al árbitro para el
+    script.
+  - El asiento se fecha como el pago.
+- **`valorPension` del PGPC queda con la pensión COMPLETA.** Lo pagado queda en el pago (la orden y el negativo).
+- **Novedad** `FONDO_AGOTADO: neto $x, fondo $y, no pagado $z`. **Sin lanzar.**
+- **Propiedad:** `saa.pensiones.reproceso.topeFondo`.
+
+### G09 + H04, decidido (un solo ejecutor, una rama)
+- Lo del diseño: anticipo solo en 1:1; un subconjunto de nómina individual solo de la misma orden; `conciliarGrupo`
+  rechaza mezclar individual o anticipo con lote.
+- **El 1:N es válido** si todas las líneas son de **la misma orden y del mismo día**.
+- **El mismo día es obligatorio en los subconjuntos** (pases 2 y 3). En el pase 1, el mismo día va primero.
+- **Pendiente:** reconocer el lote por el texto del extracto. No se programa.
+- **Propiedad:** `saa.conciliacion.reglasD054`.
+
+### H05 (3), decidido
+- **El corte es la fecha de arranque del SAA, junio de 2025.**
+  - Lo devengado **antes** del corte se consume contra **2.5.02**, la línea `PROVISION_BENEFICIOS_ADMINISTRACION_ANTERIOR`.
+  - Lo de **después**, contra la provisión del SAA, las líneas 40, 41 y 42 que correspondan a cada concepto.
+- **Fondos de reserva y desahucio llevan el mismo criterio.** Se agregan a los conceptos 2, 3 y 4, con su línea de
+  provisión por plantilla.
+- **La fecha de corte** va en la propiedad `saa.rhh.fechaArranqueSaa`, por defecto `2025-06-01`. **No va en el código.**
+- **Con la propiedad `saa.rhh.liquidacionExternaContraProvisionTraida`,** `enviarATesoreria` rechaza un concepto
+  imputado a una línea que no respete el corte. El rechazo va **antes** de tesorería.
+- **Cómo se parte cada concepto,** es decir, qué parte del valor es anterior al corte: el BE lo mide sobre cómo calcula
+  hoy la liquidación externa sus valores (días o meses por período) y lo propone **antes** de programar.
+
+### Defectos previos, decididos (rama aparte `omen2-rrhh-recalculo`)
+- `recalcularEmpleado` actualiza la cabecera con `actualizaCabecera(periodo)`, sin cambiar el estado.
+- `recalcularEmpleado` y `reincorporarEmpleado` generan en el momento la novedad de variación al IESS, con
+  `generaVariacionIess`. Los avisos van al resultado, `advertencias`.
+- **Sin propiedad:** los dos alinean un recálculo individual con uno del período. **Si el integrador pide propiedad,
+  se agrega.**
