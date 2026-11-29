@@ -210,15 +210,15 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
             CentroCosto cc = ctx.centroCosto == null ? null : centroCosto(ctx.idEmpresa, ctx.centroCosto);
             emp = new Empleado();
             emp.setIdentificacion(e.identificacion.trim());
-            emp.setApellidos(recortar(nvl(e.apellidos, "SIN APELLIDOS"), 100));
-            emp.setNombres(recortar(nvl(e.nombres, "SIN NOMBRES"), 100));
+            emp.setApellidos(recortarSinSufijo(nvl(e.apellidos, "SIN APELLIDOS"), 100));
+            emp.setNombres(recortarSinSufijo(nvl(e.nombres, "SIN NOMBRES"), 100));
             emp.setEmpresa(em.find(Empresa.class, ctx.idEmpresa));
             emp.setEstado((long) (salida != null ? RhhEstadoEmpleado.CESANTE : RhhEstadoEmpleado.ACTIVO));
             emp.setFechaIngreso(ingreso);
             emp.setRegion(1L);
             emp.setCentroCosto(cc);
             emp.setFechaRegistro(LocalDate.now());
-            emp.setUsuarioRegistro(recortar(ctx.usuario, 60));
+            emp.setUsuarioRegistro(recortarSinSufijo(ctx.usuario, 60));
             em.persist(emp);
 
             ContratoEmpleado c = new ContratoEmpleado();
@@ -242,7 +242,7 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
             c.setCentroCosto(cc);
             c.setObservacion(recortar(ctx.observacion + " | " + e.ref, 500));
             c.setFechaRegistro(LocalDate.now());
-            c.setUsuarioRegistro(recortar(ctx.usuario, 60));
+            c.setUsuarioRegistro(recortarSinSufijo(ctx.usuario, 60));
             em.persist(c);
             em.flush();
             return item.creado(emp.getCodigo(), null, null, "empleado y contrato " + c.getCodigo() + " desde " + ingreso + (salida != null ? " hasta " + salida : ""));
@@ -310,7 +310,7 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
             p.setNumeroEmpleados(lote.roles.size());
             p.setObservaciones(recortar(ctx.observacion + (lote.fuente != null ? " | " + lote.fuente : ""), 500));
             p.setFechaRegistro(LocalDate.now());
-            p.setUsuarioRegistro(recortar(ctx.usuario, 60));
+            p.setUsuarioRegistro(recortarSinSufijo(ctx.usuario, 60));
             em.persist(p);
 
             Map<String, Empleado> empleados = new HashMap<>();
@@ -344,7 +344,7 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
                 n.setTotalPatronal(nz(r.aportePatronal));
                 n.setObservacion(recortar(ctx.observacion + " | " + r.ref, 500));
                 n.setFechaRegistro(LocalDate.now());
-                n.setUsuarioRegistro(recortar(ctx.usuario, 60));
+                n.setUsuarioRegistro(recortarSinSufijo(ctx.usuario, 60));
                 em.persist(n);
                 int orden = 0;
                 for (RenglonLote g : r.renglones) {
@@ -365,7 +365,7 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
                     rg.setPatronal(nvl(cn.getPatronal(), "N"));
                     rg.setTablaReferencia("CARGA_HISTORICA");
                     rg.setFechaRegistro(LocalDate.now());
-                    rg.setUsuarioRegistro(recortar(ctx.usuario, 60));
+                    rg.setUsuarioRegistro(recortarSinSufijo(ctx.usuario, 60));
                     em.persist(rg);
                     nRenglones++;
                 }
@@ -383,14 +383,14 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
                 v.setValor(redondea(nz(pv.valor)));
                 v.setEstado(1L);
                 v.setFechaRegistro(LocalDateTime.now());
-                v.setUsuarioRegistro(recortar(ctx.usuario, 60));
+                v.setUsuarioRegistro(recortarSinSufijo(ctx.usuario, 60));
                 em.persist(v);
                 nProv++;
             }
             // Sin recalcular: el período queda APROBADO, que es lo que exige la contabilización.
             p.setEstado((long) RhhEstadoPeriodoNomina.APROBADO);
             p.setFechaAprobacion(fin);
-            p.setUsuarioAprueba(recortar(ctx.usuario, 60));
+            p.setUsuarioAprueba(recortarSinSufijo(ctx.usuario, 60));
             em.flush();
             return item.creado(p.getCodigo(), null, null, lote.roles.size() + " nominas, " + nRenglones + " renglones, " + nProv + " provisiones; neto " + redondea(tn));
         } catch (Throwable t) {
@@ -477,7 +477,7 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
             o.setPagoPorEmpleado(Boolean.FALSE);
             o.setObservaciones(recortar(ctx.observacion + " | " + pl.ref + (pl.inferida ? " | fecha inferida: " + nvl(pl.motivo, "") : " | " + nvl(pl.motivo, "fecha del banco")), 500));
             o.setFechaRegistro(LocalDateTime.now());
-            o.setUsuarioRegistro(recortar(ctx.usuario, 60));
+            o.setUsuarioRegistro(recortarSinSufijo(ctx.usuario, 60));
             em.persist(o);
             for (DetallePagoLote d : pl.detalle) {
                 Empleado emp = empleado(ctx.idEmpresa, d.identificacion);
@@ -489,12 +489,12 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
                 dp.setEmpleado(emp);
                 dp.setNomina(n);
                 dp.setValor(redondea(nz(d.valor)));
-                dp.setIdentificacion(recortar(emp.getIdentificacion(), 20));
-                dp.setNombreBeneficiario(recortar((nvl(emp.getApellidos(), "") + " " + nvl(emp.getNombres(), "")).trim(), 200));
+                dp.setIdentificacion(recortarSinSufijo(emp.getIdentificacion(), 20));
+                dp.setNombreBeneficiario(recortarSinSufijo((nvl(emp.getApellidos(), "") + " " + nvl(emp.getNombres(), "")).trim(), 200));
                 dp.setRechazado("N");
                 dp.setEstado((long) RhhEstadoDetalleOrdenPago.PAGADO);
                 dp.setFechaRegistro(LocalDateTime.now());
-                dp.setUsuarioRegistro(recortar(ctx.usuario, 60));
+                dp.setUsuarioRegistro(recortarSinSufijo(ctx.usuario, 60));
                 em.persist(dp);
                 if (n != null) n.setEstado((long) RhhEstadoNomina.PAGADA);
             }
@@ -548,7 +548,7 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
             p.setEmpresa(periodo.getEmpresa());
             p.setPeriodo(periodo);
             p.setTipo(pl.tipo);
-            p.setNumeroComprobante(recortar(pl.numeroComprobante.trim(), 50));
+            p.setNumeroComprobante(recortarSinSufijo(pl.numeroComprobante.trim(), 50));
             p.setFechaEmision(pl.fechaEmision == null ? null : fecha(pl.fechaEmision, "fechaEmision"));
             p.setFechaMaximaPago(pl.fechaMaximaPago == null ? null : fecha(pl.fechaMaximaPago, "fechaMaximaPago"));
             p.setValorIess(redondea(nz(pl.valorIess)));
@@ -743,9 +743,17 @@ public class CargaHistoricaNominaPasoServiceImpl implements CargaHistoricaNomina
         try { return Long.parseLong(o.toString()); } catch (NumberFormatException e) { return null; }
     }
 
+    /**
+     * P3-e2 H06: mide en BYTES UTF-8 (las columnas Oracle miden bytes): un texto con tildes ocupa mas bytes que caracteres y cortar por caracteres
+     * daba ORA-12899. Si corta, termina en «...». Lo que hoy cabe queda identico.
+     */
     static String recortar(String s, int largo) {
-        if (s == null) return null;
-        return s.length() <= largo ? s : s.substring(0, largo);
+        return com.saa.ejb.rpr.util.TextoBytes.truncarBytes(s, largo);
+    }
+
+    /** Igual que {@link #recortar} pero sin «...»: para nombres, apellidos, identificaciones, usuarios y numeros de comprobante. */
+    static String recortarSinSufijo(String s, int largo) {
+        return com.saa.ejb.rpr.util.TextoBytes.truncarBytesSinSufijo(s, largo);
     }
 
     private static String nvl(String a, String b) {

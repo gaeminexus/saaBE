@@ -50,6 +50,12 @@ public interface RhhLineaAsiento {
 	public static final int PROVISION_FONDOS_DE_RESERVA_POR_PAGAR = 43;
 	public static final int PROVISION_JUBILACION_PATRONAL = 44;
 	public static final int PROVISION_DESAHUCIO = 45;
+	/**
+	 * P3-e2 H05: la provision de beneficios (decimo tercero, decimo cuarto, vacaciones) de la ADMINISTRACION ANTERIOR, cuenta 2.5.02 en la plantilla de
+	 * liquidacion de nomina. Es la contrapartida de los finiquitos de ex trabajadores; NO es una provision del personal activo (lineas 40 a 45).
+	 * El 46 estaba libre: los rangos del rubro son 30-49 provisiones, y ninguna Plantillas*.java ni SQL lo usa.
+	 */
+	public static final int PROVISION_BENEFICIOS_ADMINISTRACION_ANTERIOR = 46;
 	public static final int SUELDOS_POR_PAGAR_DEBE = 50;
 	public static final int BANCO = 51;
 	public static final int GASTO_DESAHUCIO = 60;

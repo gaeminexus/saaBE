@@ -36,6 +36,9 @@ public class LiquidacionExternaRest {
 	@EJB
 	private LiquidacionExternaService liquidacionExternaService;
 
+	@EJB
+	private com.saa.ejb.rhh.service.CuentaSugeridaLiquidacionExternaService cuentaSugeridaService;
+
 	public LiquidacionExternaRest() {
 	}
 
@@ -145,6 +148,25 @@ public class LiquidacionExternaRest {
 		} catch (Throwable e) {
 			return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
 					.entity("Error al actualizar la liquidacion: " + e.getMessage())
+					.type(MediaType.APPLICATION_JSON).build();
+		}
+	}
+
+	/**
+	 * P3-e2 H05 (2): cuentas sugeridas por concepto, resueltas por la plantilla de liquidacion de la empresa (nunca un numero escrito en el codigo).
+	 * {@code GET /rest/lqex/cuentasSugeridas/{idEmpresa}}. 200 con {sugerencias:[{tipoConcepto,idPlanCuenta,cuentaContable,nombreCuenta,lineaPlantilla}], avisos:[texto]}.
+	 * Sin la plantilla o la linea configurada: 200 con la lista vacia (o sin ese concepto) y un aviso. 500 solo ante un fallo inesperado.
+	 */
+	@GET
+	@Path("/cuentasSugeridas/{idEmpresa}")
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response cuentasSugeridas(@PathParam("idEmpresa") Long idEmpresa) {
+		System.out.println("LLEGA AL SERVICIO GET /lqex/cuentasSugeridas/" + idEmpresa);
+		try {
+			return Response.status(Response.Status.OK).entity(cuentaSugeridaService.sugerir(idEmpresa)).type(MediaType.APPLICATION_JSON).build();
+		} catch (Throwable e) {
+			return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+					.entity("Error al obtener las cuentas sugeridas: " + e.getMessage())
 					.type(MediaType.APPLICATION_JSON).build();
 		}
 	}

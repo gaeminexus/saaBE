@@ -570,7 +570,7 @@ public class CargaHistoricaDocumentoServiceImpl implements CargaHistoricaDocumen
         GrupoProductoPago grupo;
         if (grupos.isEmpty()) {
             grupo = new GrupoProductoPago();
-            grupo.setNombre(recortar(PREFIJO_PRODUCTO + cuenta + " " + nvl(plan.getNombre(), ""), 100));
+            grupo.setNombre(recortarSinSufijo(PREFIJO_PRODUCTO + cuenta + " " + nvl(plan.getNombre(), ""), 100));
             grupo.setEmpresa(em.find(Empresa.class, ctx.idEmpresa));
             grupo.setPlanCuenta(plan);
             grupo.setRubroTipoGrupoP(RUBRO_TIPO_GRUPO_P);
@@ -912,7 +912,7 @@ public class CargaHistoricaDocumentoServiceImpl implements CargaHistoricaDocumen
         GrupoProductoCobro grupo;
         if (grupos.isEmpty()) {
             grupo = new GrupoProductoCobro();
-            grupo.setNombre(recortar(PREFIJO_PRODUCTO + cuenta + " " + nvl(plan.getNombre(), ""), 100));
+            grupo.setNombre(recortarSinSufijo(PREFIJO_PRODUCTO + cuenta + " " + nvl(plan.getNombre(), ""), 100));
             grupo.setEmpresa(em.find(Empresa.class, ctx.idEmpresa));
             grupo.setPlanCuenta(plan);
             grupo.setRubroTipoGrupoP(0L);
@@ -1640,8 +1640,9 @@ public class CargaHistoricaDocumentoServiceImpl implements CargaHistoricaDocumen
     /** Agrega la traza al final de la observación; si no cabe, recorta el texto del medio y conserva el inicio y la última traza. */
     private static String anexarTraza(String observacion, String nota) {
         String base = nvl(observacion, "");
-        if (base.length() + nota.length() <= 2000) return base + nota;
-        return recortar(base, 2000 - nota.length() - 4) + " ..." + nota;
+        int bytesNota = com.saa.ejb.rpr.util.TextoBytes.bytesUtf8(nota);
+        if (com.saa.ejb.rpr.util.TextoBytes.bytesUtf8(base) + bytesNota <= 2000) return base + nota;
+        return recortarSinSufijo(base, 2000 - bytesNota - 4) + " ..." + nota;
     }
 
     /** Número con guiones 001-002-000000531 a partir de cualquier forma con 15 dígitos. */
@@ -1756,12 +1757,20 @@ public class CargaHistoricaDocumentoServiceImpl implements CargaHistoricaDocumen
             fragmento = m.find() ? m.group(1) + " " + m.group(2) : textoExcel.trim();
         }
         String r = fragmento == null ? base : base + " | " + fragmento;
-        return recortar(r.trim(), LARGO_REFERENCIA_BANCARIA);
+        return recortarSinSufijo(r.trim(), LARGO_REFERENCIA_BANCARIA);
     }
 
+    /**
+     * P3-e2 H06: mide en BYTES UTF-8 (las columnas Oracle miden bytes): un texto con tildes ocupa mas bytes que caracteres y cortar por caracteres
+     * daba ORA-12899. Si corta, termina en «...». Lo que hoy cabe queda identico.
+     */
     static String recortar(String s, int largo) {
-        if (s == null) return null;
-        return s.length() <= largo ? s : s.substring(0, largo);
+        return com.saa.ejb.rpr.util.TextoBytes.truncarBytes(s, largo);
+    }
+
+    /** Igual que {@link #recortar} pero sin «...»: para nombres, apellidos, identificaciones, usuarios y numeros de comprobante. */
+    static String recortarSinSufijo(String s, int largo) {
+        return com.saa.ejb.rpr.util.TextoBytes.truncarBytesSinSufijo(s, largo);
     }
 
     /** C39: los orígenes distintos de los valores de terceros de una compra, para la observación. */

@@ -45,6 +45,31 @@ public final class TextoBytes {
         return sb.append(PUNTOS).toString();
     }
 
+    /**
+     * Como {@link #truncarBytes} pero SIN «...»: para nombres y apellidos (un nombre cortado con puntos parece un error) y para identificadores.
+     * Trunca para que ocupe como maximo {@code maxBytes} bytes en UTF-8, sin cortar un caracter multibyte ni un par sustituto. Nulo o que ya cabe
+     * se devuelve tal cual.
+     */
+    public static String truncarBytesSinSufijo(String texto, int maxBytes) {
+        if (texto == null || bytesUtf8(texto) <= maxBytes) {
+            return texto;
+        }
+        StringBuilder sb = new StringBuilder();
+        int usados = 0;
+        int i = 0;
+        while (i < texto.length()) {
+            int cp = texto.codePointAt(i);
+            int n = tamanoUtf8(cp);
+            if (usados + n > maxBytes) {
+                break;
+            }
+            sb.appendCodePoint(cp);
+            usados += n;
+            i += Character.charCount(cp);
+        }
+        return sb.toString();
+    }
+
     private static int tamanoUtf8(int codePoint) {
         if (codePoint < 0x80) return 1;
         if (codePoint < 0x800) return 2;
