@@ -125,6 +125,14 @@ public final class ComparacionesSemaforo {
         return iguales(cuenta, modulo) ? ESTADO_OK : ESTADO_ERROR;
     }
 
+    /**
+     * ESFO_VS_B17: estado del control cuando hay renglones distintos. {@code ERROR} solo con {@code saa.semaforo.esfoNivelError=true} ({@code nivelError}); por defecto
+     * {@code ADVERTENCIA}, fuera del candado (en la regresion de prod-1130b dio 8 renglones distintos que el estado acumulado de /esfo no reproduce).
+     */
+    public static String estadoEsfoConDiferencias(boolean nivelError) {
+        return nivelError ? "ERROR" : "ADVERTENCIA";
+    }
+
     public static boolean iguales(BigDecimal a, BigDecimal b) {
         BigDecimal x = a == null ? BigDecimal.ZERO : a;
         BigDecimal y = b == null ? BigDecimal.ZERO : b;
