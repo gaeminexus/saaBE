@@ -136,6 +136,15 @@ public class SolicitudesPruebas {
         verifica("reestructuracion con monto igual al capital: pasa", ReglaSolicitud.errorDeMontoReestructuracion(3, 1000.0, 1000.0) == null);
         verifica("novacion no aplica la regla del capital", ReglaSolicitud.errorDeMontoReestructuracion(2, 1050.0, 1000.0) == null);
 
+        // ---- opcion A: la reestructuracion no lleva interes ni mora (propiedad propia, apagada)
+        verifica("reestructuracionSoloCapital se llama saa.crd.reestructuracionSoloCapital", ReglaSolicitud.PROPIEDAD_SOLO_CAPITAL.equals("saa.crd.reestructuracionSoloCapital"));
+        verifica("propiedad apagada: el interes y la mora no impiden (RN7 de hoy)", ReglaSolicitud.errorDeInteresMora(false, 50.0, 10.0, 2.0) == null);
+        verifica("propiedad encendida con interes: INTERES_MORA_PENDIENTE", ReglaSolicitud.errorDeInteresMora(true, 50.0, 0.0, 0.0).startsWith("INTERES_MORA_PENDIENTE"));
+        verifica("propiedad encendida con mora: rechaza", ReglaSolicitud.errorDeInteresMora(true, 0.0, 0.5, 0.0) != null);
+        verifica("propiedad encendida con seguros exigibles: rechaza", ReglaSolicitud.errorDeInteresMora(true, 0.0, 0.0, 1.0) != null);
+        verifica("propiedad encendida solo con capital: pasa", ReglaSolicitud.errorDeInteresMora(true, 0.0, 0.0, 0.0) == null);
+        verifica("un residuo menor a medio centavo no cuenta", ReglaSolicitud.errorDeInteresMora(true, 0.004, 0.0, 0.0) == null);
+
         // ---- capacidad de pago y excepcion
         List<String> noPasa = Arrays.asList("La cuota supera la capacidad de pago");
         verifica("capacidad insuficiente y sin excepcion: bloquea", ReglaSolicitud.errorDeCapacidad(noPasa, false, false).startsWith("CAPACIDAD_INSUFICIENTE"));
