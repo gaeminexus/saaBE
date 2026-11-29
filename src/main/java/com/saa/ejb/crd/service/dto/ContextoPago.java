@@ -76,6 +76,17 @@ public class ContextoPago {
     public ContextoPago() {
     }
 
+    /** D14 (P3-e1): excedente de una precancelacion (lo enviado sobre lo que cobra) que va a la cuenta por pagar al participe; 0 = sin excedente. */
+    private double excedente;
+
+    public double getExcedente() {
+        return excedente;
+    }
+
+    public void setExcedente(double excedente) {
+        this.excedente = excedente;
+    }
+
     public Long getIdEntidadAportes() {
         return idEntidadAportes;
     }

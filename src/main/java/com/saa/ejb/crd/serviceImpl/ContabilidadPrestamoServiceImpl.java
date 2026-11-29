@@ -868,10 +868,17 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
         }
         totalHaber = redondear(totalHaber);
 
+        // D14 (P3-e1): el excedente de la precancelacion (lo consumido de mas) va COMPLETO a la cuenta por pagar al participe, por la linea de la plantilla 21 (nunca una cuenta en el codigo).
+        double excedentePrecancelacion = redondear(ctx.getExcedente());
+        if (excedentePrecancelacion > TOLERANCIA_CUADRE) {
+            lineas.add(lineaEntrega(idPlantillaAplicacion, CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE, excedentePrecancelacion, false, PlantillasCredito.APLICACION_PETRO,
+                prefijo + " - excedente de la precancelación por pagar al partícipe"));
+        }
+
         // Cuadre D=H directo (no contra un "valor de operación" externo, a diferencia de
         // contabilizarPagoConAportes: acá no hay ResultadoAplicacionPago — el evento ES la
         // fuente de verdad, y en CASO A los aportes son el 100% de lo que pagó el evento).
-        if (Math.abs(redondear(totalDebe - totalHaber)) > TOLERANCIA_CUADRE) {
+        if (Math.abs(redondear(totalDebe - totalHaber - excedentePrecancelacion)) > TOLERANCIA_CUADRE) {
             throw new IncomeException("El cruce de aportes de la precancelación no cuadra:"
                     + " aportes consumidos $" + totalDebe + " vs. liquidado del préstamo $"
                     + totalHaber + " (evento " + ctx.getIdEvento() + "). No se genera un"

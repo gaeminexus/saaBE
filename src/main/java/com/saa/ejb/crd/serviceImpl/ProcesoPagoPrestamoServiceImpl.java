@@ -1450,7 +1450,15 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
         double valorEnviado = redondear(valorEfectivo + valorAportes);
         double valorTotal = simulacion.getValorTotalPrecancelacion();
 
-        if (Math.abs(valorEnviado - valorTotal) > TOLERANCIA) {
+        // D14 (P3-e1): con saa.precancelacion.excedentePorComponente (apagada) lo enviado de MAS se acepta (cubre todo lo exigible a la fecha real) y el sobrante va completo a la cuenta
+        // por pagar al participe; un faltante se rechaza igual que siempre.
+        double excedentePrecancelacion = com.saa.ejb.crd.service.ReglaExcedentePrecancelacion.excedente(
+            com.saa.ejb.crd.service.ReglaExcedentePrecancelacion.activa(), valorEnviado, valorTotal, TOLERANCIA);
+        String errorExcedente = com.saa.ejb.crd.service.ReglaExcedentePrecancelacion.errorDeVia(excedentePrecancelacion, solicitud.getIdCobroCredito() != null);
+        if (errorExcedente != null) {
+            throw new IncomeException(ERR_MONTO_NO_COINCIDE + ": " + errorExcedente);
+        }
+        if (excedentePrecancelacion <= 0.0 && Math.abs(valorEnviado - valorTotal) > TOLERANCIA) {
             throw new IncomeException(ERR_MONTO_NO_COINCIDE + ": El valor enviado $"
                 + formatoMonto(valorEnviado) + " no coincide con el valor de precancelación $"
                 + formatoMonto(valorTotal));
@@ -1493,6 +1501,7 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
             solicitud.getRutaDocumentoRespaldo(), solicitud.getIdEmpresa(),
             solicitud.getIdCobroCredito());
         ctx.setFechaAfectacion(fechaAfectacionEfectiva);
+        ctx.setExcedente(excedentePrecancelacion);
         if (garanteEntidad != null) {
             ctx.setIdEntidadAportes(garanteEntidad.getCodigo());
         }
