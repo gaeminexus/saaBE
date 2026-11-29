@@ -1,6 +1,7 @@
 package com.saa.ejb.crd.service;
 
 import com.saa.rubros.CrdLineaAsiento;
+import com.saa.rubros.CrdTipoMovimientoAporte;
 
 /**
  * D18 (P3-e1, corregido en P5, 2026-11-29): destino de una fila de la carga Petro/ARCH que el usuario confirma a mano.
@@ -85,7 +86,10 @@ public final class ReglaDescuentoIndebidoPetro {
     /** Lo que quedó sin aplicar en la fila: descontado menos lo aplicado (préstamos + aportes + devuelto), a centavos y sin negativos. */
     public static double saldoSinAplicar(Double totalDescontado, double aplicadoPrestamos, double aplicadoAportes, double devuelto) {
         double total = totalDescontado != null ? totalDescontado : 0.0;
-        double saldo = Math.round((total - aplicadoPrestamos - aplicadoAportes - devuelto) * 100.0) / 100.0;
+        // R1130e: lo aplicado nunca resta negativo (un contra-movimiento no "desaplica" mas alla de cero) y el tope es lo descontado.
+        double aplicado = Math.max(0.0, aplicadoPrestamos) + Math.max(0.0, aplicadoAportes) + Math.max(0.0, devuelto);
+        double saldo = Math.round((total - aplicado) * 100.0) / 100.0;
+        saldo = Math.min(saldo, Math.round(total * 100.0) / 100.0);
         return saldo > 0.0 ? saldo : 0.0;
     }
 
@@ -160,5 +164,49 @@ public final class ReglaDescuentoIndebidoPetro {
         }
         return idEntidadFila != null && idEntidadFila.equals(idEntidadPago) && idProductoPago != null
             && idsProductoFila != null && idsProductoFila.contains(idProductoPago);
+    }
+
+    /** Codigo de Petro del seguro de incendio: su fila se aplica como seguro dentro de los pagos del prestamo (PGPR.valorSeguroIncendio). */
+    public static final String CODIGO_SEGURO = "HS";
+
+    public static boolean esSeguro(String codigoPetroProducto) {
+        return codigoPetroProducto != null && CODIGO_SEGURO.equalsIgnoreCase(codigoPetroProducto.trim());
+    }
+
+    /**
+     * R1130e: lo que un pago vigente aporta a lo aplicado de la fila. Fila de seguro (HS): solo su seguro de incendio. Fila de prestamo:
+     * el pago sin el seguro (que pertenece a la fila HS). Un pago anulado o de valor no positivo no cuenta (es un contra-movimiento).
+     */
+    public static double aplicadoDelPago(boolean filaSeguro, Double valor, Double seguroIncendio, Long anulado) {
+        if (anulado != null && anulado.longValue() == 1L) {
+            return 0.0;
+        }
+        double v = valor != null ? valor : 0.0;
+        double hs = seguroIncendio != null ? seguroIncendio : 0.0;
+        double r = filaSeguro ? hs : v - hs;
+        return r > 0.0 ? r : 0.0;
+    }
+
+    /** R1130e: un aporte cuenta como aplicado solo si es positivo, no esta inactivo y no es un reverso (neto: lo reversado no cuenta). */
+    public static boolean aporteCuenta(Double valor, boolean inactivo, Long tipoMovimiento) {
+        return valor != null && valor > 0.0 && !inactivo
+            && !(tipoMovimiento != null && tipoMovimiento.intValue() == CrdTipoMovimientoAporte.REVERSO);
+    }
+
+    /** R1130e: una linea de asiento con debe y haber en cero no se genera. */
+    public static boolean lineaConValor(Double debe, Double haber) {
+        return Math.abs(debe != null ? debe : 0.0) >= 0.005 || Math.abs(haber != null ? haber : 0.0) >= 0.005;
+    }
+
+    /** R1130e: el asiento de siguiente cuota cuadra y tiene lineas; {@code null} si esta bien. */
+    public static String errorDeCuadre(double valorAplicado, double totalHaber, int lineasConValor) {
+        if (lineasConValor == 0 || totalHaber < 0.005) {
+            return "El pago no produjo ninguna línea contable con valor: no se puede generar el asiento.";
+        }
+        if (Math.abs(valorAplicado - totalHaber) > 0.01) {
+            return "El asiento no cuadra: se aplicaron $" + String.format(java.util.Locale.ROOT, "%.2f", valorAplicado)
+                + " y las líneas contables suman $" + String.format(java.util.Locale.ROOT, "%.2f", totalHaber) + ".";
+        }
+        return null;
     }
 }

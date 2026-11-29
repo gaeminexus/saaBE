@@ -520,8 +520,8 @@ public class OrdenBeneficioSocialServiceImpl implements OrdenBeneficioSocialServ
         // AnticipoEmpleado.motivoAnulacion): se deja en observaciones, que es lo unico que el
         // DDL de esta tabla ofrece para texto libre.
         String obsAnterior = orden.getObservaciones();
-        orden.setObservaciones("ANULADA: " + motivo.trim()
-                + (obsAnterior != null && !obsAnterior.trim().isEmpty() ? " | " + obsAnterior : ""));
+        orden.setObservaciones(com.saa.ejb.rhh.util.ObservacionNomina.ajustar("ANULADA: " + motivo.trim()
+                + (obsAnterior != null && !obsAnterior.trim().isEmpty() ? " | " + obsAnterior : "")));
         orden.setUsuarioRegistro(usuario);
         orden = ordenBeneficioSocialDaoService.save(orden, orden.getCodigo());
 
@@ -643,8 +643,8 @@ public class OrdenBeneficioSocialServiceImpl implements OrdenBeneficioSocialServ
         orden.setFechaPago(null);
         orden.setAsiento(null);
         String obsAnterior = orden.getObservaciones();
-        orden.setObservaciones("REVERTIDA: " + motivo.trim()
-                + (obsAnterior != null && !obsAnterior.trim().isEmpty() ? " | " + obsAnterior : ""));
+        orden.setObservaciones(com.saa.ejb.rhh.util.ObservacionNomina.ajustar("REVERTIDA: " + motivo.trim()
+                + (obsAnterior != null && !obsAnterior.trim().isEmpty() ? " | " + obsAnterior : "")));
         orden.setUsuarioRegistro(usuario);
         orden = ordenBeneficioSocialDaoService.save(orden, orden.getCodigo());
 

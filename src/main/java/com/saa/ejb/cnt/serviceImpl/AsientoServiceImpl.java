@@ -435,6 +435,20 @@ public class AsientoServiceImpl implements AsientoService {
 	/* (non-Javadoc)
 	 * @see com.compuseg.income.contabilidad.ejb.service.AsientoService#verificaAnulacionReversion(com.compuseg.income.contabilidad.ejb.model.Asiento)
 	 */
+	/** Nombre del proceso para los mensajes: el del rubro y, si el catalogo no lo trae (daba "null"), ANULAR / REVERSAR. */
+	private String nombreProcesoAsiento(int proceso) {
+		String nombre = null;
+		try {
+			nombre = detalleRubroService.selectValorStringByRubAltDetAlt(Rubros.PROCESOS_ASIENTO, proceso);
+		} catch (Throwable e) {
+			nombre = null;
+		}
+		if (nombre == null || nombre.trim().isEmpty()) {
+			nombre = proceso == ProcesosAsiento.REVERSAR ? "REVERSAR" : "ANULAR";
+		}
+		return nombre;
+	}
+
 	public boolean verificaAnulacionReversion(Asiento asiento, int proceso) throws Throwable {
 		System.out.println("Ingresa al metodo verificaAnulacionReversion con Asiento: " + asiento.getCodigo() + ", Con Proceso: " + proceso);
 		boolean resultado = false;
@@ -449,14 +463,10 @@ public class AsientoServiceImpl implements AsientoService {
 			}
 		}
 		if(Long.valueOf(EstadoAsiento.ANULADO).equals(estadoAsiento)){
-			throw new IncomeException("NO SE PUEDE " + 
-					detalleRubroService.selectValorStringByRubAltDetAlt(Rubros.PROCESOS_ASIENTO, proceso) + 
-					" UN ASIENTO ANULADO");
+			throw new IncomeException("NO SE PUEDE " + nombreProcesoAsiento(proceso) + " UN ASIENTO ANULADO");
 		}
 		if(Long.valueOf(EstadoAsiento.REVERSADO).equals(estadoAsiento)){
-			throw new IncomeException("NO SE PUEDE " + 
-					detalleRubroService.selectValorStringByRubAltDetAlt(Rubros.PROCESOS_ASIENTO, proceso) + 
-					" UN ASIENTO REVERSADO");
+			throw new IncomeException("NO SE PUEDE " + nombreProcesoAsiento(proceso) + " UN ASIENTO REVERSADO");
 		}
 		if(proceso == ProcesosAsiento.REVERSAR){
 			if(Long.valueOf(EstadoAsiento.INCOMPLETO).equals(estadoAsiento)){
