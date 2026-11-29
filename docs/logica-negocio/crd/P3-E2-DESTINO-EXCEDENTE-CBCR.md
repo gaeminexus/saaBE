@@ -114,6 +114,15 @@ Va **al principio del bucle**, antes de la rama `esMixto`.
 - **La línea de aporte `sinDevengo`** llama a `aporteService` como hoy, pero con el período de devengo nulo. **Verifica
   que `registrarAporte` y lo que viene después** (devengo, `PagoAporte`, el estado de cuenta, los reportes de aportes)
   **aceptan un APRT con `APRTPRDV` nulo.** Si algo revienta o filtra por ese campo, se reporta antes de tocarlo.
+- **Medición del BE (2026-11-29) y decisión del árbitro:**
+  - `AporteServiceImpl.registrarAporte` (~:405) grababa el mes de la fecha cuando el período venía nulo, **nunca
+    NULL**;
+  - se agrega `Boolean sinDevengo` a `SolicitudRegistroAporte`: solo con `true` deja `APRTPRDV` en NULL, y rechaza
+    que además llegue un período; `tipoMovimiento` sigue en `AJUSTE_MANUAL`, y sin el flag todo queda idéntico;
+  - un APRT con `APRTPRDV` nulo ya existe (el excedente de Petro, el pago con aportes, las devoluciones) y las
+    consultas lo resuelven con `PeriodoEfectivoAporteSql`;
+  - **comportamiento conocido:** en la prelación por mes, ese fragmento le asigna a un positivo sin devengo el mes de
+    su fecha de caja, igual que al excedente de Petro. No se toca.
 
 ### 4.3 Asientos
 - **Sin devolución,** los tres asientos salen idénticos al centavo a los de hoy.
