@@ -43,7 +43,7 @@ public interface NominaDaoService  extends EntityDao<Nomina>  {
 	Nomina selectByPeriodoYEmpleado(Long idPeriodo, Long idEmpleado) throws Throwable;
 
 	/**
-	 * Totales de las nominas guardadas de un periodo (RHH.NMNA), que es de donde sale la cabecera del periodo: lo que dice la cabecera es
+	 * Totales de las nominas guardadas de un periodo (RHH.NMNA), SIN las EXCLUIDA ni las ANULADAS (mismo criterio de cerrarPeriodo), que es de donde sale la cabecera del periodo: lo que dice la cabecera es
 	 * siempre lo que suma el detalle, incluidas las nominas de corridas anteriores que siguen en la base.
 	 *
 	 * @param idPeriodo		: Id del periodo de nomina
