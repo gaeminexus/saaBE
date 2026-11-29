@@ -46,6 +46,20 @@ Las filas hijas (`RQPR`, `ADJN`, `PREC`, `DTSP`, `CMNT`) se guardan por sus REST
 - **Requisitos por nombre:** los tipos «SOLICITUD FIRMADA» y «DOCUMENTO DE LA CAUSA» (`TPRQ`) y el adjunto «INFORME LEGAL DE GARANTIA» (`TPDJ`) tienen que existir en los catálogos (configuración, no DDL): los crea la semilla **`sql/431_SEMILLA_REQUISITOS_REESTRUCTURACION.sql`** (no ejecutada, idempotente); si no existen, la operación 3 no se puede enviar.
 - **Garantes exigidos por el producto:** no hay hoy un campo del producto que los exija; el garante sigue siendo opcional. Si se agrega la exigencia, entra en `ReglaSolicitud.faltantes`.
 
+## Reportes de la solicitud (F4, `POST /rest/rprt/generar`, módulo `crd`)
+
+Son reportes **nuevos**: los de siempre (`RPRT_PRST_SLCT`, `RPRT_PRST_ADRL`) no se tocaron y siguen leyendo `CRD.PRST` con `P_PRSTCDGO`, así que con `saa.crd.solicitudesSeparadas` apagada todo sale idéntico. El FE elige el nombre según la propiedad.
+
+| Reporte | Parámetro | Qué imprime |
+|---|---|---|
+| `RPRT_SLPR_SLCT` | `P_SLPRCDGO` | La solicitud (FOR-CRE-SOL-01). «No. Solicitud» = `SLPRCDGO`. La sección 7 lee `CRD.APPR` por `SLPRCDGO`: nivel de aprobación y **número y fecha del acta** (`APPRNMAC`/`APPRFCAC` del último nivel con acta; vacíos si no hay). Cartel «SOLICITUD RECHAZADA» (5) o «DESISTIDA» (6). Con préstamo ya nacido (`SLPR.PRSTCDGO`), toma de él el desembolso. |
+| `RPRT_SLPR_ADRL` | `P_SLPRCDGO` | La autorización de descuento (FOR-CRE-AUT-01). La cuota y los meses salen de la tabla simulada (`CRD.SLDT`, cuota 1 con desgravamen e incendio). «Operación No.» = `SLPRIDAS` (migradas) o `PRSTIDAS` del préstamo nacido; sin él, «BORRADOR — sin número hasta aprobar». |
+| `RPRT_SLPR_TBLA` | `P_SLPRCDGO` | La **tabla simulada** desde `CRD.SLDT` (cuota, vencimiento, capital, interés, desgravamen, otros, cuota, total y saldo, con totales). Una solicitud sin tabla simulada imprime el encabezado y «Esta solicitud no tiene tabla simulada». |
+
+Se quedan en el préstamo, después de aprobar: el pagaré (`RPRT_PRST_PGRE`, lleva el idAsoprep), la tabla real (`RPRT_TBLA_ACML`) y la impresión en lote.
+
+**Verificado:** los tres compilan (`compilar-jasper`, con las clases del WAR para `NumeroALetrasUtil`) y pasan `verificar-fill-jasper`; además se llenaron con filas de prueba (sin Oracle) y se exportó el PDF por el mismo exportador, buscando en el texto el número de solicitud, el acta, el cartel y los totales. **No verificado:** el `SELECT` contra Oracle (no hay base aquí): conviene abrir una solicitud real de cada estado (con y sin acta, con y sin préstamo nacido, nueva y novación) y mirar los tres PDF.
+
 ## No probado contra una base ni un servidor
 
 El EJB y el REST no tienen prueba automática (necesitan base). `tools/pruebas/correr-pruebas-solicitudes.sh` ejercita las reglas puras (`ReglaSolicitud`): ciclo, motivo, acta, idAsoprep con un `SLPRIDAS` mayor, tabla que difiere, reestructuración sin requisitos, informe legal, capacidad y excepción hecha por un nivel que no es Comité, y la opción A. El DDL, las consultas JPQL y la transacción de la aprobación se verifican en la copia fusionada (F6).

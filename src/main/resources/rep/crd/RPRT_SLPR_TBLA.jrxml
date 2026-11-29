@@ -1,0 +1,264 @@
+<!-- Tabla de amortización SIMULADA de la solicitud (CRD.SLDT) — reporte NUEVO del módulo de solicitudes (DISENO-MODULO-SOLICITUDES.md §5).
+     Es una foto de lo que se calculó para la solicitud, NO la tabla del préstamo (esa es RPRT_TBLA_ACML, que se queda en el préstamo y se imprime
+     después de aprobar): nada de cartera la lee. Sintaxis compacta, se llena por <query> con P_SLPRCDGO, sin SELECT *, sin fontName (el PDF pierde la
+     negrita con Tahoma). Una solicitud sin tabla simulada imprime el encabezado y la leyenda «sin tabla simulada». -->
+<jasperReport name="RPRT_SLPR_TBLA" language="java" pageWidth="595" pageHeight="842" columnWidth="535" leftMargin="30" rightMargin="30" topMargin="25" bottomMargin="25" whenNoDataType="AllSectionsNoDetail" uuid="a5000001-0000-0000-0000-00000000ffff">
+	<property name="com.jaspersoft.studio.data.defaultdataadapter" value="Oracle"/>
+	<property name="com.jaspersoft.studio.report.description" value="Tabla de amortización simulada de la solicitud"/>
+	<parameter name="P_SLPRCDGO" class="java.lang.Long"><description><![CDATA[Número de la solicitud (CRD.SLPR.SLPRCDGO).]]></description></parameter>
+	<parameter name="P_IMAGEN" class="java.awt.Image"><description><![CDATA[Logo. Lo inyecta ReporteServiceImpl.]]></description></parameter>
+	<parameter name="P_USUARIO" class="java.lang.String"><description><![CDATA[Usuario que imprime (pie de página).]]></description></parameter>
+	<query language="SQL"><![CDATA[SELECT s.SLPRCDGO                AS NRO_SOLICITUD,
+       s.SLPRESTD                AS ID_ESTADO,
+       TRIM(e.ENTDRZNS)          AS NOMBRES_APELLIDOS,
+       TRIM(e.ENTDNMID)          AS CEDULA,
+       TRIM(pr.PRDCNMBR)         AS PRODUCTO,
+       s.SLPRMNSL                AS MONTO,
+       s.SLPRPLZO                AS PLAZO,
+       s.SLPRTSAA                AS TASA,
+       d.SLDTNMCT                AS NRO_CUOTA,
+       d.SLDTFCVN                AS FECHA_VENCIMIENTO,
+       d.SLDTCPTL                AS CAPITAL,
+       d.SLDTINTR                AS INTERES,
+       d.SLDTDSGR                AS DESGRAVAMEN,
+       d.SLDTOTRS                AS OTROS,
+       d.SLDTCUOT                AS CUOTA,
+       d.SLDTTTLL                AS TOTAL,
+       d.SLDTSLCP                AS SALDO_CAPITAL
+  FROM CRD.SLPR s
+  JOIN CRD.ENTD e  ON e.ENTDCDGO  = s.ENTDCDGO
+  JOIN CRD.PRDC pr ON pr.PRDCCDGO = s.PRDCCDGO
+  LEFT JOIN CRD.SLDT d ON d.SLPRCDGO = s.SLPRCDGO
+ WHERE s.SLPRCDGO = $P{P_SLPRCDGO}
+ ORDER BY d.SLDTNMCT]]></query>
+	<field name="NRO_SOLICITUD" class="java.math.BigDecimal"/>
+	<field name="ID_ESTADO" class="java.math.BigDecimal"/>
+	<field name="NOMBRES_APELLIDOS" class="java.lang.String"/>
+	<field name="CEDULA" class="java.lang.String"/>
+	<field name="PRODUCTO" class="java.lang.String"/>
+	<field name="MONTO" class="java.math.BigDecimal"/>
+	<field name="PLAZO" class="java.math.BigDecimal"/>
+	<field name="TASA" class="java.math.BigDecimal"/>
+	<field name="NRO_CUOTA" class="java.math.BigDecimal"/>
+	<field name="FECHA_VENCIMIENTO" class="java.sql.Timestamp"/>
+	<field name="CAPITAL" class="java.math.BigDecimal"/>
+	<field name="INTERES" class="java.math.BigDecimal"/>
+	<field name="DESGRAVAMEN" class="java.math.BigDecimal"/>
+	<field name="OTROS" class="java.math.BigDecimal"/>
+	<field name="CUOTA" class="java.math.BigDecimal"/>
+	<field name="TOTAL" class="java.math.BigDecimal"/>
+	<field name="SALDO_CAPITAL" class="java.math.BigDecimal"/>
+	<variable name="TOT_CAPITAL" class="java.math.BigDecimal" calculation="Sum" resetType="Report">
+		<expression><![CDATA[$F{CAPITAL}]]></expression>
+	</variable>
+	<variable name="TOT_INTERES" class="java.math.BigDecimal" calculation="Sum" resetType="Report">
+		<expression><![CDATA[$F{INTERES}]]></expression>
+	</variable>
+	<variable name="TOT_DESGRAVAMEN" class="java.math.BigDecimal" calculation="Sum" resetType="Report">
+		<expression><![CDATA[$F{DESGRAVAMEN}]]></expression>
+	</variable>
+	<variable name="TOT_OTROS" class="java.math.BigDecimal" calculation="Sum" resetType="Report">
+		<expression><![CDATA[$F{OTROS}]]></expression>
+	</variable>
+	<variable name="TOT_CUOTA" class="java.math.BigDecimal" calculation="Sum" resetType="Report">
+		<expression><![CDATA[$F{CUOTA}]]></expression>
+	</variable>
+	<variable name="TOT_TOTAL" class="java.math.BigDecimal" calculation="Sum" resetType="Report">
+		<expression><![CDATA[$F{TOTAL}]]></expression>
+	</variable>
+	<background splitType="Stretch"/>
+	<title height="150" splitType="Stretch">
+			<element kind="rectangle" uuid="a5000001-0000-0000-0000-000000000001" x="0" y="0" width="130" height="62" mode="Transparent">
+				<pen lineWidth="0.75" lineColor="#000000"/>
+			</element>
+			<element kind="image" uuid="a5000001-0000-0000-0000-000000000002" x="4" y="4" width="122" height="54" scaleImage="RetainShape" onErrorType="Blank" hImageAlign="Center" vImageAlign="Middle">
+				<expression><![CDATA[$P{P_IMAGEN}]]></expression>
+			</element>
+			<element kind="rectangle" uuid="a5000001-0000-0000-0000-000000000003" x="130" y="0" width="405" height="62" mode="Transparent">
+				<pen lineWidth="0.75" lineColor="#000000"/>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000004" x="130" y="6" width="405" height="24" fontSize="15.0" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[ASOPREP - FCPC]]></text>
+				<box leftPadding="3" rightPadding="3"></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000005" x="130" y="31" width="405" height="26" fontSize="10.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[TABLA DE AMORTIZACIÓN SIMULADA DE LA SOLICITUD]]></text>
+				<box leftPadding="3" rightPadding="3"></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000006" x="0" y="66" width="535" height="14" fontSize="9.0" bold="true" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA["Solicitud No.: " + ($F{NRO_SOLICITUD} != null ? $F{NRO_SOLICITUD}.toBigInteger().toString() : "________")]]></expression>
+				<box leftPadding="3" rightPadding="3"></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000007" x="0" y="80" width="535" height="12" fontSize="9.0" bold="true" blankWhenNull="true" hTextAlign="Center" vTextAlign="Middle">
+				<expression><![CDATA[$F{ID_ESTADO} != null && $F{ID_ESTADO}.intValue() == 6 ? "*** SOLICITUD DESISTIDA ***" : ($F{ID_ESTADO} != null && $F{ID_ESTADO}.intValue() == 5 ? "*** SOLICITUD RECHAZADA ***" : "")]]></expression>
+				<box leftPadding="3" rightPadding="3"></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000008" x="0" y="94" width="535" height="12" mode="Opaque" backcolor="#D1D1D1" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[TABLA REFERENCIAL DE LA SOLICITUD — LA TABLA DEFINITIVA DEL PRÉSTAMO SE EMITE AL APROBAR]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000009" x="0" y="108" width="80" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+				<text><![CDATA[Partícipe]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000010" x="80" y="108" width="270" height="14" fontSize="8.0" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA[($F{NOMBRES_APELLIDOS} != null ? $F{NOMBRES_APELLIDOS} : "") + ($F{CEDULA} != null ? " (" + $F{CEDULA} + ")" : "")]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000011" x="350" y="108" width="60" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+				<text><![CDATA[Producto]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000012" x="410" y="108" width="125" height="14" fontSize="8.0" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA[$F{PRODUCTO}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000013" x="0" y="122" width="80" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+				<text><![CDATA[Monto]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000014" x="80" y="122" width="100" height="14" fontSize="8.0" pattern="$ #,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$F{MONTO}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000015" x="180" y="122" width="60" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+				<text><![CDATA[Plazo]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000016" x="240" y="122" width="110" height="14" fontSize="8.0" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA[$F{PLAZO} != null ? $F{PLAZO}.toBigInteger().toString() + " cuotas" : ""]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000017" x="350" y="122" width="60" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+				<text><![CDATA[Tasa]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000018" x="410" y="122" width="125" height="14" fontSize="8.0" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA[$F{TASA} != null ? $F{TASA}.stripTrailingZeros().toPlainString() + " % anual" : ""]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+	</title>
+	<columnHeader height="16" splitType="Stretch">
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000019" x="0" y="0" width="28" height="16" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[N°]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000020" x="28" y="0" width="62" height="16" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[Vencimiento]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000021" x="90" y="0" width="60" height="16" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[Capital]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000022" x="150" y="0" width="58" height="16" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[Interés]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000023" x="208" y="0" width="58" height="16" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[Desgravamen]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000024" x="266" y="0" width="52" height="16" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[Otros]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000025" x="318" y="0" width="62" height="16" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[Cuota]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000026" x="380" y="0" width="62" height="16" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[Total cuota]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000027" x="442" y="0" width="93" height="16" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[Saldo capital]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+	</columnHeader>
+	<detail>
+		<band height="14" splitType="Stretch">
+			<printWhenExpression><![CDATA[$F{NRO_CUOTA} != null]]></printWhenExpression>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000028" x="0" y="0" width="28" height="14" fontSize="7.5" blankWhenNull="true" hTextAlign="Center" vTextAlign="Middle">
+				<expression><![CDATA[$F{NRO_CUOTA} != null ? $F{NRO_CUOTA}.toBigInteger().toString() : ""]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000029" x="28" y="0" width="62" height="14" fontSize="7.5" blankWhenNull="true" hTextAlign="Center" vTextAlign="Middle">
+				<expression><![CDATA[$F{FECHA_VENCIMIENTO} != null ? new java.text.SimpleDateFormat("yyyy-MM-dd").format($F{FECHA_VENCIMIENTO}) : ""]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000030" x="90" y="0" width="60" height="14" fontSize="7.5" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$F{CAPITAL}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000031" x="150" y="0" width="58" height="14" fontSize="7.5" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$F{INTERES}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000032" x="208" y="0" width="58" height="14" fontSize="7.5" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$F{DESGRAVAMEN}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000033" x="266" y="0" width="52" height="14" fontSize="7.5" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$F{OTROS}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000034" x="318" y="0" width="62" height="14" fontSize="7.5" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$F{CUOTA}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000035" x="380" y="0" width="62" height="14" fontSize="7.5" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$F{TOTAL}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000036" x="442" y="0" width="93" height="14" fontSize="7.5" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$F{SALDO_CAPITAL}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+		</band>
+	</detail>
+	<pageFooter height="22" splitType="Stretch">
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000037" x="0" y="4" width="400" height="12" fontSize="6.5" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA["RPRT_SLPR_TBLA - Tabla simulada de la solicitud - Generado por el Sistema SAA" + ($P{P_USUARIO} != null ? " - " + $P{P_USUARIO} : "")]]></expression>
+				<box leftPadding="3" rightPadding="3"></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000038" x="435" y="4" width="100" height="12" fontSize="7.0" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA["Página " + $V{PAGE_NUMBER}]]></expression>
+				<box leftPadding="3" rightPadding="3"></box>
+			</element>
+	</pageFooter>
+	<summary height="40" splitType="Stretch">
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000039" x="0" y="4" width="535" height="14" fontSize="8.0" bold="true" blankWhenNull="true" hTextAlign="Center" vTextAlign="Middle">
+				<expression><![CDATA[$F{NRO_CUOTA} == null ? "Esta solicitud no tiene tabla simulada." : ""]]></expression>
+				<box leftPadding="3" rightPadding="3"></box>
+			</element>
+			<element kind="staticText" uuid="a5000001-0000-0000-0000-000000000040" x="0" y="20" width="90" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<text><![CDATA[TOTALES]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000041" x="90" y="20" width="60" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$V{TOT_CAPITAL}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000042" x="150" y="20" width="58" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$V{TOT_INTERES}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000043" x="208" y="20" width="58" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$V{TOT_DESGRAVAMEN}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000044" x="266" y="20" width="52" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$V{TOT_OTROS}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000045" x="318" y="20" width="62" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$V{TOT_CUOTA}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" uuid="a5000001-0000-0000-0000-000000000046" x="380" y="20" width="62" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle">
+				<expression><![CDATA[$V{TOT_TOTAL}]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+	</summary>
+</jasperReport>
