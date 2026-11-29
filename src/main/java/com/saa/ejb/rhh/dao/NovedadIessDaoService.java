@@ -23,6 +23,16 @@ import jakarta.ejb.Local;
 public interface NovedadIessDaoService extends EntityDao<NovedadIess> {
 
 	/**
+	 * Lee un detalle de rubro (por codigos alternos) con {@code getResultList}: {valorNumerico (Double), valorAlfanumerico (String)}, o null si no hay
+	 * exactamente una fila (ninguna, o mas de una). NO lanza por «sin fila» ni «mas de una»: el {@code getSingleResult} de DetalleRubroDaoService
+	 * sacaria su excepcion del EJB como excepcion de sistema y dejaria rollback-only la transaccion que llama, aunque se la atrape.
+	 */
+	Object[] selectDetalleRubro(int rubro, int detalle) throws Throwable;
+
+	/** La novedad por su codigo, o null si no existe (el {@code selectById} generico lanza NoResultException). */
+	NovedadIess selectByIdONulo(Long id) throws Throwable;
+
+	/**
 	 * Novedades cuya fecha de hecho cae dentro de la ventana, filtradas por estado.
 	 *
 	 * @param idEmpresa		: Id de la empresa
