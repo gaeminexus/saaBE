@@ -244,3 +244,28 @@ rebasa sobre lo que corra producción después de la fusión.
    en un estado «migrada a solicitud» y filtrarlas, pero ensucia todas las consultas: no la recomiendo.
 3. **Detener la aprobación cuando la tabla real sale distinta de la simulada** (§4.4). La otra opción es aprobar
    con la tabla real y dejar la diferencia en `SLEV`.
+
+## 11. Reestructuración y cumplimiento de la política de crédito (respuesta de crédito, 2026-11-29)
+
+Esto sale de la Política de Crédito 2018 (num. 10 y 14), del Instructivo (num. 9 y 13) y del Procedimiento
+Transitorio PRO-CRE-001. **Crédito recomienda que toda reestructuración vaya a Comité, sin importar el monto.**
+
+### 11.1 Cómo se cumple en el sistema
+
+| Exigencia de la política | Cómo queda en el módulo |
+|---|---|
+| **Quién aprueba:** el Comité, para toda reestructuración | **Es configuración, no código:** una regla `RGAP` con operación = 3, sin rango de monto ni de plazo y con prioridad máxima, cuyo último nivel es «Comité de crédito». Así la reestructuración no puede caer en la regla general por monto. El criterio por operación ya existe (`DISENO-CRITERIO-OPERACION-NIVELES-APROBACION.md`) |
+| **El Comité decide, pero no vota uno por uno** (decisión 4) | Su decisión la registra en el sistema **un usuario designado del nivel «Comité»** (secretario o presidente, en `UNAP`), con el número y la fecha del acta. La pantalla del comité sigue siendo de consulta para proyectar. El registro de la decisión es el de cualquier nivel, desde la bandeja |
+| **La decisión consta en el acta del nivel que aprobó** (num. 14). Vale para todos los niveles | `APPR` lleva el **número de acta y la fecha del acta** en cada decisión, obligatorios. Un reporte «Acta de la sesión» lista las solicitudes resueltas en esa acta (número, operación, monto, plazo, decisión y motivo), sin datos personales de más |
+| **La solicitud es por escrito y con documentos de respaldo** | Hay requisitos obligatorios por operación = 3 (`RQPR` / tipos de adjunto): la solicitud firmada y el documento que justifica la causa de la baja de la capacidad de pago. **Sin ellos no se puede enviar a aprobación** |
+| **No se reestructuran los intereses vencidos ni la mora** | Validación al simular y al aprobar: el monto reestructurado no puede pasar del **capital pendiente**. Los intereses pendientes se muestran aparte, con su forma de pago, **sin intereses adicionales**. ⚠️ El BE tiene que medir qué hace hoy la reestructuración (`PRSTRSTR`, `ReestructuracionService…`) antes de fijarlo |
+| **Garantía hipotecaria o prendaria:** informe de Asesoría Legal de que está vigente y cubre el monto | Es un adjunto obligatorio de tipo «Informe legal de garantía», con dos marcas que confirma el usuario legal: **vigente** y **cubre el monto**. Sin el informe y las dos marcas, **no se aprueba** |
+| **Nuevo análisis de capacidad de pago y endeudamiento del deudor y del garante** (literal g; vale para toda novación) | La evaluación (`evaluarOtorgamiento`) se corre para el deudor **y para cada garante**, y **se guarda una foto en la solicitud** (hoy se calcula y no se guarda). La foto es lo que ve el comité y lo que respalda el acta |
+| **Excepción en la capacidad de pago:** solo el Comité puede exceptuar rubros | Si la evaluación no pasa, la solicitud **solo** puede avanzar con una «excepción» que registra el nivel Comité, con motivo obligatorio y en el acta. Los demás niveles no pueden aprobarla así |
+| **Después:** provisión si cae en vencida; plazo vencido y acciones legales si llega a «C» o peor | Ya es de cartera, no del módulo de solicitudes. La provisión ya existe en el cierre. **Pendiente aparte:** una alerta cuando un préstamo reestructurado llegue a «C» o peor, para declarar el plazo vencido (el proceso `PLVN` ya existe). Se mide y se propone como frente propio |
+
+### 11.2 Lo mismo para las novaciones
+
+El literal g (capacidad del deudor y del garante) vale para **toda novación**, así que la foto de la evaluación
+del deudor y de los garantes se exige en las operaciones 2 y 3. La regla de que «toda excepción va al Comité»
+(PRO-CRE-001) se aplica a cualquier solicitud, no solo a las reestructuraciones.
