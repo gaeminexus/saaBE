@@ -744,7 +744,8 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         asiento.setEmpresa(empresa);
         asiento.setTipoAsiento(tipoAsiento);
         asiento.setFechaAsiento(fechaAsiento);
-        asiento.setObservaciones(observaciones);
+        // CNT.ASNT.ASNTOBSR es de 2000: los cierres arman la observacion con periodo, avisos y listas. Se trunca por bytes UTF-8 (tope 1990, con «…»).
+        asiento.setObservaciones(com.saa.ejb.rpr.util.TextoBytes.truncarBytes(observaciones, 1990));
         // U-5b (defensa central): sin relleno a "SISTEMA". El usuario debe existir; si no, UsuarioInvalidoException (rollback)
         // y no se graba ningun asiento.
         asiento.setNombreUsuario(usuarioValidacionService.validar(usuario));

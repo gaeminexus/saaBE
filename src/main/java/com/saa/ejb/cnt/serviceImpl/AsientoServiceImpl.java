@@ -968,7 +968,8 @@ public class AsientoServiceImpl implements AsientoService {
 		asientoCopia.setNumeroAlterno(null);
 		asientoCopia.setNumeroMesTipo(null);
 		asientoCopia.setEstado(Long.valueOf(EstadoAsiento.INCOMPLETO));
-		asientoCopia.setObservaciones("COPIA: " + asientoOriginal.getNumero() + " - " + asientoOriginal.getObservaciones());
+		// CNT.ASNT.ASNTOBSR es de 2000: la copia suma un prefijo a la observacion original, que ya puede venir al tope. Se trunca por bytes.
+		asientoCopia.setObservaciones(com.saa.ejb.rpr.util.TextoBytes.truncarBytes("COPIA: " + asientoOriginal.getNumero() + " - " + asientoOriginal.getObservaciones(), 1990));
 		asientoCopia.setIdReversion(asientoOriginal.getCodigo());
 		Calendar calendario = Calendar.getInstance();
 		Long mes = Long.valueOf(calendario.get(Calendar.MONTH))+1;
