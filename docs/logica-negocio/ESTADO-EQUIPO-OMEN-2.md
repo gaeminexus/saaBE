@@ -4935,3 +4935,18 @@ trabajó con el mismo esquema del §61: un worktree por pedido en `F:\work\equip
   2. Un límite de columna `VARCHAR2(n)` es de **bytes** salvo que se declare `CHAR`: con texto en español, truncar por
      caracteres es un ORA-12899 esperando a que llegue una tilde.
   3. Una validación que puede fallar no debe compartir el destino de lo que valida: cada regla aislada.
+
+### §62ter — 🔴 Regresión de prod-1130b: la regla ASCII de N-11 da ORA-12728 en una sesión en español (2026-11-29)
+- **Qué midió el cuadre** (ambiente aislado, julio v9, EAR de `ear/prod-1130b` 518196ca): `REGEXP_LIKE(col,'[^ -~]')`
+  da ORA-12728 con `NLS_SORT=SPANISH`. WildFly arranca con `-Duser.language=es`, igual que producción. Como
+  `noSePudoEvaluar` siempre daba ERROR, salían 26 errores y la ejecución quedaba en 4 aunque `gSoloAscii` estuviera apagada.
+- **Fix** (diseño `rpr/FIX-1130C-ASCII-SIN-RANGO-Y-NIVEL-DEL-FALLO.md`):
+  - `CondicionAscii.fueraDeAscii`: `ASCIISTR(REPLACE(col,'\')) <> REPLACE(col,'\') OR REGEXP_LIKE(col,'[[:cntrl:]]')`.
+  - `noSePudoEvaluar` lleva el nivel de su regla.
+- **Ramas:**
+  - `omen2-fix-prod1130c`, `df9962e9`, para `ear/prod-1130c`.
+  - `omen2-ascii-siguiente`, `3816218e` (trae `df9962e9` mezclado), para `ear/siguiente`. Ahí `TransliteracionAscii`
+    tenía el mismo regex.
+- **Pendiente:** medir la condición en Oracle con los literales `FROM dual` del §6 del diseño, en el ambiente aislado. La
+  XE local estaba apagada.
+- **Lección:** un regex con rango en SQL depende de `NLS_SORT`. Se usa una clase POSIX o una comparación sin regex.
