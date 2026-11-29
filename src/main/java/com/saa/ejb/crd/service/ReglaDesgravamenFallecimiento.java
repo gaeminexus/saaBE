@@ -13,13 +13,16 @@ import java.util.Locale;
  * uno de tres destinos (otro préstamo del fallecido, beneficiarios, otros ingresos); nunca a depósitos por identificar.</li>
  * <li>{@code R < V}: el faltante sale de la cuenta individual, primero <b>cesantía</b> y después <b>jubilación</b>; los
  * <b>rendimientos no se tocan</b>.</li>
- * <li>Lo que todavía falte se <b>condona</b>. El límite sin decisión escrita es {@code saa.crd.fallecimiento.limiteCondonacion}
- * (vacía = 0: toda condonación exige decisión). Por encima, exige el documento de decisión, el usuario responsable y el motivo.</li>
+ * <li>Lo que todavía falte (<b>porCobrar</b>) pasa a una <b>cuenta por cobrar a los herederos</b> y el préstamo queda cancelado igual
+ * (decisión del líder 2026-11-29: ya no se condona). Detrás de {@code saa.crd.fallecimiento.cuentaPorCobrarHerederos} (apagada).</li>
  * </ol>
  */
 public final class ReglaDesgravamenFallecimiento {
 
-    public static final String PROPIEDAD_LIMITE_CONDONACION = "saa.crd.fallecimiento.limiteCondonacion";
+    public static final String PROPIEDAD_CUENTA_POR_COBRAR = "saa.crd.fallecimiento.cuentaPorCobrarHerederos";
+
+    public static final String TRATAMIENTO_CXC = "CUENTA_POR_COBRAR_HEREDEROS";
+    public static final String TRATAMIENTO_GARANTE = "GARANTE_SALDO_VIVO";
 
     public static final double TOLERANCIA = 0.01;
 
@@ -28,26 +31,14 @@ public final class ReglaDesgravamenFallecimiento {
     public static final String DESTINO_OTROS_INGRESOS = "OTROS_INGRESOS";
 
     public static final String CODIGO_DESTINO = "DESTINO_EXCEDENTE_OBLIGATORIO";
-    public static final String CODIGO_DECISION = "DECISION_CONDONACION_OBLIGATORIA";
     public static final String CODIGO_PARAMETRO = "PARAMETRO_INVALIDO";
 
     private ReglaDesgravamenFallecimiento() {
     }
 
-    /** El límite de condonación sin decisión escrita; propiedad vacía, ausente o inválida = 0. */
-    public static double limiteCondonacion() {
-        return parsearLimite(System.getProperty(PROPIEDAD_LIMITE_CONDONACION, ""));
-    }
-
-    public static double parsearLimite(String valor) {
-        if (valor == null || valor.trim().isEmpty()) {
-            return 0.0;
-        }
-        try {
-            return Math.max(0.0, Double.parseDouble(valor.trim().replace(',', '.')));
-        } catch (NumberFormatException e) {
-            return 0.0;
-        }
+    /** ¿Está habilitada la cuenta por cobrar a los herederos? Exige además el fallecimiento encendido. */
+    public static boolean cuentaPorCobrarActiva() {
+        return ReglaFallecimiento.activa() && Boolean.parseBoolean(System.getProperty(PROPIEDAD_CUENTA_POR_COBRAR, "false").trim());
     }
 
     /** El reparto del valor recibido (todo redondeado a centavos). */
@@ -59,13 +50,11 @@ public final class ReglaDesgravamenFallecimiento {
         public double aplicadoDesgravamen;
         public double desdeCesantia;
         public double desdeJubilacion;
-        public double condonar;
+        /** El faltante que ni lo recibido ni la cuenta individual cubren: pasa a la cuenta por cobrar a los herederos. */
+        public double porCobrar;
         public double exceso;
-        /** Con lo que se cubre el préstamo (desgravamen + cuenta individual + condonación) = valorADeceso. */
+        /** Con lo que se cubre el préstamo (desgravamen + cuenta individual + cuenta por cobrar) = valorADeceso. */
         public double totalCubierto;
-        public double limiteCondonacion;
-        /** {@code true} si lo que se condona supera el límite y por tanto exige decisión escrita. */
-        public boolean requiereDecisionEscrita;
     }
 
     /**
@@ -73,13 +62,11 @@ public final class ReglaDesgravamenFallecimiento {
      * @param recibido        lo que pagó la aseguradora (≥ 0)
      * @param saldoCesantia   saldo del aporte de cesantía del fallecido (tipo 11)
      * @param saldoJubilacion saldo del aporte de jubilación del fallecido (tipo 9)
-     * @param limite          límite de condonación sin decisión escrita
      */
-    public static Reparto reparto(double valorADeceso, double recibido, double saldoCesantia, double saldoJubilacion, double limite) {
+    public static Reparto reparto(double valorADeceso, double recibido, double saldoCesantia, double saldoJubilacion) {
         Reparto r = new Reparto();
         r.valorADeceso = redondear(Math.max(0.0, valorADeceso));
         r.recibido = redondear(Math.max(0.0, recibido));
-        r.limiteCondonacion = redondear(Math.max(0.0, limite));
         r.aplicadoDesgravamen = Math.min(r.recibido, r.valorADeceso);
         r.exceso = redondear(Math.max(0.0, r.recibido - r.valorADeceso));
         // Una diferencia de centavos se trata como igual (el cobro tolera ±0,01): ni exceso ni faltante.
@@ -92,12 +79,11 @@ public final class ReglaDesgravamenFallecimiento {
         }
         r.desdeCesantia = redondear(Math.min(faltante, Math.max(0.0, saldoCesantia)));
         r.desdeJubilacion = redondear(Math.min(faltante - r.desdeCesantia, Math.max(0.0, saldoJubilacion)));
-        r.condonar = redondear(faltante - r.desdeCesantia - r.desdeJubilacion);
-        if (r.condonar <= TOLERANCIA) {
-            r.condonar = 0.0;
+        r.porCobrar = redondear(faltante - r.desdeCesantia - r.desdeJubilacion);
+        if (r.porCobrar <= TOLERANCIA) {
+            r.porCobrar = 0.0;
         }
-        r.totalCubierto = redondear(r.aplicadoDesgravamen + r.desdeCesantia + r.desdeJubilacion + r.condonar);
-        r.requiereDecisionEscrita = r.condonar > r.limiteCondonacion + TOLERANCIA;
+        r.totalCubierto = redondear(r.aplicadoDesgravamen + r.desdeCesantia + r.desdeJubilacion + r.porCobrar);
         return r;
     }
 
@@ -125,16 +111,16 @@ public final class ReglaDesgravamenFallecimiento {
         return null;
     }
 
-    /** Si se condona por encima del límite: documento de decisión, usuario responsable y motivo. {@code null} si está completa o no hace falta. */
-    public static String errorDeDecision(Reparto reparto, boolean hayDocumento, String usuarioResponsable, String motivo) {
-        if (reparto == null || !reparto.requiereDecisionEscrita) {
+    /** El tratamiento del faltante: solo si lo hay; por defecto la cuenta por cobrar. {@code null} si es válido. */
+    public static String errorDeTratamiento(double porCobrar, String tratamiento) {
+        if (porCobrar <= TOLERANCIA || tratamiento == null || tratamiento.trim().isEmpty()) {
             return null;
         }
-        boolean completa = hayDocumento && usuarioResponsable != null && !usuarioResponsable.trim().isEmpty()
-            && motivo != null && !motivo.trim().isEmpty();
-        return completa ? null : CODIGO_DECISION + ": se condonan " + dos(reparto.condonar) + ", por encima del límite de "
-            + dos(reparto.limiteCondonacion) + " (" + PROPIEDAD_LIMITE_CONDONACION + "); exige la decisión escrita del responsable:"
-            + " el documento adjunto, el usuario responsable y el motivo.";
+        String t = tratamiento.trim().toUpperCase(Locale.ROOT);
+        if (!TRATAMIENTO_CXC.equals(t) && !TRATAMIENTO_GARANTE.equals(t)) {
+            return CODIGO_PARAMETRO + ": tratamiento del faltante desconocido '" + tratamiento + "'; use " + TRATAMIENTO_CXC + " o " + TRATAMIENTO_GARANTE + ".";
+        }
+        return null;
     }
 
     private static double redondear(double v) {
@@ -191,8 +177,8 @@ public final class ReglaDesgravamenFallecimiento {
      * {@code FLUJO_NO_DISPONIBLE} hasta que se programen. {@code null} si el reparto se puede aprobar.
      */
     public static String errorDeFlujoNoDisponible(Reparto r, String destinoExceso) {
-        if (r.condonar > TOLERANCIA) {
-            return CODIGO_FLUJO + ": " + mensajeDelFaltante(r.condonar);
+        if (r.porCobrar > TOLERANCIA && !cuentaPorCobrarActiva()) {
+            return CODIGO_FLUJO + ": " + mensajeDelFaltante(r.porCobrar);
         }
         String d = destinoExceso == null ? "" : destinoExceso.trim();
         if (r.exceso > TOLERANCIA && !DESTINO_BENEFICIARIOS.equalsIgnoreCase(d) && !DESTINO_OTROS_INGRESOS.equalsIgnoreCase(d)
@@ -204,14 +190,16 @@ public final class ReglaDesgravamenFallecimiento {
     }
 
     /**
-     * El faltante que ni lo recibido ni la cuenta individual cubren: este registro NO lo cubre ni lo condona (la precancelación exige la igualdad, así que
-     * no aplica nada), y dice con verdad qué hacer. Lo usan la previa y el aprobar.
+     * El faltante que ni lo recibido ni la cuenta individual cubren. Con la cuenta por cobrar habilitada, la previa avisa que pasará a los herederos y que el préstamo
+     * queda cancelado; sin ella, dice con verdad que el registro no se puede aprobar y qué propiedad lo habilita. Lo usan la previa y el aprobar.
      */
     public static String mensajeDelFaltante(double faltante) {
-        return "faltante " + dos(faltante) + " después de lo recibido y de la cuenta individual (cesantía y jubilación); este registro no lo cubre y NO aplica nada."
-            + " La condonación todavía no se hace desde aquí: regístrela aparte como un acuerdo de condonación (POST /rest/accn, con su previsualización). Ojo: el préstamo de"
-            + " un fallecido congelado suele estar VIGENTE (2) y el acuerdo solo admite EN_MORA (11) o DE_PLAZO_VENCIDO (8), salvo con saa.acuerdo.vigentesYGarante encendida y el motivo"
-            + " en la observación (mínimo 10 caracteres; si falta, MOTIVO_REQUERIDO); además el acuerdo nunca condona desgravamen ni seguro de incendio (K3).";
+        if (cuentaPorCobrarActiva()) {
+            return "faltante " + dos(faltante) + " después de lo recibido y de la cuenta individual (cesantía y jubilación): pasa a la cuenta por cobrar a los herederos"
+                + " y el préstamo queda cancelado igual.";
+        }
+        return "faltante " + dos(faltante) + " después de lo recibido y de la cuenta individual (cesantía y jubilación): iría a la cuenta por cobrar a los herederos,"
+            + " pero esa cuenta no está habilitada (" + PROPIEDAD_CUENTA_POR_COBRAR + ") y este registro no se puede aprobar ni aplica nada.";
     }
 
     /** El tipo de aporte (CRD.TPAP, por nombre) donde queda el exceso que se entrega a los beneficiarios: lo crea la semilla 434. */

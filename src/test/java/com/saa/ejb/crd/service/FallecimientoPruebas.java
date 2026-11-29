@@ -80,31 +80,23 @@ public class FallecimientoPruebas {
             && ReglaFallecimiento.TIPO_APORTE_JUBILACION == 9L);
 
         // ---- desgravamen (§1.2): el reparto de lo recibido contra el valor a la fecha del deceso
-        ReglaDesgravamenFallecimiento.Reparto igual = ReglaDesgravamenFallecimiento.reparto(1000.0, 1000.0, 500.0, 300.0, 0.0);
-        verifica("recibido = valor: deuda extinguida, sin faltante ni exceso ni condonacion",
-            igual.aplicadoDesgravamen == 1000.0 && igual.desdeCesantia == 0.0 && igual.desdeJubilacion == 0.0 && igual.condonar == 0.0 && igual.exceso == 0.0);
-        ReglaDesgravamenFallecimiento.Reparto centavos = ReglaDesgravamenFallecimiento.reparto(1000.0, 999.995, 500.0, 300.0, 0.0);
-        verifica("una diferencia de medio centavo no es faltante", centavos.desdeCesantia == 0.0 && centavos.condonar == 0.0);
-        ReglaDesgravamenFallecimiento.Reparto faltaPoco = ReglaDesgravamenFallecimiento.reparto(1000.0, 900.0, 500.0, 300.0, 0.0);
+        ReglaDesgravamenFallecimiento.Reparto igual = ReglaDesgravamenFallecimiento.reparto(1000.0, 1000.0, 500.0, 300.0);
+        verifica("recibido = valor: deuda extinguida, sin faltante ni exceso",
+            igual.aplicadoDesgravamen == 1000.0 && igual.desdeCesantia == 0.0 && igual.desdeJubilacion == 0.0 && igual.porCobrar == 0.0 && igual.exceso == 0.0);
+        ReglaDesgravamenFallecimiento.Reparto centavos = ReglaDesgravamenFallecimiento.reparto(1000.0, 999.995, 500.0, 300.0);
+        verifica("una diferencia de medio centavo no es faltante", centavos.desdeCesantia == 0.0 && centavos.porCobrar == 0.0);
+        ReglaDesgravamenFallecimiento.Reparto faltaPoco = ReglaDesgravamenFallecimiento.reparto(1000.0, 900.0, 500.0, 300.0);
         verifica("faltan 100: salen de la cesantia (hay 500)", faltaPoco.aplicadoDesgravamen == 900.0 && faltaPoco.desdeCesantia == 100.0
-            && faltaPoco.desdeJubilacion == 0.0 && faltaPoco.condonar == 0.0);
-        ReglaDesgravamenFallecimiento.Reparto faltaMedio = ReglaDesgravamenFallecimiento.reparto(1000.0, 400.0, 500.0, 300.0, 0.0);
-        verifica("faltan 600: 500 de cesantia y 100 de jubilacion, primero cesantia", faltaMedio.desdeCesantia == 500.0 && faltaMedio.desdeJubilacion == 100.0 && faltaMedio.condonar == 0.0);
-        ReglaDesgravamenFallecimiento.Reparto condona = ReglaDesgravamenFallecimiento.reparto(1000.0, 100.0, 500.0, 300.0, 50.0);
-        verifica("faltan 900: 500 + 300 de la cuenta individual y 100 se condonan", condona.desdeCesantia == 500.0 && condona.desdeJubilacion == 300.0 && condona.condonar == 100.0);
-        verifica("condonar 100 con limite 50: exige decision escrita", condona.requiereDecisionEscrita);
-        verifica("condonar 100 con limite 150: no exige decision", !ReglaDesgravamenFallecimiento.reparto(1000.0, 100.0, 500.0, 300.0, 150.0).requiereDecisionEscrita);
-        verifica("el limite es inclusivo: condonar 100 con limite 100 no exige decision", !ReglaDesgravamenFallecimiento.reparto(1000.0, 100.0, 500.0, 300.0, 100.0).requiereDecisionEscrita);
-        verifica("sin cuenta individual todo el faltante se condona", ReglaDesgravamenFallecimiento.reparto(1000.0, 700.0, 0.0, 0.0, 0.0).condonar == 300.0);
+            && faltaPoco.desdeJubilacion == 0.0 && faltaPoco.porCobrar == 0.0);
+        ReglaDesgravamenFallecimiento.Reparto faltaMedio = ReglaDesgravamenFallecimiento.reparto(1000.0, 400.0, 500.0, 300.0);
+        verifica("faltan 600: 500 de cesantia y 100 de jubilacion, primero cesantia", faltaMedio.desdeCesantia == 500.0 && faltaMedio.desdeJubilacion == 100.0 && faltaMedio.porCobrar == 0.0);
+        ReglaDesgravamenFallecimiento.Reparto condona = ReglaDesgravamenFallecimiento.reparto(1000.0, 100.0, 500.0, 300.0);
+        verifica("faltan 900: 500 + 300 de la cuenta individual y 100 van a la cuenta por cobrar", condona.desdeCesantia == 500.0 && condona.desdeJubilacion == 300.0 && condona.porCobrar == 100.0);
+        verifica("sin cuenta individual todo el faltante va a la cuenta por cobrar", ReglaDesgravamenFallecimiento.reparto(1000.0, 700.0, 0.0, 0.0).porCobrar == 300.0);
         verifica("todo cuadra: lo cubierto es siempre el valor a la fecha del deceso", condona.totalCubierto == 1000.0 && faltaMedio.totalCubierto == 1000.0 && igual.totalCubierto == 1000.0);
-        ReglaDesgravamenFallecimiento.Reparto exceso = ReglaDesgravamenFallecimiento.reparto(1000.0, 1100.0, 500.0, 300.0, 0.0);
+        ReglaDesgravamenFallecimiento.Reparto exceso = ReglaDesgravamenFallecimiento.reparto(1000.0, 1100.0, 500.0, 300.0);
         verifica("recibido 1100 contra 1000: aplica 1000 y el exceso es 100 (no toca la cuenta individual)",
-            exceso.aplicadoDesgravamen == 1000.0 && exceso.exceso == 100.0 && exceso.desdeCesantia == 0.0 && exceso.condonar == 0.0);
-        verifica("el limite sin propiedad es 0", ReglaDesgravamenFallecimiento.parsearLimite(null) == 0.0 && ReglaDesgravamenFallecimiento.parsearLimite("  ") == 0.0
-            && ReglaDesgravamenFallecimiento.parsearLimite("x") == 0.0 && ReglaDesgravamenFallecimiento.parsearLimite("-5") == 0.0);
-        verifica("el limite acepta coma o punto", ReglaDesgravamenFallecimiento.parsearLimite("25,50") == 25.5 && ReglaDesgravamenFallecimiento.parsearLimite("25.5") == 25.5);
-        System.clearProperty(ReglaDesgravamenFallecimiento.PROPIEDAD_LIMITE_CONDONACION);
-        verifica("sin la propiedad, limiteCondonacion() = 0", ReglaDesgravamenFallecimiento.limiteCondonacion() == 0.0);
+            exceso.aplicadoDesgravamen == 1000.0 && exceso.exceso == 100.0 && exceso.desdeCesantia == 0.0 && exceso.porCobrar == 0.0);
         // ---- el exceso: destino obligatorio, nunca a depositos por identificar
         verifica("sin exceso no hace falta destino", ReglaDesgravamenFallecimiento.errorDeDestino(0.0, null, null, 1L) == null);
         verifica("exceso sin destino: DESTINO_EXCEDENTE_OBLIGATORIO", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, null, null, 1L).startsWith("DESTINO_EXCEDENTE_OBLIGATORIO"));
@@ -116,13 +108,6 @@ public class FallecimientoPruebas {
         verifica("OTRO_PRESTAMO sin prestamo destino: error", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "OTRO_PRESTAMO", null, 1L) != null);
         verifica("OTRO_PRESTAMO sobre el mismo prestamo: error", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "OTRO_PRESTAMO", 1L, 1L) != null);
         verifica("OTRO_PRESTAMO sobre otro prestamo: pasa", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "OTRO_PRESTAMO", 2L, 1L) == null);
-        // ---- la decision escrita de la condonacion sobre el limite
-        verifica("sobre el limite sin nada: DECISION_CONDONACION_OBLIGATORIA", ReglaDesgravamenFallecimiento.errorDeDecision(condona, false, null, null).startsWith("DECISION_CONDONACION_OBLIGATORIA"));
-        verifica("sobre el limite sin documento: error", ReglaDesgravamenFallecimiento.errorDeDecision(condona, false, "gerente", "motivo") != null);
-        verifica("sobre el limite sin usuario responsable: error", ReglaDesgravamenFallecimiento.errorDeDecision(condona, true, " ", "motivo") != null);
-        verifica("sobre el limite sin motivo: error", ReglaDesgravamenFallecimiento.errorDeDecision(condona, true, "gerente", null) != null);
-        verifica("sobre el limite con documento, responsable y motivo: pasa", ReglaDesgravamenFallecimiento.errorDeDecision(condona, true, "gerente", "caso") == null);
-        verifica("dentro del limite no pide decision", ReglaDesgravamenFallecimiento.errorDeDecision(igual, false, null, null) == null);
 
         // ---- lo que Petro descuenta despues del deceso (§1.3): posterior al DIA del deceso
         LocalDate deceso = LocalDate.of(2026, 10, 15);
@@ -141,10 +126,25 @@ public class FallecimientoPruebas {
         verifica("no se rechaza lo aprobado", ReglaDesgravamenFallecimiento.errorDeTransicion(2L, "rechazar") != null);
         verifica("no se anula lo rechazado ni lo anulado", ReglaDesgravamenFallecimiento.errorDeTransicion(3L, "anular") != null && ReglaDesgravamenFallecimiento.errorDeTransicion(4L, "anular") != null);
         verifica("no se aprueba lo rechazado", ReglaDesgravamenFallecimiento.errorDeTransicion(3L, "aprobar") != null);
-        // ---- lo que contabilidad puede aprobar hoy: sin condonacion y sin exceso
+        // ---- lo que contabilidad puede aprobar: el faltante a la cuenta por cobrar solo con su propiedad
         verifica("recibido = valor: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(igual, null) == null);
         verifica("faltante cubierto con la cuenta individual: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(faltaMedio, null) == null);
-        verifica("con condonacion: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(condona, null).startsWith("FLUJO_NO_DISPONIBLE"));
+        System.clearProperty(ReglaFallecimiento.PROPIEDAD);
+        System.clearProperty(ReglaDesgravamenFallecimiento.PROPIEDAD_CUENTA_POR_COBRAR);
+        verifica("faltante a la cuenta por cobrar con la propiedad apagada: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(condona, null).startsWith("FLUJO_NO_DISPONIBLE"));
+        verifica("la propiedad de la cuenta por cobrar es propia y apagada", !ReglaDesgravamenFallecimiento.cuentaPorCobrarActiva()
+            && "saa.crd.fallecimiento.cuentaPorCobrarHerederos".equals(ReglaDesgravamenFallecimiento.PROPIEDAD_CUENTA_POR_COBRAR));
+        System.setProperty(ReglaDesgravamenFallecimiento.PROPIEDAD_CUENTA_POR_COBRAR, "true");
+        verifica("sin accionFallecimiento no basta", !ReglaDesgravamenFallecimiento.cuentaPorCobrarActiva());
+        System.setProperty(ReglaFallecimiento.PROPIEDAD, "true");
+        verifica("con las dos encendidas el faltante a la cuenta por cobrar se puede aprobar", ReglaDesgravamenFallecimiento.cuentaPorCobrarActiva()
+            && ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(condona, null) == null);
+        verifica("tratamiento: por defecto o CUENTA_POR_COBRAR_HEREDEROS o GARANTE_SALDO_VIVO", ReglaDesgravamenFallecimiento.errorDeTratamiento(100.0, null) == null
+            && ReglaDesgravamenFallecimiento.errorDeTratamiento(100.0, "cuenta_por_cobrar_herederos") == null && ReglaDesgravamenFallecimiento.errorDeTratamiento(100.0, "GARANTE_SALDO_VIVO") == null
+            && ReglaDesgravamenFallecimiento.errorDeTratamiento(100.0, "OTRA").startsWith("PARAMETRO_INVALIDO") && ReglaDesgravamenFallecimiento.errorDeTratamiento(0.0, "OTRA") == null);
+        verifica("el aviso con la cuenta encendida dice que el prestamo queda cancelado", ReglaDesgravamenFallecimiento.mensajeDelFaltante(100.0).contains("cancelado igual"));
+        System.clearProperty(ReglaFallecimiento.PROPIEDAD);
+        System.clearProperty(ReglaDesgravamenFallecimiento.PROPIEDAD_CUENTA_POR_COBRAR);
         verifica("exceso a BENEFICIARIOS: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "BENEFICIARIOS") == null);
         verifica("exceso a OTROS_INGRESOS: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "otros_ingresos") == null);
         verifica("exceso a OTRO_PRESTAMO: se puede aprobar (segundo cobro)", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "OTRO_PRESTAMO") == null);
@@ -212,10 +212,8 @@ public class FallecimientoPruebas {
 
         // ---- el faltante que este registro no cubre: el mensaje tiene que ser cierto y accionable
         String msjFalta = ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(condona, null);
-        verifica("el faltante dice que NO aplica nada y que el registro no lo cubre", msjFalta.contains("no lo cubre") && msjFalta.contains("NO aplica nada") && msjFalta.contains("100.00"));
-        verifica("dice la propiedad, el codigo y el estado que admite el acuerdo", msjFalta.contains("saa.acuerdo.vigentesYGarante") && msjFalta.contains("MOTIVO_REQUERIDO")
-            && msjFalta.contains("VIGENTE (2)") && msjFalta.contains("EN_MORA (11)") && msjFalta.contains("DE_PLAZO_VENCIDO (8)") && msjFalta.contains("POST /rest/accn"));
-        verifica("recuerda que el acuerdo nunca condona desgravamen ni seguro (K3)", msjFalta.contains("K3"));
+        verifica("apagada: el faltante dice que no se puede aprobar, que no aplica nada y la propiedad que lo habilita",
+            msjFalta.contains("no se puede aprobar") && msjFalta.contains("aplica nada") && msjFalta.contains("saa.crd.fallecimiento.cuentaPorCobrarHerederos") && msjFalta.contains("100.00"));
         verifica("la previa y el aprobar dicen lo mismo (una sola fuente)", ReglaDesgravamenFallecimiento.mensajeDelFaltante(100.0).equals(msjFalta.substring(msjFalta.indexOf(": ") + 2)));
 
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");

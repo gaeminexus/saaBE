@@ -83,9 +83,8 @@ public final class FallecimientoDtos {
         public double saldoJubilacion;
         public double desdeCesantia;
         public double desdeJubilacion;
-        public double condonar;
-        public double limiteCondonacion;
-        public boolean requiereDecisionEscrita;
+        /** El faltante que pasa a la cuenta por cobrar a los herederos (el préstamo queda cancelado igual). */
+        public double porCobrar;
         public double exceso;
         /** Lo que Petro descontó sobre ESTE préstamo después del deceso (de la detección): reduce lo que debe y por eso aparece en el exceso. */
         public double excesoPorDescuentosPosterioresAlDeceso;
@@ -133,9 +132,8 @@ public final class FallecimientoDtos {
         /** OTRO_PRESTAMO, BENEFICIARIOS u OTROS_INGRESOS: obligatorio si lo recibido excede el saldo. */
         public String destinoExceso;
         public Long idPrestamoDestino;
-        public String usuarioResponsable;
-        public String motivoCondonacion;
-        public Long idAdjuntoDecision;
+        /** CUENTA_POR_COBRAR_HEREDEROS (por defecto) o GARANTE_SALDO_VIVO (todavía no disponible); solo si hay faltante. */
+        public String tratamientoFaltante;
         public String observacion;
         public String usuario;
     }

@@ -151,7 +151,7 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
 
         double recibido = valorRecibido != null ? valorRecibido : 0.0;
         ReglaDesgravamenFallecimiento.Reparto r = ReglaDesgravamenFallecimiento.reparto(p.valorADeceso, recibido, p.saldoCesantia,
-            p.saldoJubilacion, ReglaDesgravamenFallecimiento.limiteCondonacion());
+            p.saldoJubilacion);
         if (reparto != null && reparto.length > 0) {
             reparto[0] = r;
         }
@@ -159,9 +159,7 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         p.aplicadoDesgravamen = r.aplicadoDesgravamen;
         p.desdeCesantia = r.desdeCesantia;
         p.desdeJubilacion = r.desdeJubilacion;
-        p.condonar = r.condonar;
-        p.limiteCondonacion = r.limiteCondonacion;
-        p.requiereDecisionEscrita = r.requiereDecisionEscrita;
+        p.porCobrar = r.porCobrar;
         p.exceso = r.exceso;
         if (r.exceso > ReglaDesgravamenFallecimiento.TOLERANCIA) {
             p.destinosExceso.add(ReglaDesgravamenFallecimiento.DESTINO_OTRO_PRESTAMO);
@@ -185,9 +183,8 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         if (r.desdeCesantia + r.desdeJubilacion > 0.0) {
             p.advertencias.add("El faltante sale de la cuenta individual: primero cesantía y después jubilación; los rendimientos no se tocan.");
         }
-        if (r.condonar > 0.0) {
-            // La condonación todavía no se aplica desde este registro: la previa lo dice sin rodeos (el límite y la decisión escrita se guardan, pero no se usan aún).
-            p.advertencias.add(ReglaDesgravamenFallecimiento.mensajeDelFaltante(r.condonar));
+        if (r.porCobrar > 0.0) {
+            p.advertencias.add(ReglaDesgravamenFallecimiento.mensajeDelFaltante(r.porCobrar));
         }
         if (!ReglaCongelamientoFallecido.activa()) {
             p.advertencias.add("El congelamiento no está encendido (saa.crd.fallecimiento.congelarPrestamos): el préstamo puede haber devengado mora e interés"
@@ -219,7 +216,7 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         PreviaDesgravamen p = calcular(idPrestamo, s.valorRecibido, reparto);
         ReglaDesgravamenFallecimiento.Reparto r = reparto[0];
         exige(ReglaDesgravamenFallecimiento.errorDeDestino(r.exceso, s.destinoExceso, s.idPrestamoDestino, idPrestamo));
-        exige(ReglaDesgravamenFallecimiento.errorDeDecision(r, s.idAdjuntoDecision != null, s.usuarioResponsable, s.motivoCondonacion));
+        exige(ReglaDesgravamenFallecimiento.errorDeTratamiento(r.porCobrar, s.tratamientoFaltante));
         // El valor a la fecha del deceso solo es el que paga la aseguradora si el préstamo está congelado: si no, la precancelación
         // incluiría lo devengado después.
         Prestamo prestamo = prestamoDaoService.find(new Prestamo(), idPrestamo);
@@ -257,13 +254,12 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         d.setValorAplicado(r.aplicadoDesgravamen);
         d.setValorDesdeCesantia(r.desdeCesantia);
         d.setValorDesdeJubilacion(r.desdeJubilacion);
-        d.setValorCondonar(r.condonar);
+        d.setValorPorCobrar(r.porCobrar);
+        d.setTratamientoFaltante(r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA
+            ? (vacio(s.tratamientoFaltante) ? ReglaDesgravamenFallecimiento.TRATAMIENTO_CXC : s.tratamientoFaltante.trim().toUpperCase()) : null);
         d.setValorExceso(r.exceso);
         d.setDestinoExceso(r.exceso > ReglaDesgravamenFallecimiento.TOLERANCIA && s.destinoExceso != null ? s.destinoExceso.trim().toUpperCase() : null);
         d.setIdPrestamoDestino(s.idPrestamoDestino);
-        d.setUsuarioResponsable(s.usuarioResponsable);
-        d.setMotivoCondonacion(s.motivoCondonacion);
-        d.setIdAdjuntoDecision(s.idAdjuntoDecision);
         d.setObservacion(s.observacion);
         d.setUsuarioRegistro(usuario);
         d.setFechaRegistro(LocalDateTime.now());
@@ -291,6 +287,10 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         ReglaDesgravamenFallecimiento.Reparto r = reparto[0];
         exige(ReglaDesgravamenFallecimiento.errorDeDesactualizado(d.getValorADeceso(), r.valorADeceso));
         exige(ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(r, d.getDestinoExceso()));
+        if (r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA) {
+            // El tercer componente de la precancelación (faltante a la cuenta por cobrar) llega en la pieza siguiente.
+            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_FLUJO + ": la aplicación del faltante a la cuenta por cobrar a los herederos todavía no está programada.");
+        }
 
         // El cobro de precancelación: lo recibido es el depósito; lo que falte sale de la cuenta individual (cesantía, jubilación).
         SolicitudRegistroCobro cobro = new SolicitudRegistroCobro();

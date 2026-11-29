@@ -274,6 +274,12 @@ public interface CrdLineaAsiento {
 
 	// ── Cuadre ──────────────────────────────────────────────────────────────
 
+	/** Plantilla 21: cuenta por cobrar a los herederos del partícipe fallecido (el faltante que el desgravamen y la cuenta individual no cubren). Sin cuenta hasta que la dé el contador (semilla 434). */
+	public static final int CUENTA_POR_COBRAR_HEREDEROS = 89;
+
+	/** Plantilla 21: gasto por castigo de la cuenta por cobrar a los herederos (decisión escrita). Sin cuenta hasta que la dé el contador (semilla 434). */
+	public static final int GASTO_CASTIGO_CUENTA_POR_COBRAR_HEREDEROS = 92;
+
 	/**
 	 * Línea contra la que se ajusta la diferencia de centavos por redondeo, como hace RHH.
 	 * En la apertura y el neteo es la línea de préstamos; en el devengo, la de ingreso

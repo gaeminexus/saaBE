@@ -110,10 +110,10 @@ public class DesgravamenFallecimiento implements Serializable {
     @Column(name = "DSFLVLJB")
     private Double valorDesdeJubilacion;
 
-    /** Lo que se condona. */
+    /** Faltante que no cubren lo recibido ni la cuenta individual: pasa a la cuenta por cobrar a los herederos (CRD.CPHD). */
     @Basic
-    @Column(name = "DSFLVLCN")
-    private Double valorCondonar;
+    @Column(name = "DSFLVLPC")
+    private Double valorPorCobrar;
 
     /** Lo recibido de más. */
     @Basic
@@ -130,20 +130,10 @@ public class DesgravamenFallecimiento implements Serializable {
     @Column(name = "DSFLPREX")
     private Long idPrestamoDestino;
 
-    /** Usuario responsable de la condonación sobre el límite. */
+    /** CUENTA_POR_COBRAR_HEREDEROS o GARANTE_SALDO_VIVO (solo si hay faltante). */
     @Basic
-    @Column(name = "DSFLUSRS", length = 100)
-    private String usuarioResponsable;
-
-    /** Motivo de la condonación. */
-    @Basic
-    @Column(name = "DSFLMTCN", length = 1000)
-    private String motivoCondonacion;
-
-    /** Adjunto (ADJN) de la decisión escrita de la condonación. */
-    @Basic
-    @Column(name = "DSFLADCN")
-    private Long idAdjuntoDecision;
+    @Column(name = "DSFLTRFL", length = 40)
+    private String tratamientoFaltante;
 
     /** Tipo 2: TODO_POSTERIOR o SOLO_DESPUES_DEL_DESGRAVAMEN. */
     @Basic
@@ -164,11 +154,6 @@ public class DesgravamenFallecimiento implements Serializable {
     @Basic
     @Column(name = "DSFLCBEX")
     private Long idCobroExceso;
-
-    /** Acuerdo de condonación (ACCN) que generó la aprobación. */
-    @Basic
-    @Column(name = "DSFLACCN")
-    private Long idAcuerdo;
 
     /** Recepción (RVSG) del exceso a beneficiarios. */
     @Basic
@@ -280,8 +265,8 @@ public class DesgravamenFallecimiento implements Serializable {
     public Double getValorDesdeJubilacion() { return valorDesdeJubilacion; }
     public void setValorDesdeJubilacion(Double valorDesdeJubilacion) { this.valorDesdeJubilacion = valorDesdeJubilacion; }
 
-    public Double getValorCondonar() { return valorCondonar; }
-    public void setValorCondonar(Double valorCondonar) { this.valorCondonar = valorCondonar; }
+    public Double getValorPorCobrar() { return valorPorCobrar; }
+    public void setValorPorCobrar(Double valorPorCobrar) { this.valorPorCobrar = valorPorCobrar; }
 
     public Double getValorExceso() { return valorExceso; }
     public void setValorExceso(Double valorExceso) { this.valorExceso = valorExceso; }
@@ -292,14 +277,8 @@ public class DesgravamenFallecimiento implements Serializable {
     public Long getIdPrestamoDestino() { return idPrestamoDestino; }
     public void setIdPrestamoDestino(Long idPrestamoDestino) { this.idPrestamoDestino = idPrestamoDestino; }
 
-    public String getUsuarioResponsable() { return usuarioResponsable; }
-    public void setUsuarioResponsable(String usuarioResponsable) { this.usuarioResponsable = usuarioResponsable; }
-
-    public String getMotivoCondonacion() { return motivoCondonacion; }
-    public void setMotivoCondonacion(String motivoCondonacion) { this.motivoCondonacion = motivoCondonacion; }
-
-    public Long getIdAdjuntoDecision() { return idAdjuntoDecision; }
-    public void setIdAdjuntoDecision(Long idAdjuntoDecision) { this.idAdjuntoDecision = idAdjuntoDecision; }
+    public String getTratamientoFaltante() { return tratamientoFaltante; }
+    public void setTratamientoFaltante(String tratamientoFaltante) { this.tratamientoFaltante = tratamientoFaltante; }
 
     public String getAlcance() { return alcance; }
     public void setAlcance(String alcance) { this.alcance = alcance; }
@@ -327,9 +306,6 @@ public class DesgravamenFallecimiento implements Serializable {
 
     public Long getIdCobroExceso() { return idCobroExceso; }
     public void setIdCobroExceso(Long idCobroExceso) { this.idCobroExceso = idCobroExceso; }
-
-    public Long getIdAcuerdo() { return idAcuerdo; }
-    public void setIdAcuerdo(Long idAcuerdo) { this.idAcuerdo = idAcuerdo; }
 
     public Long getIdRecepcion() { return idRecepcion; }
     public void setIdRecepcion(Long idRecepcion) { this.idRecepcion = idRecepcion; }
