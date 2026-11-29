@@ -34,6 +34,7 @@ import com.saa.ejb.crd.service.PagoPrestamoService;
 import com.saa.ejb.crd.service.PrelacionCuotas;
 import com.saa.ejb.crd.service.PrestamoService;
 import com.saa.ejb.crd.service.ProcesoMoraPrestamoService;
+import com.saa.ejb.crd.service.PrelacionAportesPago;
 import com.saa.ejb.crd.service.ProcesoPagoPrestamoService;
 import com.saa.ejb.crd.service.SaldoAporteService;
 import com.saa.ejb.crd.service.SaldoOtrosRespaldo;
@@ -650,7 +651,28 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
             entidadAportes = garanteEntidad;
         }
 
+        // N-6 (a): sin desglose pero con valorFaltante, el desglose sale de la prelacion cesantia personal -> jubilacion personal (nunca rendimientos).
+        if ((solicitud.getAportes() == null || solicitud.getAportes().isEmpty())
+            && solicitud.getValorFaltante() != null && solicitud.getValorFaltante() > TOLERANCIA) {
+            double saldoCesantia = saldoAporteService.saldoPorEntidadYTipo(entidadAportes.getCodigo(), PrelacionAportesPago.CESANTIA_PERSONAL);
+            double saldoJubilacion = saldoAporteService.saldoPorEntidadYTipo(entidadAportes.getCodigo(), PrelacionAportesPago.JUBILACION_PERSONAL);
+            List<PrelacionAportesPago.Renglon> armado = PrelacionAportesPago.desglosePorPrelacion(solicitud.getValorFaltante(), saldoCesantia, saldoJubilacion);
+            if (armado == null) {
+                throw new IncomeException(ERR_SALDO_APORTES_INSUFICIENTE + ": el faltante de $" + formatoMonto(solicitud.getValorFaltante())
+                    + " no se alcanza a cubrir con cesantía personal ($" + formatoMonto(saldoCesantia) + ") y jubilación personal ($"
+                    + formatoMonto(saldoJubilacion) + "); los rendimientos no se consumen");
+            }
+            List<DesgloseAporte> desglosePrelacion = new ArrayList<>();
+            for (PrelacionAportesPago.Renglon r : armado) {
+                DesgloseAporte d = new DesgloseAporte();
+                d.setIdTipoAporte(r.idTipoAporte);
+                d.setValor(r.valor);
+                desglosePrelacion.add(d);
+            }
+            solicitud.setAportes(desglosePrelacion);
+        }
         double valorTotal = validarDesgloseAportes(solicitud.getAportes(), entidadAportes);
+        exigePrelacionCesantia(solicitud.getAportes(), entidadAportes);
         LocalDateTime fechaPagoHora = validarFechaNoFutura(solicitud.getFechaPago());
 
         double deudaTotal = motorPagoPrestamoService.calcularTotalPendientePrestamo(prestamo.getCodigo());
@@ -873,6 +895,11 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
                 throw new IncomeException(ERR_TIPO_APORTE_NO_VIGENTE + ": el tipo de aporte "
                     + tipo.getCodigo() + " (" + tipo.getNombre() + ") no está vigente");
             }
+            // N-6 (a): los rendimientos (familia RE) no se consumen en un pago; se rechaza ahora, antes de mover nada, y no al contabilizar.
+            if (PrelacionAportesPago.esRendimiento(tipo.getCodigoSBS())) {
+                throw new IncomeException(ERR_DESGLOSE_INVALIDO + ": el tipo de aporte " + tipo.getCodigo() + " (" + tipo.getNombre()
+                    + ") es un rendimiento y no se puede consumir en un pago");
+            }
 
             double disponible = saldoAporteService.saldoPorEntidadYTipo(entidad.getCodigo(), tipo.getCodigo());
             if (disponible < valor - TOLERANCIA) {
@@ -885,6 +912,30 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
         }
 
         return redondear(total);
+    }
+
+    /**
+     * N-6 (a): con la propiedad {@code saa.pagoAportes.prelacionCesantiaEstricta} encendida (apagada por defecto), un desglose explicito no pide jubilacion personal mientras la cesantia
+     * personal conserve saldo sin consumir en el mismo desglose.
+     */
+    private void exigePrelacionCesantia(List<DesgloseAporte> aportes, Entidad entidadAportes) throws Throwable {
+        if (!Boolean.getBoolean("saa.pagoAportes.prelacionCesantiaEstricta")) {
+            return;
+        }
+        double cesantia = 0.0;
+        double jubilacion = 0.0;
+        for (DesgloseAporte d : aportes) {
+            if (d.getIdTipoAporte() != null && d.getIdTipoAporte() == PrelacionAportesPago.CESANTIA_PERSONAL) {
+                cesantia += d.getValor() != null ? d.getValor() : 0.0;
+            } else if (d.getIdTipoAporte() != null && d.getIdTipoAporte() == PrelacionAportesPago.JUBILACION_PERSONAL) {
+                jubilacion += d.getValor() != null ? d.getValor() : 0.0;
+            }
+        }
+        double saldoCesantia = saldoAporteService.saldoPorEntidadYTipo(entidadAportes.getCodigo(), PrelacionAportesPago.CESANTIA_PERSONAL);
+        if (PrelacionAportesPago.violaPrelacion(cesantia, jubilacion, saldoCesantia)) {
+            throw new IncomeException(ERR_DESGLOSE_INVALIDO + ": PRELACION_APORTES: primero se consume la cesantía personal (saldo $" + formatoMonto(saldoCesantia)
+                + ", en el desglose $" + formatoMonto(cesantia) + ") y después la jubilación personal ($" + formatoMonto(jubilacion) + ")");
+        }
     }
 
     @Override

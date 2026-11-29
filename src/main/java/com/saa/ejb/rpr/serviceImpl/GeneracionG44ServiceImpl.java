@@ -18,6 +18,8 @@ import com.saa.ejb.rpr.dao.ParticipeJubiladoG44DaoService;
 import com.saa.ejb.rpr.service.GeneracionG44Service;
 import com.saa.ejb.rpr.service.HistoricoG44Service;
 import com.saa.model.crd.Entidad;
+import com.saa.model.crd.PagoPensionComplementaria;
+import com.saa.rubros.EstadoPagoPensionComplementaria;
 import com.saa.model.crd.ValorPagoPensionComplementaria;
 import com.saa.model.rpr.DetalleEjecucionReporte;
 import com.saa.model.rpr.HistoricoG44;
@@ -63,8 +65,15 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
         // -------------------------------------------------------
         // 1. Obtener todas las entidades en estado JUBILADO COMPLEMENTARIO
         // -------------------------------------------------------
-        List<Entidad> jubilados = entidadService.selectByIdEstado(ESTADO_JUBILADO);
-        System.out.println("G44 - Entidades jubiladas: " + jubilados.size());
+        // N-11 (a): con saa.rpr.g44JubiladosAlCorte el universo y la pension salen de los pagos de pension del PERIODO (CRD.PGPC), no del
+        // estado y el VPPC de hoy. Con la propiedad apagada (por defecto) todo queda como estaba.
+        final boolean alCorte = jubiladosAlCorte();
+        final Map<Long, Double> pensionAlCorte = new HashMap<>();
+        final java.util.Set<String> jubiladosEmitidos = new java.util.HashSet<>();
+        List<Entidad> jubilados = alCorte
+                ? jubiladosAlCorte(anio, mes, pensionAlCorte)
+                : entidadService.selectByIdEstado(ESTADO_JUBILADO);
+        System.out.println("G44 - Entidades jubiladas" + (alCorte ? " al corte (PGPC del periodo)" : "") + ": " + jubilados.size());
 
         if (jubilados.isEmpty()) {
             System.out.println("G44 - Sin jubilados. G44 vacio, OK.");
@@ -146,11 +155,15 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
         for (Entidad entidad : jubilados) {
             Long codigoEntidad = entidad.getCodigo();
 
-            // valorPension → valorPagar de VPPC
+            // valorPension → valorPagar de VPPC (con saa.rpr.g44JubiladosAlCorte: el valor total del PGPC del periodo)
             Double valorPension = 0.0;
-            List<ValorPagoPensionComplementaria> vppcList = vppcService.selectByEntidad(codigoEntidad);
-            if (vppcList != null && !vppcList.isEmpty() && vppcList.get(0).getValorPagar() != null) {
-                valorPension = vppcList.get(0).getValorPagar();
+            if (alCorte) {
+                valorPension = pensionAlCorte.getOrDefault(codigoEntidad, 0.0);
+            } else {
+                List<ValorPagoPensionComplementaria> vppcList = vppcService.selectByEntidad(codigoEntidad);
+                if (vppcList != null && !vppcList.isEmpty() && vppcList.get(0).getValorPagar() != null) {
+                    valorPension = vppcList.get(0).getValorPagar();
+                }
             }
 
             // Exclusión: valorPension = 0 → NO incluir
@@ -230,6 +243,7 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
             jubilado.setDetalleEjecucion(detalle);
 
             cg44DaoService.save(jubilado, null);
+            if (entidad.getNumeroIdentificacion() != null) jubiladosEmitidos.add(entidad.getNumeroIdentificacion().trim());
             System.out.println("G44 INSERT jubilado: " + entidad.getNumeroIdentificacion()
                 + " (valorPension=" + valorPension + ", sumaCuotas=" + sumaCuotas
                 + ", valoresCompensados=" + valoresCompensados + ", valorNetoRecibir=" + valorNetoRecibir + ")");
@@ -253,6 +267,12 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
 
             for (HistoricoG44 hist : exJubiladosHist) {
                 String identificacion = hist.getIdentificacion();
+                // N-11 (a): con el universo al corte, un jubilado del periodo que ya dejo el estado tambien sale en los ex-jubilados:
+                // no se repite la fila.
+                if (alCorte && identificacion != null && jubiladosEmitidos.contains(identificacion.trim())) {
+                    System.out.println("G44 - se omite un ex-jubilado que ya salio como jubilado del periodo (saa.rpr.g44JubiladosAlCorte)");
+                    continue;
+                }
 
                 Entidad entidad = null;
                 try {
@@ -350,6 +370,54 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
 
         System.out.println("G44 generado TOTAL con " + contador + " registros");
         return contador;
+    }
+
+    /** N-11 (a): propiedad de sistema; apagada por defecto. Encendida, la G44 toma a los jubilados y su pension de los PGPC del periodo. */
+    public static final String PROPIEDAD_JUBILADOS_AL_CORTE = "saa.rpr.g44JubiladosAlCorte";
+
+    /** {@code true} si {@link #PROPIEDAD_JUBILADOS_AL_CORTE} esta encendida. */
+    static boolean jubiladosAlCorte() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_JUBILADOS_AL_CORTE, "false").trim());
+    }
+
+    /**
+     * N-11 (a): un pago de pension cuenta como «jubilado del periodo» si esta REGISTRADO, EN_PAGO, PAGADO o RECHAZADO. Se excluye
+     * ANULADA (5) y SEGURO_GENERADO (6).
+     */
+    static boolean estadoPensionDelPeriodo(Long estado) {
+        if (estado == null) return false;
+        long e = estado.longValue();
+        return e == EstadoPagoPensionComplementaria.REGISTRADA || e == EstadoPagoPensionComplementaria.EN_PAGO
+                || e == EstadoPagoPensionComplementaria.PAGADA || e == EstadoPagoPensionComplementaria.RECHAZADA;
+    }
+
+    /**
+     * N-11 (a): jubilados al corte = las entidades con un pago de pension (CRD.PGPC) del periodo, y su pension = el valor total del PGPC
+     * ({@code PGPCVLRR}, pension + seguro: es el mismo concepto que el {@code VPPCVLRR} que usa la G44 de hoy). Tres decisiones:
+     * <ol>
+     *   <li><b>Estados 1, 2, 3 y 4 entran; 5 (ANULADA) y 6 (SEGURO_GENERADO) no.</b> El 6 es el stub que deja el proceso de seguro
+     *       antes de generar la pension: la fila todavia no tiene la pension del mes. El 4 (RECHAZADA) entra porque la persona fue
+     *       jubilada ese mes y la pension se devengo aunque el pago se haya reversado.</li>
+     *   <li><b>La pension retenida (C32) entra:</b> vive en la misma fila PGPC (PGPCVLRT), con el mismo valor total.</li>
+     *   <li><b>Sin duplicados con los ex-jubilados:</b> un jubilado del periodo que despues dejo el estado aparece en la lista de
+     *       ex-jubilados; el que ya salio aqui se omite alla (ver {@code generar}).</li>
+     * </ol>
+     * La fuente es {@code selectByPeriodo(anio, mes)} filtrado en Java: hay un solo PGPC por entidad y periodo (UK_PGPC_ENTD_PERIODO).
+     *
+     * @param pension se llena con codigoEntidad → valor total del periodo
+     */
+    private List<Entidad> jubiladosAlCorte(long anio, long mes, Map<Long, Double> pension) throws Throwable {
+        System.out.println("Ingresa al metodo jubiladosAlCorte de G44 - anio: " + anio + " mes: " + mes);
+        List<Entidad> lista = new ArrayList<>();
+        List<PagoPensionComplementaria> pagos = pagoPensionDaoService.selectByPeriodo(anio, mes);
+        if (pagos == null) return lista;
+        for (PagoPensionComplementaria p : pagos) {
+            if (!estadoPensionDelPeriodo(p.getEstado()) || p.getEntidad() == null || p.getValor() == null) continue;
+            if (pension.containsKey(p.getEntidad().getCodigo())) continue;
+            pension.put(p.getEntidad().getCodigo(), p.getValor());
+            lista.add(p.getEntidad());
+        }
+        return lista;
     }
 
     /**

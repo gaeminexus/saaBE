@@ -466,6 +466,10 @@ public class AporteServiceImpl implements AporteService {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": el aporte " + idAporte
                 + " ya es una fila de reverso (valor negativo); no se puede reversar de nuevo");
         }
+        // N-6 (c): un aporte ya reversado (marcado APRTIDST = 0) no se reversa dos veces.
+        if (original.getEstado() != null && original.getEstado() == 0L) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": el aporte " + idAporte + " ya fue reversado");
+        }
         // C17: si el aporte original es de un mes cerrado para cartera, su contabilidad también tiene que estar
         // cerrada, y el reverso va al primer período abierto (la fecha que devuelve validarAnulacionCartera).
         // C45 (auditoría §2.6): antes el reverso se fechaba SIEMPRE hoy; al re-procesar un mes pasado caía en el mes
@@ -503,7 +507,9 @@ public class AporteServiceImpl implements AporteService {
                 + " devolución, el cruce o el pago que lo consumió.");
         }
 
-        String glosa = truncarPorBytes("REVERSO APORTE " + idAporte + " - " + motivo.trim(), MAX_BYTES_GLOSA);
+        // N-6 (c): la glosa lleva la marca de AporteVigenteSql («reverso APRT <id>») para que el par original + contra salga de las lecturas de aportes vigentes (G42, CPRM, C53),
+        // igual que el par que deja el reproceso de carga Petro. Va al principio para sobrevivir al recorte de bytes.
+        String glosa = truncarPorBytes("REVERSO APORTE " + idAporte + " (" + com.saa.ejb.crd.daoImpl.AporteVigenteSql.MARCA_GLOSA_CONTRA + idAporte + ") - " + motivo.trim(), MAX_BYTES_GLOSA);
         LocalDateTime ahora = LocalDateTime.now();
 
         Aporte reverso = new Aporte();
@@ -537,6 +543,10 @@ public class AporteServiceImpl implements AporteService {
         pagoReverso.setEstado(1L);
         pagoReverso.setPagoPrestamo(null);
         pagoAporteDaoService.save(pagoReverso, null);
+
+        // N-6 (c): el original queda marcado «reversado» (APRTIDST = 0), como el par del reproceso Petro; antes quedaba vivo con su contra aparte y el C53 lo veia sin asiento.
+        original.setEstado(0L);
+        aporteDaoService.save(original, original.getCodigo());
 
         System.out.println("  ↩️ Aporte " + idAporte + " reversado con APRT " + reverso.getCodigo()
             + " (valor -$" + valorOriginal + ")");

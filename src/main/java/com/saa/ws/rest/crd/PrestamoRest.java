@@ -2156,4 +2156,43 @@ public class PrestamoRest {
             this.fileName = fileName;
         }
     }
+    @jakarta.ejb.EJB
+    private com.saa.ejb.crd.service.NormalizacionSaldoOtrosService normalizacionSaldoOtrosService;
+
+    /**
+     * N-5: POST /prst/normalizarSaldoOtros?idEmpresa=&anio=&mes=&usuario=&motivo=&simular=true|false — lista (simular, por defecto) o normaliza el DTPRSLOT sin respaldo del mes
+     * con la misma consulta que bloquea el cierre de cartera (C35-02). Aplicar exige motivo y usuario; es idempotente; con la cartera del mes cerrada no. Rastro en CRD.HDTP.
+     */
+    @POST
+    @Path("/normalizarSaldoOtros")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response normalizarSaldoOtros(@QueryParam("idEmpresa") Long idEmpresa, @QueryParam("anio") Long anio, @QueryParam("mes") Long mes,
+            @QueryParam("usuario") String usuario, @QueryParam("motivo") String motivo, @QueryParam("simular") Boolean simular) {
+        System.out.println("LLEGA AL SERVICIO POST normalizarSaldoOtros - PRST - " + anio + "-" + mes);
+        try {
+            return Response.ok(normalizacionSaldoOtrosService.normalizar(idEmpresa, anio, mes, usuario, motivo, simular == null || simular.booleanValue()), MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST).entity("No se puede normalizar sin un usuario válido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(e instanceof com.saa.basico.util.IncomeException ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al normalizar el saldo otros: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** N-5: POST /prst/reversarNormalizacionSaldoOtros?idEmpresa=&idPrestamo=&usuario=&motivo=&simular= — restaura DTPRSLOT desde CRD.HDTP (C35-02b) de un préstamo. Por defecto simula. */
+    @POST
+    @Path("/reversarNormalizacionSaldoOtros")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response reversarNormalizacionSaldoOtros(@QueryParam("idEmpresa") Long idEmpresa, @QueryParam("idPrestamo") Long idPrestamo,
+            @QueryParam("usuario") String usuario, @QueryParam("motivo") String motivo, @QueryParam("simular") Boolean simular) {
+        System.out.println("LLEGA AL SERVICIO POST reversarNormalizacionSaldoOtros - PRST - préstamo " + idPrestamo);
+        try {
+            return Response.ok(normalizacionSaldoOtrosService.reversar(idEmpresa, idPrestamo, usuario, motivo, simular == null || simular.booleanValue()), MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST).entity("No se puede revertir sin un usuario válido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(e instanceof com.saa.basico.util.IncomeException ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al revertir la normalización: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
 }
