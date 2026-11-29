@@ -63,6 +63,50 @@ public class CongelamientoFallecidoPruebas {
         // ---- ALIAS: toda consulta que arma moraBruta()/condonado() (encendida usa p.PRSTFCCG) tiene CRD.PRST con alias p en su FROM/JOIN
         verificaAliasDelCierre();
 
+        // ---- R1: la reanudacion del devengo (PRSTFCRN). Apagada o con PRSTFCRN nula, EXACTAMENTE lo de antes.
+        LocalDate fccg = LocalDate.of(2026, 10, 3);
+        LocalDate fcrn = LocalDate.of(2026, 12, 3);
+        verifica("R1 apagada: la fecha efectiva de la cuota es la de siempre", ReglaCongelamientoFallecido.fechaEfectivaCuota(true, false, LocalDate.of(2027, 1, 3), LocalDate.of(2026, 9, 15), fccg, fcrn)
+            .equals(ReglaCongelamientoFallecido.fechaEfectiva(true, LocalDate.of(2027, 1, 3), fccg)));
+        verifica("R1 sin PRSTFCRN: la de siempre", ReglaCongelamientoFallecido.fechaEfectivaCuota(true, true, LocalDate.of(2027, 1, 3), LocalDate.of(2026, 9, 15), fccg, null)
+            .equals(fccg));
+        verifica("R1 apagada: el SQL del corte efectivo es el de siempre", ReglaCongelamientoFallecido.sqlCorteEfectivo(true, false, ":corte").equals("LEAST(:corte, NVL(p.PRSTFCCG, :corte))")
+            && ReglaCongelamientoFallecido.sqlCorteEfectivo(false, true, ":corte").equals(":corte"));
+        verifica("R1 apagada: el SQL de interes condonado es el de siempre", ReglaCongelamientoFallecido.sqlInteresCondonadoExtra(true, false).equals(ReglaCongelamientoFallecido.sqlInteresCondonadoExtra(true))
+            && ReglaCongelamientoFallecido.sqlInteresCondonadoExtra(true, false).equals(" OR (p.PRSTFCCG IS NOT NULL AND d.DTPRFCVN > p.PRSTFCCG) ")
+            && ReglaCongelamientoFallecido.conInteresCondonadoExtra("X", true, false).equals(ReglaCongelamientoFallecido.conInteresCondonadoExtra("X", true))
+            && ReglaCongelamientoFallecido.conInteresCondonadoExtra("X", false, true).equals("X"));
+        verifica("R1 apagada: la fecha de nivel prestamo es la de siempre", ReglaCongelamientoFallecido.fechaEfectivaPrestamo(true, false, LocalDate.of(2027, 1, 3), fccg, fcrn).equals(fccg));
+        verifica("R1 la propiedad es propia y apagada", !ReglaCongelamientoFallecido.reanudacionActiva() && "saa.crd.fallecimiento.garanteSaldoVivo".equals(ReglaCongelamientoFallecido.PROPIEDAD_REANUDACION));
+        // dias de mora de una cuota = dias entre el vencimiento y el corte menos los del periodo congelado [FCCG, FCRN)
+        LocalDate corte = LocalDate.of(2027, 1, 3);
+        LocalDate v1 = LocalDate.of(2026, 9, 15);
+        long dias1 = java.time.temporal.ChronoUnit.DAYS.between(v1, ReglaCongelamientoFallecido.fechaEfectivaCuota(true, true, corte, v1, fccg, fcrn));
+        verifica("R1 cuota vencida antes del deceso: 110 dias menos los 61 congelados = 49", dias1 == 49L);
+        LocalDate v2 = LocalDate.of(2026, 11, 15);
+        long dias2 = java.time.temporal.ChronoUnit.DAYS.between(v2, ReglaCongelamientoFallecido.fechaEfectivaCuota(true, true, LocalDate.of(2026, 12, 20), v2, fccg, fcrn));
+        verifica("R1 cuota que vencio dentro del periodo congelado: cuenta solo desde la reanudacion (17 dias)", dias2 == 17L);
+        LocalDate v3 = LocalDate.of(2026, 12, 15);
+        verifica("R1 cuota posterior a la reanudacion: todos sus dias", ReglaCongelamientoFallecido.fechaEfectivaCuota(true, true, LocalDate.of(2027, 1, 15), v3, fccg, fcrn).equals(LocalDate.of(2027, 1, 15)));
+        verifica("R1 corte dentro del periodo congelado: igual que el congelamiento de siempre",
+            ReglaCongelamientoFallecido.fechaEfectivaCuota(true, true, LocalDate.of(2026, 11, 1), v1, fccg, fcrn).equals(fccg));
+        verifica("R1 corte antes del deceso: no ve nada", ReglaCongelamientoFallecido.fechaEfectivaCuota(true, true, LocalDate.of(2026, 9, 30), v1, fccg, fcrn).equals(LocalDate.of(2026, 9, 30)));
+        verifica("R1 nivel prestamo: desde la reanudacion no se limita, antes si", ReglaCongelamientoFallecido.fechaEfectivaPrestamo(true, true, LocalDate.of(2027, 1, 3), fccg, fcrn).equals(LocalDate.of(2027, 1, 3))
+            && ReglaCongelamientoFallecido.fechaEfectivaPrestamo(true, true, LocalDate.of(2026, 11, 1), fccg, fcrn).equals(fccg)
+            && ReglaCongelamientoFallecido.fechaEfectivaPrestamo(true, true, fcrn, fccg, fcrn).equals(fcrn));
+        // interes: se condona si el vencimiento cae en (FCCG, FCRN]
+        verifica("R1 interes: vence dentro del periodo, se condona", ReglaCongelamientoFallecido.interesCondonado(true, true, LocalDate.of(2026, 11, 15), fccg, fcrn));
+        verifica("R1 interes: vence el mismo dia de la reanudacion, se condona", ReglaCongelamientoFallecido.interesCondonado(true, true, fcrn, fccg, fcrn));
+        verifica("R1 interes: vence despues de la reanudacion, devenga", !ReglaCongelamientoFallecido.interesCondonado(true, true, fcrn.plusDays(1), fccg, fcrn));
+        verifica("R1 interes: vencida antes del deceso, como estaba", !ReglaCongelamientoFallecido.interesCondonado(true, true, LocalDate.of(2026, 9, 15), fccg, fcrn));
+        verifica("R1 interes sin PRSTFCRN o apagada: la regla de siempre (todo lo posterior al deceso)", ReglaCongelamientoFallecido.interesCondonado(true, true, LocalDate.of(2027, 3, 1), fccg, null)
+            && ReglaCongelamientoFallecido.interesCondonado(true, false, LocalDate.of(2027, 3, 1), fccg, fcrn));
+        // SQL con reanudacion: usa PRSTFCRN y los alias del cierre
+        String ce = ReglaCongelamientoFallecido.sqlCorteEfectivo(true, true, ":corte");
+        verifica("R1 SQL del corte efectivo por fila: cae al LEAST de siempre sin PRSTFCRN y usa PRSTFCRN y d.DTPRFCVN con ella", ce.contains("p.PRSTFCRN IS NULL THEN LEAST(:corte, NVL(p.PRSTFCCG, :corte))")
+            && ce.contains("GREATEST(TRUNC(d.DTPRFCVN)") && ce.startsWith("(CASE") && ce.endsWith("END)"));
+        verifica("R1 SQL de interes con reanudacion: la ventana", ReglaCongelamientoFallecido.sqlInteresCondonadoExtra(true, true).contains("d.DTPRFCVN <= p.PRSTFCRN"));
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

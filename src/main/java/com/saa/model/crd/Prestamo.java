@@ -609,6 +609,18 @@ public class Prestamo implements Serializable {
     @Column(name = "PRSTFCCG")
     private java.time.LocalDate fechaCongelamiento;
 
+    /**
+     * PRSTFCRN: fecha de reanudación del devengo de un fallecido con saldo vivo a cargo del garante (DISENO §6.1, R1). El período [PRSTFCCG, PRSTFCRN) queda
+     * congelado para siempre; PRSTFCCG nunca se borra. Solo la LEE el congelamiento y solo con {@code saa.crd.fallecimiento.garanteSaldoVivo}. DDL
+     * {@code sql/437}, ANTES del EAR.
+     */
+    @Basic
+    @Column(name = "PRSTFCRN")
+    private java.time.LocalDate fechaReanudacion;
+
+    public java.time.LocalDate getFechaReanudacion() { return fechaReanudacion; }
+    public void setFechaReanudacion(java.time.LocalDate fechaReanudacion) { this.fechaReanudacion = fechaReanudacion; }
+
     public java.time.LocalDate getFechaCongelamiento() { return fechaCongelamiento; }
     public void setFechaCongelamiento(java.time.LocalDate fechaCongelamiento) { this.fechaCongelamiento = fechaCongelamiento; }
 }

@@ -7,6 +7,7 @@ Diseño aprobado: `DISENO-FALLECIMIENTO-PARTICIPE.md`. Rama `omen1-fallecimiento
 | `saa.crd.accionFallecimiento` | Registrar el fallecimiento, su previa y el control de cierre de la devolución. Apagada: las rutas responden 409 `ACCION_NO_HABILITADA` y la devolución no agrega avisos. |
 | `saa.crd.sepelioUnico` | `/rvsg` no deja registrar una segunda recepción vigente del mismo fallecido (409 `SEPELIO_YA_REGISTRADO`). Apagada: como hoy. |
 | `saa.crd.fallecimiento.congelarPrestamos` | El congelamiento de interés y mora a la fecha del deceso (§2); ver «Congelamiento». |
+| `saa.crd.fallecimiento.garanteSaldoVivo` | La reanudación del devengo (`PRSTFCRN`, DDL 437) y el tratamiento `GARANTE_SALDO_VIVO` del faltante (el préstamo queda vivo a cargo del garante). Exige `congelarPrestamos` y `accionFallecimiento`. |
 | `saa.crd.fallecimiento.cuentaPorCobrarHerederos` | El faltante que ni lo recibido ni la cuenta individual cubren pasa a la cuenta por cobrar a los herederos y el préstamo se cancela igual (§6 del diseño; exige además `accionFallecimiento`). **Apagada: ese faltante hace que el registro no se pueda aprobar** (`FLUJO_NO_DISPONIBLE`). |
 
 ## Antes del EAR
@@ -31,6 +32,13 @@ Una columna y cuatro puntos que leen la **misma fecha efectiva** (`ReglaCongelam
 - **Cierre histórico:** un corte anterior al deceso no ve el congelamiento (`LEAST(corte, PRSTFCCG) = corte` y ninguna cuota hasta el corte vence después del deceso): idéntico a hoy.
 - **No se toca:** la provisión de **cartera** por banda de días vencidos (el capital sigue vencido y envejece por cuota: ~30 días por mes y una cuota más cada mes hasta que llegue el desgravamen; la decide el contador), ni el capital.
 - **El interés corrido de la cuota en curso** (entre su último vencimiento y el deceso) **no lo devenga el cierre**: entra por la **precancelación a la fecha del deceso** al aplicar el desgravamen (`calcularDesgloseConceptos(idPrestamo, fechaDeceso)` = capital + interés hasta esa fecha), igual que cualquier precancelación.
+
+### Reanudación del devengo (R1, garante con saldo vivo): `saa.crd.fallecimiento.garanteSaldoVivo` (apagada)
+
+Para el préstamo que **no se cancela** y queda vivo a cargo del garante (decisión del líder: con intereses y mora, **sin retroactivo**). Una columna nueva, `CRD.PRST.PRSTFCRN` (fecha de reanudación, DDL **437**, antes del EAR). **El período `[PRSTFCCG, PRSTFCRN)` queda congelado para siempre y `PRSTFCCG` no se borra nunca**; desde `PRSTFCRN` el devengo corre normal (sin gracia). Todo está en `ReglaCongelamientoFallecido` y en los mismos sitios que ya la usan (mora Java y SQL, interés del cierre y de la provisión, precancelación):
+- **Días de mora de una cuota** = días entre su vencimiento y el corte **menos** los que caen dentro del período congelado (una cuota que venció dentro del período cuenta desde `PRSTFCRN`).
+- **Interés de la cuota:** se condona si su vencimiento cae en `(PRSTFCCG, PRSTFCRN]`; la primera cuota que vence después de reanudar devenga completa (simplificación, a confirmar con el contador).
+- **Apagada, o con `PRSTFCRN` nula, todo es EXACTAMENTE como antes** (el SQL es la misma cadena; lo prueba `correr-pruebas-congelamiento.sh`). Exige además `congelarPrestamos`.
 
 ## Desgravamen de la aseguradora (§1.2)
 **Hecho (solo lectura):** `GET /rest/prst/{id}/previaDesgravamen?valor=` (con `saa.crd.accionFallecimiento` encendida): el préstamo tiene que estar vivo y su partícipe registrado como fallecido. Calcula el **valor a la fecha del deceso** (la precancelación a esa fecha: capital + interés hasta esa fecha, sin mora si el préstamo está congelado) y reparte lo recibido (`valor`) así, con `ReglaDesgravamenFallecimiento`:

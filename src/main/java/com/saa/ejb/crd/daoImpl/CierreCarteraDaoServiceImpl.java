@@ -199,15 +199,16 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
     private static String condonado(LocalDate corte) {
         // Fallecimiento (apagada): se une con OR la condición de cuota posterior al deceso (rige la fecha más temprana).
         boolean fallecido = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.activa();
+        boolean reanuda = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.reanudacionActiva();
         if (corte == null) {
-            return com.saa.ejb.crd.service.ReglaCongelamientoFallecido.conInteresCondonadoExtra(CONDONADO_INTERES_PLAZO_VENCIDO, fallecido);
+            return com.saa.ejb.crd.service.ReglaCongelamientoFallecido.conInteresCondonadoExtra(CONDONADO_INTERES_PLAZO_VENCIDO, fallecido, reanuda);
         }
         return com.saa.ejb.crd.service.ReglaCongelamientoFallecido.conInteresCondonadoExtra(" (d.DTPRFCVN > ("
                 + "   SELECT MIN(v.PLVNFCCR) FROM CRD.PLVN v"
                 + "    WHERE v.PRSTCDGO = p.PRSTCDGO AND v.PLVNESTD IN ("
                 + DeclaracionPlazoVencido.ESTADO_DECLARADA + ", " + DeclaracionPlazoVencido.ESTADO_LIQUIDADA + ")"
                 + "      AND v.PLVNFCCR < :corteSig"
-                + " )) ", fallecido);
+                + " )) ", fallecido, reanuda);
     }
 
     /** Fija los parámetros de corte si la consulta es al corte. */
