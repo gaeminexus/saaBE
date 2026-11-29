@@ -200,6 +200,9 @@ public class PrestamoServiceImpl implements PrestamoService {
             prestamo.setReestructurado(existente.getReestructurado());
             prestamo.setEsNovacion(existente.getEsNovacion());
             prestamo.setMontoNovacion(existente.getMontoNovacion());
+            // K02 (P3-e1): con saa.prestamo.avaluoHipotecarioObligatorio (apagada) un guardado sin avaluo no borra el ya guardado.
+            prestamo.setValorGarantia(com.saa.ejb.crd.service.ReglaAvaluoHipotecario.aGuardar(prestamo.getValorGarantia(), existente.getValorGarantia(),
+                com.saa.ejb.crd.service.ReglaAvaluoHipotecario.activa()));
             Long estadoPrevio = existente.getIdEstado();
             boolean editableOriginal = estadoPrevio != null && (estadoPrevio == EstadoPrestamo.GENERADO
                 || estadoPrevio == EstadoPrestamo.PENDIENTE_DE_APROBACION);
@@ -482,6 +485,12 @@ public class PrestamoServiceImpl implements PrestamoService {
                 && (prestamo.getValorAsegurado() == null || prestamo.getValorAsegurado() <= 0.0)) {
             throw new IncomeException("Falta la suma asegurada del bien: sin ella no se registra la garantía"
                 + " en cuentas de orden");
+        }
+        // K02 (P3-e1): un hipotecario exige el avalúo del bien (valorGarantia) si saa.prestamo.avaluoHipotecarioObligatorio está encendida (apagada: como hoy).
+        String errorAvaluo = com.saa.ejb.crd.service.ReglaAvaluoHipotecario.errorAlAprobar(tipoPrestamoNombre, prestamo.getValorGarantia(),
+            com.saa.ejb.crd.service.ReglaAvaluoHipotecario.activa());
+        if (errorAvaluo != null) {
+            throw new IncomeException(errorAvaluo);
         }
 
         // B2: capacidad de pago (≤ 50 % de la remuneración) y cupo (≤ 100 % de la cuenta individual) bloquean la

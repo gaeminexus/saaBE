@@ -1184,7 +1184,14 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
 
         // K7: universo del acuerdo, decidido por PRSTIDST — nunca ESPSCDGO.
         Long idEstado = prestamo.getIdEstado();
-        if (idEstado == null || (idEstado != EstadoPrestamo.EN_MORA
+        if (com.saa.ejb.crd.service.ReglaAcuerdoVigentes.esVigenteAdmitido(idEstado, com.saa.ejb.crd.service.ReglaAcuerdoVigentes.activa())) {
+            // D15 (a) (P3-e1): con saa.acuerdo.vigentesYGarante el acuerdo tambien aplica a un prestamo VIGENTE, con motivo obligatorio y marca de rastro en la observacion.
+            String errorMotivo = com.saa.ejb.crd.service.ReglaAcuerdoVigentes.errorDeMotivo(solicitud.getObservacion());
+            if (errorMotivo != null) {
+                throw new IncomeException(errorMotivo);
+            }
+            solicitud.setObservacion(com.saa.ejb.crd.service.ReglaAcuerdoVigentes.observacionMarcada(solicitud.getObservacion()));
+        } else if (idEstado == null || (idEstado != EstadoPrestamo.EN_MORA
                 && idEstado != EstadoPrestamo.DE_PLAZO_VENCIDO)) {
             throw new IncomeException("El préstamo " + solicitud.getIdPrestamo() + " está en estado "
                     + idEstado + "; un acuerdo de condonación solo aplica a préstamos EN_MORA ("
