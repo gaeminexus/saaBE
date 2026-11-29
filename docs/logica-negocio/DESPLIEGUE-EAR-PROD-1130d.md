@@ -1,0 +1,109 @@
+# Despliegue del EAR prod-1130d (EAR final)
+
+omen-saa-1-arb · 2026-11-29
+
+## 1. Qué es
+
+- **saaBE:** rama `ear/prod-1130d` = `3a72f640`. Es la punta de `ear/siguiente` e incluye todo `ear/prod-1130b` (que nunca se desplegó) más los arreglos de su regresión y los lotes del 29-nov.
+- **saaFE:** `main` = `7d27d79`.
+- **Carpeta:** `F:\ears\asoprep\prod-1130d\` con `SaaEAR.ear`, `saaBE.war`, `SaaFE.war`, `partes\` y `scripts\` (con `LEEME.txt`).
+- **SHA-256:** EAR `64748FB3…03EEED`, saaBE.war `2E2E2AEA…9052D9`, SaaFE.war `0583217D…83504C`.
+- **Verificado:** `mvn -q compile` y las 52 suites de `tools/pruebas` en verde; `ng build --configuration production` sin errores. Nada corrió contra Oracle ni contra un WildFly: eso lo confirma la regresión.
+- **No lleva** C19b ni el lote VCN que están solo en `main` (D-187).
+
+## 2. Qué trae, respecto de prod-1127
+
+**De prod-1130 / prod-1130b** (sin desplegar hasta hoy): pedidos L-1 a L-12 y N-1 a N-15 del cuadre, con los cinco arreglos de la regresión de prod-1130.
+
+**Arreglos de la regresión de prod-1130b:**
+- regla «Carácter fuera de ASCII» de las G sin rango de regex (`ORA-12728` con `NLS_SORT=SPANISH`), y el fallo técnico de una regla toma el nivel de su regla;
+- `ESFO_VS_B17` reagrupa por el mapeo cuenta→renglón del B17 y queda en ADVERTENCIA.
+
+**Lotes nuevos:**
+
+| Lote | Qué hace |
+|---|---|
+| C49e | El paso ④ lee el estado de la cuota al corte |
+| L-23c | Los reversos de provisión de mora leen el saldo a su fecha |
+| C25-auto | Novedad C25 automática en N-4b, N-14 y C52 |
+| #20 | Motor de nómina: cabecera desde el detalle, provisión sin concepto rechazada, novedad sin contrato rechazada, aprobación separada con permiso |
+| #21 | Factura del TXT «No aceptada» y control informativo |
+| #23 | Banderas del alta del contrato en «S» |
+| Exclusión | Un excluido sigue excluido al recalcular; «Reincorporar»; el recálculo individual actualiza la cabecera y el IESS |
+| Robustez | Variación del IESS y controles B17-G sin rollback-only |
+| Tildes / L56 | Lector Petro UTF-8/ISO-8859-1, G en ASCII, observaciones por bytes |
+| Jubilados | `JUBILADOS_CUENTA_VS_MODULO` y `CJBM_VS_B17_G44` por la plantilla 42 |
+| Prioridad 3 de la auditoría | A16, A16b, A21, C19, D11/D16 (fase 1, solo vista previa), D14, D15 (a y b), D18, E04, K01, K02, K03, F04, F05, F06, G04, G05, G09, G11, H04, H05, H06, I15, I30 |
+
+## 3. Scripts
+
+Ver `scripts\LEEME.txt`.
+- **Obligatorios antes del WAR:** 00 a 05.
+- **Semillas recomendadas:** 06 a 08.
+- **El resto** son de solo lectura o se corren antes de encender su propiedad.
+
+## 4. Propiedades
+
+Todas nacen **apagadas** (o sin valor) y se encienden una por una, después de la regresión.
+
+**Fijas para la base unificada:**
+- `saa.esfo.alternoSituacion=1`
+- `saa.esfo.alternoResultados=3`
+
+**Ya listadas en prod-1130b:**
+- `saa.cierres.candadoCierre`;
+- `saa.cartera.*`: `bloqueoCuotas7SinFecha`, `bloqueoAportesSinAsiento`, `provisionRedondeadaPorOperacion`, `topeNeteoSinExplicar` (500 en el pase), `toleranciaBandas`, `objetivo1402Plantilla`, `repartoTopeMoraCompleto` (NO encender: deja −206,78 en 1.4.02 − 1.4.99.05);
+- `saa.aportes.control21NivelError`;
+- `saa.semaforo.cjbmNivelError`;
+- `saa.bancos.semaforoContraConciliacion`;
+- `saa.rpr.*`: `g44JubiladosAlCorte`, `g45PendienteRequiereAcuse`, `g49ContraPresentadas`, `gSoloAscii`, `gTransliterarAscii`;
+- `saa.pensiones.reversoDevengoAlRechazar`;
+- `saa.pagoAportes.prelacionCesantiaEstricta`;
+- `saa.cxp.centroCostoObligatorio`;
+- `saa.sri.sustentoSinCentroCosto02`, `saa.sri.retencionSustentoDeLaFactura`;
+- `saa.rhh.bajaProvisionTopePorEmpleado` (nace en AVISO).
+
+**Nuevas en este EAR:**
+
+| Propiedad | Para qué | Antes de encender |
+|---|---|---|
+| `saa.cartera.devengoEstadoCuotaAlCorte` | C49e | Solo para cierres nuevos: los meses ya cerrados tienen D206 |
+| `saa.cartera.reversoCobroSaldoALaFecha` | L-23c | El cuadre confirmó la causa. Encender después de la regresión |
+| `saa.semaforo.esfoNivelError` | ESFO_VS_B17 en ERROR | — |
+| `saa.novedades.c25Automatica` | C25-auto | — |
+| `saa.rhh.aprobacionNovedadSeparada` | Aprobación separada de novedades | Script 23 y permiso asignado por pantalla |
+| `saa.rhh.permisoAprobarNovedad` | Sin valor = 1572 | — |
+| `saa.rhh.fechaArranqueSaa` | Corte de H05; por defecto 2025-06-01, confirmado por el usuario | — |
+| `saa.rhh.liquidacionExternaContraProvisionTraida` | H05 | Scripts 20, 21 y 22 |
+| `saa.contabilidad.rechazarSinFechaNegocio` | A16 | — |
+| `saa.devolucionAporte.fechaContableAnulacion` | A16b | — |
+| `saa.periodos.toleraMayorizacionColgante` | A21 | — |
+| `saa.aportes.cruceMapaUnico` | E04 | Script 15 |
+| `saa.acuerdo.vigentesYGarante` | D15 | Script 04 |
+| `saa.prestamo.avaluoHipotecarioObligatorio` | K02 | — |
+| `saa.garantia.pasaAlNuevoEnSustitucion` | K01 | — |
+| `saa.reestructuracion.pagare` | K03 | Script 16. En prendarios e hipotecarios falta que contabilidad defina las cuentas de orden |
+| `saa.mora.respetarMoraPagada` | C19 | — |
+| `saa.precancelacion.excedentePorComponente` | D14 | — |
+| `saa.cobros.mensajeImpedimentoCascada` | D11/D16 fase 1 | — |
+| `saa.petro.descuentoIndebido` | D18 | Script 17. **Confirmar con el contador la dirección del asiento del pago de más** |
+| `saa.pensiones.contraMovimientoFechaHecho` | F04 | — |
+| `saa.pensiones.reproceso.pagoAntesDelDevengo` | F05 | — |
+| `saa.pensiones.reproceso.topeFondo` | F06 | Verificar en producción la línea de la plantilla 40, papel 3 (script 06) |
+| `saa.conciliacion.reglasD054` | G09 y H04 | — |
+
+**Nunca** definir `saa.cartera.ajusteUltimoRecurso`.
+
+## 5. Prueba de regresión que pide este EAR
+
+1. Lo mismo de la regresión de prod-1130b (julio, base v9), con el candado encendido: G de julio en estado completo y cierre.
+2. C49e: re-procesar un mes sin D206 con la propiedad encendida; el D206 de PH debe bajar a casi cero y las bandas y la provisión no deben moverse.
+3. L-23c encendida: 65646 y 64522 sin provisión de mora negativa en un cierre nuevo.
+4. Humo de las pantallas nuevas:
+   - «No aceptada» (#21);
+   - aprobar novedades y reincorporar (#20);
+   - liquidación de ex trabajadores con las dos partes (H05);
+   - descuento indebido en una carga (D18);
+   - vista previa al anular y al abonar (D11/D16);
+   - acuerdo con aportes del garante (D15);
+   - Q01 y el paquete .zip (I30).
