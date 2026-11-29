@@ -277,6 +277,7 @@ public class PrestamoRest {
     public Response put(Prestamo registro) {
         System.out.println("LLEGA AL SERVICIO PUT DE Prestamo");
         try {
+            conservarEstado(registro);
             Prestamo resultado = prestamoService.saveSingle(registro);
             return Response.status(Response.Status.OK)
                     .entity(resultado)
@@ -309,6 +310,7 @@ public class PrestamoRest {
     public Response post(Prestamo registro) {
         System.out.println("LLEGA AL SERVICIO POST DE Prestamo");
         try {
+            conservarEstado(registro);
             Prestamo resultado = prestamoService.saveSingle(registro);
             return Response.status(Response.Status.CREATED)
                     .entity(resultado)
@@ -685,6 +687,24 @@ public class PrestamoRest {
      * 422 con {@code mensaje} (API-REESTRUCTURACION-NOVACION.md §3). El resto de los guardados
      * conserva su comportamiento de siempre.
      */
+    /**
+     * saa.crd.estadoSoloPorAcciones (apagada): con el prestamo ya existente, el estado (PRSTIDST, ESPSCDGO) y el idAsoprep del
+     * cuerpo se ignoran y se conserva lo guardado; el estado cambia por aprobar, rechazar, anular, desembolsar, cobros o mora.
+     */
+    private void conservarEstado(Prestamo registro) throws Throwable {
+        if (registro == null || registro.getCodigo() == null || !com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
+            return;
+        }
+        Prestamo guardado = prestamoDaoService.find(new Prestamo(), registro.getCodigo());
+        boolean existe = guardado != null;
+        registro.setIdEstado(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "PRST", registro.getCodigo(), "idEstado", registro.getIdEstado(),
+            existe ? guardado.getIdEstado() : null));
+        registro.setEstadoPrestamo(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "PRST", registro.getCodigo(), "estadoPrestamo",
+            registro.getEstadoPrestamo(), existe ? guardado.getEstadoPrestamo() : null));
+        registro.setIdAsoprep(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "PRST", registro.getCodigo(), "idAsoprep", registro.getIdAsoprep(),
+            existe ? guardado.getIdAsoprep() : null));
+    }
+
     private boolean esRechazoDeSustitucion(Prestamo registro, Throwable e) {
         return registro != null && registro.getIdPrestamoOriginal() != null
                 && e instanceof com.saa.basico.util.IncomeException;

@@ -108,4 +108,21 @@ public interface EntidadService extends EntityService<Entidad>{
 	 */
 	Entidad saveSingle(Entidad entidad, String usuario) throws Throwable;
 
+
+	/**
+	 * Estados a los que se puede pasar un partícipe A MANO: los de la propiedad {@code saa.crd.estadosParticipeManuales}
+	 * (códigos alternos de CRD.ESPR) con su nombre. Cada elemento: {@code codigo}, {@code nombre}.
+	 */
+	java.util.List<java.util.Map<String, Object>> estadosManuales() throws Throwable;
+
+	/**
+	 * Cambio manual de estado (la única vía; el PUT genérico de ENTD ya no cambia el estado con
+	 * {@code saa.crd.estadoSoloPorAcciones} encendida). Solo hacia un estado de la lista de {@link #estadosManuales()} y no
+	 * desde uno con salida propia (2, 3, 5). Deja la bitácora en CRD.CMNT (motivo, usuario, fecha y de qué estado a cuál).
+	 *
+	 * @throws com.saa.basico.util.IncomeException {@code ESTADO_NO_MANUAL} (409), {@code PARAMETRO_INVALIDO} (400, falta el
+	 *         motivo) o {@code ESTADO_MANUAL_NO_HABILITADO} (409, con la propiedad apagada)
+	 */
+	Entidad cambiarEstadoManual(Long idEntidad, Long idEstado, String motivo, String usuario) throws Throwable;
+
 }

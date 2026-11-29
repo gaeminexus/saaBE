@@ -167,6 +167,7 @@ public class EntidadRest {
         System.out.println("LLEGA AL SERVICIO PUT");
         Response respuesta = null;
         try {
+            conservarEstado(registro);
             respuesta = Response.status(Response.Status.OK).entity(entidadService.saveFicha(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
             // U-2: usuario faltante o inexistente -> 400; no se procesó nada.
@@ -194,6 +195,7 @@ public class EntidadRest {
         System.out.println("LLEGA AL POST");
         Response respuesta = null;
         try {
+            conservarEstado(registro);
             respuesta = Response.status(Response.Status.OK).entity(entidadService.saveFicha(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
             // U-2: usuario faltante o inexistente -> 400; no se procesó nada.
@@ -459,4 +461,76 @@ public class EntidadRest {
         }
     }
 
+
+    /** saa.crd.estadoSoloPorAcciones (apagada): con el partícipe ya existente, el estado del cuerpo (ENTDIDST) se ignora. */
+    private void conservarEstado(Entidad registro) throws Throwable {
+        if (registro == null || registro.getCodigo() == null || !com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
+            return;
+        }
+        Entidad guardado = entidadDaoService.find(new Entidad(), registro.getCodigo());
+        boolean existe = guardado != null;
+        registro.setIdEstado(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "ENTD", registro.getCodigo(), "idEstado", registro.getIdEstado(),
+            existe ? guardado.getIdEstado() : null));
+    }
+
+    /** Estados a los que se puede pasar un partícipe a mano (propiedad saa.crd.estadosParticipeManuales): [{codigo, nombre}]. */
+    @GET
+    @Path("/estadosManuales")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response estadosManuales() {
+        System.out.println("LLEGA AL SERVICIO GET - ENTD estadosManuales");
+        try {
+            return Response.ok(entidadService.estadosManuales()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al obtener los estados manuales: " + e.getMessage())
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** Cuerpo de cambiarEstadoManual. */
+    public static class CambioEstadoManual {
+        public Long idEstado;
+        public String motivo;
+        public String usuario;
+    }
+
+    /**
+     * Cambio manual de estado: 200 con la entidad; 409 {@code ESTADO_NO_MANUAL} (el destino no está en la lista o el estado
+     * actual tiene salida propia) o {@code ESTADO_MANUAL_NO_HABILITADO}; 400 si falta el motivo o el usuario no es válido.
+     */
+    @POST
+    @Path("/{id}/cambiarEstadoManual")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response cambiarEstadoManual(@PathParam("id") Long id, CambioEstadoManual cuerpo) {
+        System.out.println("LLEGA AL SERVICIO POST - ENTD cambiarEstadoManual: " + id);
+        try {
+            CambioEstadoManual c = cuerpo != null ? cuerpo : new CambioEstadoManual();
+            return Response.ok(entidadService.cambiarEstadoManual(id, c.idEstado, c.motivo, c.usuario)).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException e) {
+            return respuestaEstadoManual(Response.Status.BAD_REQUEST.getStatusCode(), "No se puede procesar sin un usuario válido: " + e.getMotivo(), "USUARIO_INVALIDO");
+        } catch (com.saa.basico.util.IncomeException e) {
+            String mensaje = e.getMessage() != null ? e.getMessage() : "Error inesperado";
+            String codigo = mensaje.contains(":") ? mensaje.substring(0, mensaje.indexOf(':')).trim() : "";
+            int status = 422;
+            if ("PARAMETRO_INVALIDO".equals(codigo)) {
+                status = Response.Status.BAD_REQUEST.getStatusCode();
+            } else if ("ESTADO_NO_MANUAL".equals(codigo) || "ESTADO_MANUAL_NO_HABILITADO".equals(codigo)) {
+                status = Response.Status.CONFLICT.getStatusCode();
+            } else if ("PARTICIPE_NO_ENCONTRADO".equals(codigo)) {
+                status = Response.Status.NOT_FOUND.getStatusCode();
+            }
+            return respuestaEstadoManual(status, mensaje, codigo);
+        } catch (Throwable e) {
+            return respuestaEstadoManual(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), "Error al cambiar el estado: " + e.getMessage(), "");
+        }
+    }
+
+    private Response respuestaEstadoManual(int status, String mensaje, String codigo) {
+        java.util.Map<String, Object> cuerpo = new java.util.LinkedHashMap<>();
+        cuerpo.put("exito", Boolean.FALSE);
+        cuerpo.put("mensaje", mensaje);
+        cuerpo.put("error", codigo != null && !codigo.isEmpty() ? codigo : mensaje);
+        return Response.status(status).entity(cuerpo).type(MediaType.APPLICATION_JSON).build();
+    }
 }

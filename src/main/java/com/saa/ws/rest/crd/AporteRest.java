@@ -395,6 +395,7 @@ public class AporteRest {
     public Response put(Aporte registro) {
         System.out.println("LLEGA AL SERVICIO PUT - APORTE");
         try {
+            conservarEstado(registro);
             Aporte resultado = aporteService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
@@ -417,6 +418,7 @@ public class AporteRest {
     public Response post(Aporte registro) {
         System.out.println("LLEGA AL SERVICIO POST - APORTE");
         try {
+            conservarEstado(registro);
             Aporte resultado = aporteService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
@@ -685,5 +687,16 @@ public class AporteRest {
             return Response.status(e instanceof com.saa.basico.util.IncomeException ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR)
                     .entity("Error al recuperar el pago indebido: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
+    }
+
+    /** saa.crd.estadoSoloPorAcciones (apagada): con el aporte ya existente, el estado del cuerpo (APRTESTD) se ignora. */
+    private void conservarEstado(Aporte registro) throws Throwable {
+        if (registro == null || registro.getCodigo() == null || !com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
+            return;
+        }
+        Aporte guardado = aporteDaoService.find(new Aporte(), registro.getCodigo());
+        boolean existe = guardado != null;
+        registro.setEstado(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "APRT", registro.getCodigo(), "estado", registro.getEstado(),
+            existe ? guardado.getEstado() : null));
     }
 }

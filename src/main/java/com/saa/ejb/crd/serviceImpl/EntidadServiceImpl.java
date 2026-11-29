@@ -30,6 +30,12 @@ public class EntidadServiceImpl implements EntidadService {
     @EJB
     private EntidadDaoService entidadDaoService;
 
+    @EJB
+    private com.saa.ejb.crd.dao.EstadoParticipeDaoService estadoParticipeDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.ComentarioDaoService comentarioDaoService;
+
     /** Mínimo de aportes (meses) para ser elegible como miembro. */
     private static final Long MINIMO_APORTES_ELEGIBLE = 90L;
 
@@ -220,4 +226,66 @@ public class EntidadServiceImpl implements EntidadService {
 		entidadDaoService.save(entidad, entidad.getCodigo());
 	}
 
+
+	@Override
+	public java.util.List<java.util.Map<String, Object>> estadosManuales() throws Throwable {
+		System.out.println("estadosManuales - Entidad");
+		java.util.List<java.util.Map<String, Object>> lista = new java.util.ArrayList<>();
+		java.util.List<Long> permitidos = com.saa.ejb.crd.service.ReglaEstadoManualParticipe.permitidos();
+		if (permitidos.isEmpty()) {
+			return lista;
+		}
+		java.util.Map<Long, String> nombres = new java.util.HashMap<>();
+		for (com.saa.model.crd.EstadoParticipe estado : estadoParticipeDaoService.selectAll(NombreEntidadesCredito.ESTADO_PARTICIPE)) {
+			if (estado.getCodigoExterno() != null) {
+				nombres.put(estado.getCodigoExterno(), estado.getNombre());
+			}
+		}
+		for (Long codigo : permitidos) {
+			java.util.Map<String, Object> fila = new java.util.LinkedHashMap<>();
+			fila.put("codigo", codigo);
+			fila.put("nombre", nombres.containsKey(codigo) ? nombres.get(codigo) : "Estado " + codigo);
+			lista.add(fila);
+		}
+		return lista;
+	}
+
+	@Override
+	public Entidad cambiarEstadoManual(Long idEntidad, Long idEstado, String motivo, String usuario) throws Throwable {
+		System.out.println("cambiarEstadoManual - Entidad: " + idEntidad + " -> " + idEstado + " - usuario: " + usuario);
+		usuario = usuarioValidacionService.validar(usuario);
+		if (idEntidad == null) {
+			throw new IncomeException("PARAMETRO_INVALIDO: el partícipe es obligatorio");
+		}
+		if (motivo == null || motivo.trim().isEmpty()) {
+			throw new IncomeException("PARAMETRO_INVALIDO: el motivo es obligatorio");
+		}
+		if (!com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
+			throw new IncomeException("ESTADO_MANUAL_NO_HABILITADO: el cambio manual de estado no está habilitado ("
+				+ com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.PROPIEDAD + " apagada: el estado se cambia por la ficha, como hasta ahora).");
+		}
+		Entidad entidad = entidadDaoService.find(new Entidad(), idEntidad);
+		if (entidad == null) {
+			throw new IncomeException("PARTICIPE_NO_ENCONTRADO: no existe el partícipe " + idEntidad);
+		}
+		Long origen = entidad.getIdEstado();
+		String error = com.saa.ejb.crd.service.ReglaEstadoManualParticipe.errorDeCambio(origen, idEstado,
+			com.saa.ejb.crd.service.ReglaEstadoManualParticipe.permitidos());
+		if (error != null) {
+			throw new IncomeException(error);
+		}
+		entidad.setIdEstado(idEstado);
+		entidad = saveSingle(entidad, usuario);
+		// Bitacora sin tabla nueva: un comentario del partícipe (CMNT) con el motivo, el usuario, la fecha y el cambio.
+		com.saa.model.crd.Comentario bitacora = new com.saa.model.crd.Comentario();
+		bitacora.setEntidad(entidad);
+		bitacora.setFecha(LocalDateTime.now());
+		bitacora.setFuncionario(usuario);
+		bitacora.setEstadoTexto("CAMBIO MANUAL DE ESTADO " + origen + " -> " + idEstado);
+		String texto = "Cambio manual de estado del partícipe de " + origen + " a " + idEstado + ". Motivo: " + motivo.trim();
+		bitacora.setObservacion(texto.length() > 2000 ? texto.substring(0, 2000) : texto);
+		bitacora.setEstado(1L);
+		comentarioDaoService.save(bitacora, null);
+		return entidad;
+	}
 }
