@@ -102,3 +102,19 @@ Además:
 
 - Un registro de siniestros por aseguradora. La aseguradora sigue como texto, como hoy en seguros. Si hace falta un seguimiento de «lo que la aseguradora debe», sale de los préstamos congelados sin desgravamen aplicado, en un reporte.
 - El FE va después del BE, igual que siempre.
+
+## 6. Decisión del líder sobre el faltante (2026-11-29): reemplaza la condonación del §1.2
+
+**El préstamo se precancela con el pago de la aseguradora y la cuenta individual** (cesantía y después jubilación,
+sin tocar los rendimientos). **Si eso no alcanza, la diferencia pasa a una cuenta por cobrar a los herederos.** Ya
+no se condona.
+
+- Al aprobar el DSFL, el préstamo queda cancelado y el faltante se registra como cuenta por cobrar a los herederos
+  (asiento: cuenta por cobrar a herederos contra préstamos por cobrar, por plantilla y aux1; la cuenta la da el
+  contador).
+- La cuenta por cobrar tiene su saldo y su seguimiento, y se cobra después: cuando los herederos pagan, se registra el
+  pago (banco contra la cuenta por cobrar).
+- Desaparecen la condonación, la provisión de cartera, la línea 88, el límite de condonación y la decisión escrita de
+  este flujo. El acuerdo de condonación de siempre no se toca.
+- **Pendiente del líder:** si la cuenta por cobrar se compensa con lo que se entrega a los herederos (sepelio o
+  excedente) antes de pagárselo.
