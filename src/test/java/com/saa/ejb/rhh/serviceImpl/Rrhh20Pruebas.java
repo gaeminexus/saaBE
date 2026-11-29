@@ -27,6 +27,8 @@ import com.saa.model.rhh.ConceptoNomina;
 import com.saa.model.rhh.ContratoEmpleado;
 import com.saa.model.rhh.Empleado;
 import com.saa.model.rhh.NovedadNomina;
+import com.saa.model.rhh.Nomina;
+import com.saa.model.rhh.ResultadoCalculoNomina;
 import com.saa.model.rhh.ParametroNomina;
 import com.saa.model.rhh.PeriodoNomina;
 import com.saa.model.rhh.ProvisionNomina;
@@ -589,7 +591,118 @@ public class Rrhh20Pruebas {
         }
     }
 
+    // ---------------------------------------------------------------- excluida: recalcular la respeta
+
+    static Nomina nominaEstado(long idEmpleado, long estado) {
+        Nomina n = new Nomina();
+        n.setCodigo(900L + idEmpleado);
+        n.setEmpleado(empleado(idEmpleado));
+        n.setEstado(estado);
+        n.setTotalIngresos(0.0);
+        n.setObservacion("Excluido por alguien: motivo");
+        return n;
+    }
+
+    static ProcesoNominaServiceImpl procesoBase(PeriodoNomina periodo, List<ContratoEmpleado> contratos, Map<Long, Nomina> nominas, List<String> escrituras,
+            long enDetalle) throws Exception {
+        ParametroNomina prnm = new ParametroNomina();
+        prnm.setDiasMes(30);
+        prnm.setSbu(470.0);
+        ConceptoNomina c = new ConceptoNomina();
+        c.setCodigo(1L);
+        ProcesoNominaServiceImpl s = new ProcesoNominaServiceImpl();
+        poner(s, "em", falso(jakarta.persistence.EntityManager.class, (n, a) -> null));
+        poner(s, "usuarioValidacionService", falso(UsuarioValidacionService.class, (n, a) -> n.equals("validar") ? a[0] : null));
+        poner(s, "periodoNominaDaoService", falso(PeriodoNominaDaoService.class, (n, a) -> {
+            if (n.equals("selectById")) return periodo;
+            if (n.equals("save")) return a[0];
+            return null;
+        }));
+        poner(s, "parametroNominaDaoService", falso(ParametroNominaDaoService.class, (n, a) -> n.equals("selectByAnio") ? prnm : null));
+        poner(s, "conceptoNominaDaoService", falso(ConceptoNominaDaoService.class, (n, a) -> {
+            if (n.equals("selectActivosByEmpresa")) { List<ConceptoNomina> l = new ArrayList<>(); l.add(c); return l; }
+            return null;
+        }));
+        poner(s, "contratoEmpleadoDaoService", falso(ContratoEmpleadoDaoService.class, (n, a) -> n.equals("selectActivosEnPeriodo") ? contratos : null));
+        poner(s, "provisionNominaDaoService", falso(ProvisionNominaDaoService.class, (n, a) -> {
+            if (n.startsWith("elimina")) escrituras.add("provisiones:" + n);
+            return null;
+        }));
+        poner(s, "reglonNominaDaoService", falso(com.saa.ejb.rhh.dao.ReglonNominaDaoService.class, (n, a) -> {
+            if (n.startsWith("elimina") || n.equals("save")) escrituras.add("renglones:" + n);
+            return null;
+        }));
+        poner(s, "nominaDaoService", falso(NominaDaoService.class, (n, a) -> {
+            if (n.equals("selectByPeriodoYEmpleado")) return nominas.get(a[1]);
+            if (n.equals("save")) { escrituras.add("nomina:save"); return a[0]; }
+            if (n.equals("sumasByPeriodo")) return new Object[] { 0.0, 0.0, 0.0, 0.0, Long.valueOf(enDetalle) };
+            return null;
+        }));
+        return s;
+    }
+
+    static ContratoEmpleado contratoDe(long idEmpleado) {
+        ContratoEmpleado c = new ContratoEmpleado();
+        c.setCodigo(50L + idEmpleado);
+        c.setEmpleado(empleado(idEmpleado));
+        return c;
+    }
+
+    static void pruebasExcluida() throws Throwable {
+        System.out.println("(excluida) recalcular respeta la nomina EXCLUIDA");
+        PeriodoNomina periodo = periodo(10L, 1L, Long.valueOf(3));
+        Nomina excluida = nominaEstado(5L, 6L);
+
+        Map<Long, Nomina> nominas = new HashMap<>();
+        nominas.put(5L, excluida);
+        List<String> escrituras = new ArrayList<>();
+        List<ContratoEmpleado> contratos = new ArrayList<>();
+        contratos.add(contratoDe(5L));
+        ResultadoCalculoPeriodo r = procesoBase(periodo, contratos, nominas, escrituras, 0L).calcularPeriodo(10L, "u");
+        verifica("calcularPeriodo: el excluido no cuenta en procesados ni en conError", r.getEmpleadosProcesados() == 0 && r.getEmpleadosConError() == 0);
+        verifica("sin errores ni aviso de conteo (sumasByPeriodo no cuenta las EXCLUIDA: 0 en el detalle, 0 procesados)", r.getErrores().isEmpty());
+        verifica("no se escribio ninguna nomina ni renglon: la NMNA queda intacta", escrituras.stream().noneMatch(e -> e.startsWith("nomina") || e.startsWith("renglones")));
+        verifica("la NMNA sigue EXCLUIDA, con totales en 0 y su observacion", Long.valueOf(6L).equals(excluida.getEstado()) && excluida.getTotalIngresos() == 0.0
+                && excluida.getObservacion().startsWith("Excluido por"));
+        verifica("el borrado inicial de provisiones es el del periodo completo (un excluido no tiene ninguna: excluirEmpleado las borro)",
+                escrituras.contains("provisiones:eliminaByPeriodo"));
+
+        Map<Long, Nomina> normales = new HashMap<>();
+        normales.put(6L, nominaEstado(6L, 2L));
+        List<ContratoEmpleado> contratos2 = new ArrayList<>();
+        contratos2.add(contratoDe(6L));
+        ResultadoCalculoPeriodo r2 = procesoBase(periodo, contratos2, normales, new ArrayList<>(), 1L).calcularPeriodo(10L, "u");
+        verifica("un contrato no excluido NO se salta (entra a calculaContrato: con los falsos falla dentro y cuenta en conError, como hoy)", r2.getEmpleadosConError() == 1);
+
+        Map<Long, Nomina> mezcla = new HashMap<>();
+        mezcla.put(5L, excluida);
+        mezcla.put(6L, nominaEstado(6L, 2L));
+        List<ContratoEmpleado> contratos3 = new ArrayList<>();
+        contratos3.add(contratoDe(5L));
+        contratos3.add(contratoDe(6L));
+        ResultadoCalculoPeriodo r3 = procesoBase(periodo, contratos3, mezcla, new ArrayList<>(), 1L).calcularPeriodo(10L, "u");
+        verifica("con un excluido y otro que falla: solo el segundo cuenta (conError 1, procesados 0)", r3.getEmpleadosConError() == 1 && r3.getEmpleadosProcesados() == 0);
+
+        List<String> esc4 = new ArrayList<>();
+        IncomeException ex = null;
+        try {
+            procesoBase(periodo, contratos, nominas, esc4, 0L).recalcularEmpleado(10L, 5L, true, "u");
+        } catch (IncomeException x) {
+            ex = x;
+        }
+        verifica("recalcularEmpleado de un excluido: IncomeException con el mensaje del diseno", ex != null
+                && ex.getMessage().equals("El colaborador esta excluido de este periodo y no se recalcula."));
+        verifica("y ANTES de borrar nada: ni provisiones, ni renglones, ni nomina", esc4.isEmpty());
+
+        ResultadoCalculoNomina rn = new ResultadoCalculoNomina();
+        rn.getAdvertencias().add("ya habia una");
+        ProcesoNominaServiceImpl.agregaAvisoDeExcluido(rn);
+        verifica("simular agrega el aviso a las advertencias sin perder las que ya habia", rn.getAdvertencias().size() == 2
+                && rn.getAdvertencias().get(1).contains("excluido de este periodo"));
+    }
+
     public static void main(String[] args) throws Throwable {
+        pruebasExcluida();
         pruebas9();
         pruebas17();
         pruebas18();

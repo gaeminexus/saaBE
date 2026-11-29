@@ -380,6 +380,12 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 
 		for (ContratoEmpleado contrato : contratos) {
 			try {
+				// Una nomina EXCLUIDA (excluirEmpleado) se respeta: no se recalcula ni cuenta en procesados ni en conError. Sigue con su estado, sus
+				// totales en 0 y su observacion. Antes calculaContrato la reusaba y la ponia en CALCULADA: la exclusion duraba hasta el siguiente calculo.
+				if (contrato.getEmpleado() != null && estaExcluida(idPeriodoNomina, contrato.getEmpleado().getCodigo())) {
+					System.out.println("calcularPeriodo: se salta al empleado " + contrato.getEmpleado().getCodigo() + ", excluido del periodo.");
+					continue;
+				}
 				Nomina nomina = calculaContrato(periodo, contrato, prnm, conceptos, usuario, true, true, null);
 				generaVariacionIess(periodo, contrato, nomina, prnm, usuario, errores);
 				procesados++;
@@ -511,6 +517,10 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 
 		PeriodoNomina periodo = recuperaPeriodo(idPeriodoNomina);
 		exigeEstadoCalculable(periodo);
+		// Antes de borrar nada: un excluido no se recalcula (la unica forma de deshacer la exclusion no existe todavia).
+		if (estaExcluida(idPeriodoNomina, idEmpleado)) {
+			throw new IncomeException("El colaborador esta excluido de este periodo y no se recalcula.");
+		}
 
 		Long idEmpresa = periodo.getEmpresa().getCodigo();
 		Integer anio = Integer.valueOf(periodo.getFechaFin().getYear());
@@ -549,7 +559,33 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		// persistir = false: no se toca la base, es solo previsualizacion.
 		List<ReglonNomina> renglones = new ArrayList<ReglonNomina>();
 		Nomina nomina = calculaContrato(periodo, contrato, prnm, conceptos, usuario, false, false, renglones);
-		return armaResultado(nomina, renglones);
+		ResultadoCalculoNomina resultado = armaResultado(nomina, renglones);
+		// La simulacion no escribe, asi que no rompe la exclusion; solo se avisa que el calculo del periodo no incluira a este colaborador.
+		if (contrato.getEmpleado() != null && estaExcluida(idPeriodoNomina, contrato.getEmpleado().getCodigo())) {
+			agregaAvisoDeExcluido(resultado);
+		}
+		return resultado;
+	}
+
+	/** Agrega a las advertencias de la simulacion el aviso de que el colaborador esta excluido del periodo. */
+	static void agregaAvisoDeExcluido(ResultadoCalculoNomina resultado) {
+		List<String> avisos = new ArrayList<String>();
+		if (resultado.getAdvertencias() != null) {
+			avisos.addAll(resultado.getAdvertencias());
+		}
+		avisos.add("El colaborador esta excluido de este periodo: el calculo del periodo no lo incluira.");
+		resultado.setAdvertencias(avisos);
+	}
+
+	/**
+	 * @param idPeriodoNomina	: Id del periodo
+	 * @param idEmpleado		: Id del empleado
+	 * @return					: true si el empleado tiene en el periodo una nomina en estado EXCLUIDA (nominaDaoService no lanza por «sin fila»: devuelve null)
+	 * @throws Throwable		: Excepcion
+	 */
+	private boolean estaExcluida(Long idPeriodoNomina, Long idEmpleado) throws Throwable {
+		Nomina nomina = nominaDaoService.selectByPeriodoYEmpleado(idPeriodoNomina, idEmpleado);
+		return nomina != null && Long.valueOf(RhhEstadoNomina.EXCLUIDA).equals(nomina.getEstado());
 	}
 
 	// =====================================================================
