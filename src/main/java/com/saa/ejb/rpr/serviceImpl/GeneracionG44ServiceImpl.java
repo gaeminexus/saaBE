@@ -169,19 +169,8 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
                 
                 if (hist.getFechaJubilacion() != null) {
                     String rawFecha = hist.getFechaJubilacion().trim();
-                    java.time.format.DateTimeFormatter[] formatos = {
-                        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd"),
-                        java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"),
-                        java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"),
-                        java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd"),
-                        java.time.format.DateTimeFormatter.ofPattern("MM/dd/yyyy"),
-                        java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"),
-                        java.time.format.DateTimeFormatter.ofPattern("d-M-yyyy")
-                    };
-                    for (java.time.format.DateTimeFormatter fmt : formatos) {
-                        try { fechaJubilacion = LocalDate.parse(rawFecha, fmt); break; }
-                        catch (Exception ex) { /* siguiente formato */ }
-                    }
+                    // L-6: el parser se extrajo a parsearFechaJubilacion (mismo comportamiento) para que DatosFaltantesGServiceImpl lo use.
+                    fechaJubilacion = parsearFechaJubilacion(hist.getFechaJubilacion(), FORMATOS_JUBILADOS);
                     if (fechaJubilacion == null) {
                         System.out.println("G44 - fechaJubilacion no parseable para cedula: "
                             + entidad.getNumeroIdentificacion() + " valor en BD: [" + rawFecha + "]");
@@ -314,19 +303,7 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
                 // Parsear fechaJubilacion
                 LocalDate fechaJubilacion = null;
                 if (hist.getFechaJubilacion() != null) {
-                    String rawFecha = hist.getFechaJubilacion().trim();
-                    java.time.format.DateTimeFormatter[] formatos = {
-                        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd"),
-                        java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"),
-                        java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"),
-                        java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd"),
-                        java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"),
-                        java.time.format.DateTimeFormatter.ofPattern("d-M-yyyy")
-                    };
-                    for (java.time.format.DateTimeFormatter fmt : formatos) {
-                        try { fechaJubilacion = LocalDate.parse(rawFecha, fmt); break; }
-                        catch (Exception ex) { /* siguiente formato */ }
-                    }
+                    fechaJubilacion = parsearFechaJubilacion(hist.getFechaJubilacion(), FORMATOS_EXJUBILADOS);
                 }
 
                 // Regla fecha jubilacion nula:
@@ -373,6 +350,46 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
 
         System.out.println("G44 generado TOTAL con " + contador + " registros");
         return contador;
+    }
+
+    /**
+     * Formatos de fecha de jubilación del histórico para los JUBILADOS vigentes (estado JUBILADO_COMPLEMENTARIO): 7, en este orden.
+     * L-6: extraídos sin cambios; el primero que parsea gana.
+     */
+    static final java.time.format.DateTimeFormatter[] FORMATOS_JUBILADOS = {
+        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd"),
+        java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"),
+        java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"),
+        java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd"),
+        java.time.format.DateTimeFormatter.ofPattern("MM/dd/yyyy"),
+        java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"),
+        java.time.format.DateTimeFormatter.ofPattern("d-M-yyyy")
+    };
+
+    /** Formatos para los EX-JUBILADOS: 6, los mismos menos {@code MM/dd/yyyy} (así estaba y se conserva). */
+    static final java.time.format.DateTimeFormatter[] FORMATOS_EXJUBILADOS = {
+        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd"),
+        java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"),
+        java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"),
+        java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd"),
+        java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"),
+        java.time.format.DateTimeFormatter.ofPattern("d-M-yyyy")
+    };
+
+    /**
+     * Parsea la fecha de jubilación (texto libre del histórico) con la lista de formatos dada: recorta, prueba cada formato en orden y
+     * devuelve el primero que parsea; {@code null} si el texto es nulo, vacío o ningún formato lo entiende. L-6: extraído de
+     * {@code generar} sin cambiar su comportamiento; lo usa también {@code DatosFaltantesGServiceImpl} para saber cuándo la G44
+     * pondría el relleno 01/01/2026.
+     */
+    static LocalDate parsearFechaJubilacion(String texto, java.time.format.DateTimeFormatter[] formatos) {
+        if (texto == null) return null;
+        String rawFecha = texto.trim();
+        for (java.time.format.DateTimeFormatter fmt : formatos) {
+            try { return LocalDate.parse(rawFecha, fmt); }
+            catch (Exception ex) { /* siguiente formato */ }
+        }
+        return null;
     }
 
     private Long toLong(Object obj) {
