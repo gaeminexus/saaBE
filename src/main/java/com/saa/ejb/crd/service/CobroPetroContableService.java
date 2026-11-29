@@ -164,4 +164,10 @@ public interface CobroPetroContableService {
      *                     plantilla 21 no tiene una línea necesaria
      */
     void contabilizarAplicacion(Long idCarga, String usuario) throws Throwable;
+
+    /**
+     * N-14: excedente de las transferencias de la carga que la confirmacion de la recepcion llevo a 5.3.90.90 OTROS INGRESOS (D-218), segun la constancia del asiento transitorio
+     * vigente; 0 si no hubo o si se reverso la recepcion. Las validaciones de "recibido = aplicado" lo descuentan del recibido.
+     */
+    double excedenteAOtrosIngresos(Long idCarga) throws Throwable;
 }
