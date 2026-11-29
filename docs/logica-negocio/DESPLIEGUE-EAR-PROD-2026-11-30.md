@@ -84,3 +84,31 @@ líder (D-255). El equipo 2 programó L-3 a L-6, N-7 a N-11 y las tildes; las ti
   - una ficha de partícipe;
   - un egreso;
   - las G de una ejecución existente.
+
+## 7. EAR corregido «prod-1130b» (28-nov, después de la regresión del cuadre)
+
+La regresión del cuadre sobre prod-1130 (julio v9, ambiente aislado, WildFly 8380) encontró cinco defectos. Están
+corregidos en la rama **`ear/prod-1130b`** = `518196ca`, que es ear/prod-1130 más `omen1-fix-regresion-1130` y
+`omen2-fix-prod1130`.
+- `F:\ears\asoprep\prod-1130b\SaaEAR.ear`, SHA-256 `CB1223EA807091D671E77341383AF453F7D226EE05E3FDDF0DAFDD8D5480B355`.
+  - `saaBE.war` `16382CA5…20AB7E7`; las 29 baterías de pruebas en verde.
+  - `SaaFE.war`: el mismo de prod-1130 (`B377B922…`).
+
+| # | Defecto | Corrección |
+|---|---|---|
+| 1 | Regla G46 contra G45 con el paréntesis sin cerrar (ORA-00907): ninguna generación de G terminaba; `/prdo/cerrar` y `/prdo/candado` daban 500 | Paréntesis cerrado. Antes de ejecutar cada regla se chequea que el SQL esté balanceado, y cada regla corre por JDBC en su propio try: si falla, deja un ERROR «no se pudo evaluar» y la ejecución queda en 4, sin tumbar nada (equipo 2) |
+| 2 | `EJRCOBSR` truncado por caracteres contra una columna de 500 bytes (ORA-12899) | Truncado por bytes UTF-8 (tope 490), y lo mismo en `EJRDNVDD` (tope 990) (equipo 2) |
+| 3 | El lote 23 subía el ⑦ en 273,19 (27 cuotas que vencen el día del corte, contra D-156) y el cierre se rechazaba | Todo el lote 23 detrás de `saa.cartera.repartoTopeMoraCompleto` (apagada = como el 8080). Encendida, el sobrante va solo a una cuota vencida ANTES del corte |
+| 4 | `APORTES_21_VS_MODULO` daba −2.650.332,78 (falso positivo contra 21 = G42) | En ADVERTENCIA y fuera del candado. `saa.aportes.control21NivelError=true` lo vuelve a ERROR. Calibrarlo contra la G42 queda pendiente |
+| 5 | Los rechazos de negocio del cierre de cartera respondían 500 | 400 con el texto |
+
+**Runbook:**
+- El `crd/sql/411` (CRARALCD) es OBLIGATORIO en la base unificada (v9), que no lo tiene. Está en la carpeta de scripts como `00`.
+- El `e2-113` encontró una identificación repetida en 5 filas: hay que depurarla antes de su bloque 3 (índice único).
+- C48 encontró 844 cuotas 7 sin fecha en 16 préstamos: el `412` va antes de encender `saa.cartera.bloqueoCuotas7SinFecha`, con el visto bueno del líder.
+
+**Propiedades nuevas para el pase:** `saa.cartera.repartoTopeMoraCompleto` y `saa.aportes.control21NivelError`, las dos sin
+valor (apagadas).
+
+**Aviso del equipo 2, sin corregir:** `GeneracionReportesCarteraServiceImpl` hace `ejcc.setObservaciones(...)` sin límite
+(CPRM/CJBM/CCPM, RPR.EJCC). Tiene el mismo riesgo del punto 2. Va en el EAR siguiente.
