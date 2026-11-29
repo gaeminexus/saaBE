@@ -3069,6 +3069,17 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 
 	private Asiento contabilizarPagoEgreso(PagoProgramado pago, Long idUsuario, boolean emitirMovimientoCheque)
 			throws Throwable {
+		// N-8 (b2): el centro de costo del egreso (guardado al registrarlo) va al contexto del asiento; se limpia siempre.
+		com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(pago.getEgreso() != null ? pago.getEgreso().getCentroCosto() : null);
+		try {
+			return contabilizarPagoEgresoSinContexto(pago, idUsuario, emitirMovimientoCheque);
+		} finally {
+			com.saa.ejb.cnt.util.ContextoCentroCosto.limpiar();
+		}
+	}
+
+	private Asiento contabilizarPagoEgresoSinContexto(PagoProgramado pago, Long idUsuario, boolean emitirMovimientoCheque)
+			throws Throwable {
 
 		Egreso egreso = pago.getEgreso();
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;

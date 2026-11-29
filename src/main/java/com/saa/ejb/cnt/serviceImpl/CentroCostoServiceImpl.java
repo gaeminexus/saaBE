@@ -35,6 +35,19 @@ public class CentroCostoServiceImpl implements CentroCostoService {
 	
 	@EJB
 	private CentroCostoDaoService centroCostoDaoService;
+
+	@Override
+	public void validarSeleccionable(Long idCentroCosto) throws Throwable {
+		System.out.println("Ingresa al metodo validarSeleccionable con idCentroCosto: " + idCentroCosto);
+		if (idCentroCosto == null) {
+			return;
+		}
+		String error = com.saa.ejb.cnt.util.ContextoCentroCosto.errorCentro(idCentroCosto,
+				centroCostoDaoService.find(new CentroCosto(), idCentroCosto));
+		if (error != null) {
+			throw new com.saa.ejb.cnt.util.CentroCostoException(error);
+		}
+	}
 	
 	@EJB
 	private EmpresaDaoService empresaDaoService;

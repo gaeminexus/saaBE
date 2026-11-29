@@ -349,6 +349,13 @@ public class ProcesoLoteCxpServiceImpl implements ProcesoLoteCxpService {
     @Asynchronous
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void registrarLote(Long idCargaTxt, Long idEmpresa, Long idUsuario) {
+        registrarLote(idCargaTxt, idEmpresa, idUsuario, null);
+    }
+
+    @Override
+    @Asynchronous
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void registrarLote(Long idCargaTxt, Long idEmpresa, Long idUsuario, Long idCentroCosto) {
 
         System.out.println("========================================");
         System.out.println("LOTE REGISTRO CXP - carga=" + idCargaTxt
@@ -370,7 +377,7 @@ public class ProcesoLoteCxpServiceImpl implements ProcesoLoteCxpService {
 
             for (Long idDocumento : ids) {
                 String desenlace = registrarUnDocumento(idCargaTxt, idDocumento,
-                        idEmpresa, idUsuario);
+                        idEmpresa, idUsuario, idCentroCosto);
                 // Todo desenlace suma, omitidos incluidos: el lote los atendió y
                 // decidió no tocarlos, que también es haberlos resuelto.
                 registroLotesCxp.sumarProcesado(idCargaTxt);
@@ -431,7 +438,7 @@ public class ProcesoLoteCxpServiceImpl implements ProcesoLoteCxpService {
      * @return            : REGISTRADO, BLOQUEADO, PENDIENTE, OMITIDO o ERROR
      */
     private String registrarUnDocumento(Long idCargaTxt, Long idDocumento,
-            Long idEmpresa, Long idUsuario) {
+            Long idEmpresa, Long idUsuario, Long idCentroCosto) {
         try {
             // Documento que ya tiene su fila destino viva: se omite sin tocarlo,
             // y conserva su estado 2, su observación y su sitio en
@@ -452,8 +459,15 @@ public class ProcesoLoteCxpServiceImpl implements ProcesoLoteCxpService {
                 return "OMITIDO";
             }
 
-            Map<String, Object> r = procesoCargaDocumentosService
-                    .registrarDocumentoBD(idDocumento, idEmpresa, idUsuario);
+            // N-8 (b2): el contexto del centro se fija por documento (este metodo corre en el hilo del lote) y se limpia siempre.
+            Map<String, Object> r;
+            com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto);
+            try {
+                r = procesoCargaDocumentosService
+                        .registrarDocumentoBD(idDocumento, idEmpresa, idUsuario);
+            } finally {
+                com.saa.ejb.cnt.util.ContextoCentroCosto.limpiar();
+            }
 
             // Bloqueado por validaciones previas (productos sin clasificar, grupo
             // sin cuenta, proveedor sin cuenta, tipo de asiento sin configurar).

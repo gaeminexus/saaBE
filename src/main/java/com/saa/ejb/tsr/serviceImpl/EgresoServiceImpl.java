@@ -209,6 +209,7 @@ public class EgresoServiceImpl implements EgresoService {
 
 		// 1. Grabar el egreso pendiente de pago
 		Egreso egreso = new Egreso();
+		egreso.setCentroCosto(com.saa.ejb.cnt.util.ContextoCentroCosto.actual()); // N-8 (b2): el contexto que fijo el REST; el asiento del pago lo vuelve a fijar
 		egreso.setEmpresa(em.find(Empresa.class, idEmpresa));
 		egreso.setTitular(titular);
 		egreso.setProducto(em.find(ProductoPago.class, idProductoPago));
@@ -331,6 +332,7 @@ public class EgresoServiceImpl implements EgresoService {
 		// 6. Egreso PAGADO en el acto, con asiento y anticipo. Sin PagoProgramado ni movimiento
 		//    bancario: el dinero ya salió al entregar el anticipo.
 		Egreso egreso = new Egreso();
+		egreso.setCentroCosto(com.saa.ejb.cnt.util.ContextoCentroCosto.actual()); // N-8 (b2): el contexto que fijo el REST; el asiento del pago lo vuelve a fijar
 		egreso.setEmpresa(em.find(Empresa.class, idEmpresa));
 		egreso.setTitular(titular);
 		egreso.setProducto(em.find(ProductoPago.class, idProductoPago));
