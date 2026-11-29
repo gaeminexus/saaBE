@@ -34,6 +34,8 @@ public class VistaPreviaCascadaServiceImpl implements VistaPreviaCascadaService 
     private DetalleCobroCreditoDaoService detalleCobroCreditoDaoService;
     @EJB
     private EstadoCierreService estadoCierreService;
+    @EJB
+    private com.saa.ejb.crd.dao.PagoPrestamoDaoService pagoPrestamoDaoService;
 
     @Override
     public VistaPreviaCascada reversoEnCascada(Long idEvento, Long idEmpresa) throws Throwable {
@@ -56,6 +58,18 @@ public class VistaPreviaCascadaServiceImpl implements VistaPreviaCascadaService 
             lista.addAll(posteriores);
         }
         armar(vp, lista, idEvento, idEmpresa);
+        if (com.saa.ejb.crd.service.ReglaAnularSoloUltimo.activa() && evento.getFecha() != null) {
+            long codigoRef = 0L;
+            List<com.saa.model.crd.PagoPrestamo> propios = pagoPrestamoDaoService.selectByEvento(idEvento);
+            if (propios != null) {
+                for (com.saa.model.crd.PagoPrestamo p : propios) {
+                    if (p.getCodigo() != null && p.getCodigo() > codigoRef) {
+                        codigoRef = p.getCodigo();
+                    }
+                }
+            }
+            agregaPagosPosteriores(vp, evento.getPrestamo().getCodigo(), evento.getFecha(), codigoRef, idEvento);
+        }
         return vp;
     }
 
@@ -80,7 +94,40 @@ public class VistaPreviaCascadaServiceImpl implements VistaPreviaCascadaService 
         }
         lista.sort((a, b) -> a.getFecha().compareTo(b.getFecha()));
         armar(vp, lista, null, idEmpresa);
+        if (com.saa.ejb.crd.service.ReglaAnularSoloUltimo.activa()) {
+            agregaPagosPosteriores(vp, idPrestamo, fechaAbono.atStartOfDay(), Long.MAX_VALUE, null);
+        }
         return vp;
+    }
+
+    /** saa.cobros.anularSoloUltimo: lista los PGPR vigentes posteriores (evento o carga Petro) y los marca como impedimento. */
+    private void agregaPagosPosteriores(VistaPreviaCascada vp, Long idPrestamo, LocalDateTime fechaRef, long codigoRef, Long idEventoPropio) throws Throwable {
+        List<com.saa.model.crd.PagoPrestamo> vigentes = pagoPrestamoDaoService.selectVigentesByPrestamo(idPrestamo);
+        java.util.Map<Long, com.saa.model.crd.PagoPrestamo> porCodigo = new java.util.HashMap<Long, com.saa.model.crd.PagoPrestamo>();
+        if (vigentes != null) {
+            for (com.saa.model.crd.PagoPrestamo p : vigentes) {
+                porCodigo.put(p.getCodigo(), p);
+            }
+        }
+        List<com.saa.ejb.crd.service.ReglaAnularSoloUltimo.PagoRef> refs = com.saa.ejb.crd.service.ReglaAnularSoloUltimo.posteriores(
+            PagoRefs.de(vigentes), fechaRef, codigoRef, idEventoPropio);
+        for (com.saa.ejb.crd.service.ReglaAnularSoloUltimo.PagoRef r : refs) {
+            VistaPreviaCascada.PagoPosterior pp = new VistaPreviaCascada.PagoPosterior();
+            pp.setIdPago(r.codigo);
+            pp.setFecha(r.fecha.toString());
+            pp.setValor(porCodigo.get(r.codigo).getValor());
+            pp.setIdCarga(r.idCarga);
+            pp.setIdEvento(r.idEvento);
+            pp.setOrigen(com.saa.ejb.crd.service.ReglaAnularSoloUltimo.origen(r));
+            vp.getPagosPosteriores().add(pp);
+        }
+        if (!refs.isEmpty()) {
+            vp.setReaplicable(false);
+            if (vp.getImpedimento() == null) {
+                vp.setImpedimento(idEventoPropio != null ? com.saa.ejb.crd.service.ReglaAnularSoloUltimo.mensajeAnular(refs.get(0))
+                    : com.saa.ejb.crd.service.ReglaAnularSoloUltimo.mensajeAbono(refs.get(0)));
+            }
+        }
     }
 
     private void armar(VistaPreviaCascada vp, List<EventoPrestamo> eventos, Long idOriginal, Long idEmpresa) throws Throwable {

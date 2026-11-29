@@ -2123,7 +2123,7 @@ public class PrestamoRest {
 
     /** Códigos de negocio que se responden como 409 CONFLICT */
     private static final List<String> CODIGOS_409 = Arrays.asList(
-        "ESTADO_NO_PERMITE", "EVENTO_YA_ANULADO", "EVENTO_POSTERIOR_VIGENTE", "PAGOS_SOBRE_TABLA_RECALCULADA");
+        "ESTADO_NO_PERMITE", "EVENTO_YA_ANULADO", "EVENTO_POSTERIOR_VIGENTE", "PAGO_POSTERIOR_VIGENTE", "PAGOS_SOBRE_TABLA_RECALCULADA");
 
     /** Códigos de negocio que se responden como 400 BAD REQUEST */
     private static final List<String> CODIGOS_400 = Arrays.asList(

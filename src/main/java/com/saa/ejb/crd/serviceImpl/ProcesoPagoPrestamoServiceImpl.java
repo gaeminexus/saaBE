@@ -2222,6 +2222,25 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
                 + ": Anule primero las operaciones posteriores (evento " + posteriores.get(0).getCodigo() + ")");
         }
 
+        // saa.cobros.anularSoloUltimo (apagada): solo se anula el ULTIMO pago del prestamo. El chequeo de eventos de arriba no ve los pagos de una
+        // carga de Petro (PGPR sin evento): se mira todo PGPR vigente posterior, de cualquier origen.
+        if (com.saa.ejb.crd.service.ReglaAnularSoloUltimo.activa() && evento.getFecha() != null) {
+            long codigoRef = 0L;
+            List<PagoPrestamo> propios = pagoPrestamoDaoService.selectByEvento(evento.getCodigo());
+            if (propios != null) {
+                for (PagoPrestamo p : propios) {
+                    if (p.getCodigo() != null && p.getCodigo() > codigoRef) {
+                        codigoRef = p.getCodigo();
+                    }
+                }
+            }
+            List<com.saa.ejb.crd.service.ReglaAnularSoloUltimo.PagoRef> posterioresPgpr = com.saa.ejb.crd.service.ReglaAnularSoloUltimo.posteriores(
+                PagoRefs.de(pagoPrestamoDaoService.selectVigentesByPrestamo(prestamo.getCodigo())), evento.getFecha(), codigoRef, evento.getCodigo());
+            if (!posterioresPgpr.isEmpty()) {
+                throw new IncomeException(com.saa.ejb.crd.service.ReglaAnularSoloUltimo.mensajeAnular(posterioresPgpr.get(0)));
+            }
+        }
+
         LocalDateTime ahora = LocalDateTime.now();
         String tipo = evento.getTipoOperacion();
         if ("REESTRUCTURACION".equals(tipo) || "NOVACION".equals(tipo)) {

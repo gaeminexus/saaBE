@@ -76,6 +76,35 @@ public class VistaPreviaCascada implements Serializable {
     public void setReaplicable(boolean v) { this.reaplicable = v; }
     public String getImpedimento() { return impedimento; }
     public void setImpedimento(String v) { this.impedimento = v; }
+    /** saa.cobros.anularSoloUltimo (apagada): pagos vigentes POSTERIORES (de una carga Petro o de otro evento) que impiden anular. Vacio si la propiedad esta apagada. */
+    public static class PagoPosterior implements Serializable {
+        private static final long serialVersionUID = 1L;
+        private Long idPago;
+        private String fecha;
+        private Double valor;
+        private Long idCarga;
+        private Long idEvento;
+        private String origen;
+
+        public Long getIdPago() { return idPago; }
+        public void setIdPago(Long v) { this.idPago = v; }
+        public String getFecha() { return fecha; }
+        public void setFecha(String v) { this.fecha = v; }
+        public Double getValor() { return valor; }
+        public void setValor(Double v) { this.valor = v; }
+        public Long getIdCarga() { return idCarga; }
+        public void setIdCarga(Long v) { this.idCarga = v; }
+        public Long getIdEvento() { return idEvento; }
+        public void setIdEvento(Long v) { this.idEvento = v; }
+        public String getOrigen() { return origen; }
+        public void setOrigen(String v) { this.origen = v; }
+    }
+
+    private List<PagoPosterior> pagosPosteriores = new ArrayList<PagoPosterior>();
+
+    public List<PagoPosterior> getPagosPosteriores() { return pagosPosteriores; }
+    public void setPagosPosteriores(List<PagoPosterior> v) { this.pagosPosteriores = v; }
+
     public List<EventoVistaPrevia> getEventos() { return eventos; }
     public void setEventos(List<EventoVistaPrevia> v) { this.eventos = v; }
 }

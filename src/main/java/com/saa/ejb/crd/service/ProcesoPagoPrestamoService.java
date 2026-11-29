@@ -66,6 +66,8 @@ public interface ProcesoPagoPrestamoService {
     String ERR_EVENTO_YA_ANULADO = "EVENTO_YA_ANULADO";
     /** 409 - Existen operaciones posteriores vigentes: el reverso es LIFO */
     String ERR_EVENTO_POSTERIOR_VIGENTE = "EVENTO_POSTERIOR_VIGENTE";
+    /** saa.cobros.anularSoloUltimo: hay un pago (evento o carga Petro) posterior al que se anula / al abono. */
+    String ERR_PAGO_POSTERIOR_VIGENTE = "PAGO_POSTERIOR_VIGENTE";
     /** 409 - Hay pagos sobre la tabla recalculada por el abono que se quiere reversar */
     String ERR_PAGOS_SOBRE_TABLA_RECALCULADA = "PAGOS_SOBRE_TABLA_RECALCULADA";
     /** 422 - El valor recibido no es válido */

@@ -16,3 +16,11 @@ Re-aplicar los pagos posteriores en su orden y fecha originales (re-ejecutar el 
 
 ## Pruebas
 `tools/pruebas/correr-pruebas-p3casc.sh` (`P3CascadaPruebas`). No cubre los EJB.
+
+## Fase 2 cancelada por decisión del líder (29-nov); regla: solo se anula el último pago
+No se re-aplicará nada. La regla es **solo se puede anular el último pago del préstamo**. Con **`saa.cobros.anularSoloUltimo`** (APAGADA; apagada todo queda como hoy):
+- `anularOperacion` rechaza con **`PAGO_POSTERIOR_VIGENTE`** (409) si el préstamo tiene un PGPR vigente posterior al evento, **de cualquier origen**: un evento o una carga de Petro (PGPR con carga y sin evento, que el chequeo `EVENTO_POSTERIOR_VIGENTE` no veía). Mensaje: «solo se puede anular el último pago del préstamo; tiene un pago posterior del <fecha> (carga Petro N | evento N). Anula primero los posteriores o corrige la carga por su reproceso.»
+- D16: un abono (`abonarConAportes` / `aplicar`) con fecha anterior a un pago vigente del préstamo, evento o Petro, se rechaza igual. Antes solo lo frenaba, y únicamente en re-proceso, la revisión de cuotas liquidadas; fuera de re-proceso no se miraba ningún pago posterior.
+- Las vistas previas GET de esta fase se quedan y, con la propiedad encendida, listan en `pagosPosteriores` (`idPago, fecha, valor, idCarga, idEvento, origen`) los pagos que impiden y los ponen como `impedimento` (`reaplicable = false`). Apagada, la lista va vacía.
+- **Desempate del mismo día:** un pago es posterior si su fecha-hora es estrictamente mayor; con la **misma** fecha-hora decide el **código del PGPR** (el mayor se aplicó después). Las fechas de pago se guardan al inicio del día salvo las de hoy, así que el código resuelve casi todo lo del mismo día. El abono, que aún no existe, cuenta como el más nuevo: un pago del mismo instante no lo impide.
+- Pruebas: `tools/pruebas/correr-pruebas-anularultimo.sh` (`AnularSoloUltimoPruebas`). Los EJB no se probaron (necesitan base). Ojo antes de encender: el re-proceso de abonos (D-048) que se hace con pagos posteriores ya aplicados dejaría de pasar.
