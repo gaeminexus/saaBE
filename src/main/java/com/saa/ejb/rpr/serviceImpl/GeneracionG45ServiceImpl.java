@@ -189,25 +189,13 @@ public class GeneracionG45ServiceImpl implements GeneracionG45Service {
             java.time.LocalDate fechaNac = null;
             String codigoAlternoProvincia = null;
             String cantonExter = null;
+            Exter exterPersonal = null;
             try {
                 List<Exter> exters = exterService.selectByCedula(identificacion);
                 if (exters != null && !exters.isEmpty()) {
                     Exter exter = exters.get(0);
-                    if (exter.getGenero() != null && !exter.getGenero().isEmpty()) {
-                        char primeraLetraGenero = Character.toUpperCase(exter.getGenero().charAt(0));
-                        if (primeraLetraGenero == 'H') {
-                            genero = "M";
-                        } else if (primeraLetraGenero == 'M') {
-                            genero = "F";
-                        } else {
-                            genero = String.valueOf(primeraLetraGenero);
-                        }
-                    }
-                    // D-039: estado civil (tabla 211) desde EXTR, ya no "S" fijo.
-                    estadoCivil = GeneracionG41ServiceImpl.codigoEstadoCivil(exter.getEstadoCivil());
-                    if (exter.getFechaNacimiento() != null) {
-                        fechaNac = exter.getFechaNacimiento().toLocalDate();
-                    }
+                    // L-5: genero, estado civil y fecha de nacimiento se resuelven mas abajo con DatosPersonalesG.
+                    exterPersonal = exter;
                     // --- Provincia: buscar en tabla PRVN por nombre ---
                     if (exter.getProvincia() != null && !exter.getProvincia().isEmpty()) {
                         try {
@@ -229,6 +217,17 @@ public class GeneracionG45ServiceImpl implements GeneracionG45Service {
             } catch (Throwable ex) {
                 System.out.println("G45 WARN - No se encontro Exter para: " + identificacion);
             }
+
+            // L-5: una sola fuente de datos personales con la G41 (DatosPersonalesG): la ficha manda y EXTR completa. Antes el
+            // genero se traducia por la primera letra (H -> M, M -> F) y un "MASCULINO" de EXTR salia F. D-039: estado civil
+            // (tabla 211), ya no "S" fijo.
+            genero = DatosPersonalesG.genero(entidad != null ? entidad.getSexo() : null,
+                    exterPersonal != null ? exterPersonal.getGenero() : null);
+            estadoCivil = DatosPersonalesG.estadoCivil(
+                    entidad != null && entidad.getEstadoCivil() != null ? entidad.getEstadoCivil().getNombre() : null,
+                    exterPersonal != null ? exterPersonal.getEstadoCivil() : null);
+            fechaNac = DatosPersonalesG.fechaNacimiento(entidad != null ? entidad.getFechaNacimiento() : null,
+                    exterPersonal != null ? exterPersonal.getFechaNacimiento() : null);
 
             // D-039: residencia del sujeto (tablas 6, 7 y 50): provincia y cantón de EXTR; si EXTR no da los dos,
             // la dirección vigente DRCC → parroquia → cantón → provincia (ver resolverUbicacion).
