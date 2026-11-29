@@ -48,6 +48,8 @@ import com.saa.rubros.RhhEstadoValorNoPagado;
 import com.saa.rubros.RhhLineaAsiento;
 import com.saa.rubros.RhhModoPeriodoNomina;
 import com.saa.rubros.RhhRolConceptoMotor;
+import com.saa.ejb.rhh.service.dto.ResultadoTopeProvision;
+import com.saa.ejb.rhh.util.TopeProvisionEmpleado;
 import com.saa.rubros.RhhTipoBeneficioSocial;
 import com.saa.rubros.RhhTipoConceptoNomina;
 import com.saa.rubros.RhhTipoProvision;
@@ -121,6 +123,10 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
 
     @EJB
     private ProvisionNominaDaoService provisionNominaDaoService;
+
+    /** N-10 / D-202: lectura aislada (REQUIRES_NEW, sin lanzar) del control de la baja de provision por empleado. */
+    @EJB
+    private com.saa.ejb.rhh.service.ControlBajaProvisionService controlBajaProvisionService;
 
     @EJB
     private ConfiguracionNominaDaoService configuracionNominaDaoService;
@@ -1019,6 +1025,27 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
     public Asiento contabilizarBajaProvisionBeneficioSocial(Long idEmpresa, int tipoBeneficio,
             List<Long> idsEmpleados, Double total, LocalDate fecha, String descripcion, String usuario)
             throws Throwable {
+        return contabilizarBajaProvisionBeneficioSocial(idEmpresa, tipoBeneficio, idsEmpleados, total, fecha, descripcion,
+                usuario, null);
+    }
+
+    /**
+     * N-10 / D-202. La baja sigue yendo INTEGRA contra la provision, sin tope contra {@code RHH.PVNM} (decision del usuario, 2026-09-08): este
+     * control NO topea ni cambia el asiento. En el modo por defecto (AVISO) solo deja dicho en la glosa cuantos empleados cobran mas que SU
+     * provision, y el detalle por codigo de empleado en el log. Propiedad {@code saa.rhh.bajaProvisionTopePorEmpleado}:
+     * {@code AVISO} (defecto), {@code RECHAZO} (no graba y responde con la lista) o {@code NO} (exactamente como antes, sin calcular).
+     *
+     * <p>La provision de un empleado es {@code PVNM productivo + SLAP aplicado - pagado antes}; ver {@link TopeProvisionEmpleado} por que.
+     * {@code SLAP} como pasivo es una suposicion que la medicion en la base confirma o desmiente. La lectura va en otro EJB, en su propia
+     * transaccion y sin lanzar: si falla, el pago NO se cae (en AVISO la glosa dice «aviso no calculado: motivo»; en RECHAZO se rechaza con ese
+     * motivo). Con {@code pagoPorEmpleado} nulo no se calcula nada.</p>
+     */
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public Asiento contabilizarBajaProvisionBeneficioSocial(Long idEmpresa, int tipoBeneficio,
+            List<Long> idsEmpleados, Double total, LocalDate fecha, String descripcion, String usuario,
+            Map<Long, Double> pagoPorEmpleado)
+            throws Throwable {
         // U-4: lo primero, el usuario existe; sin usuario válido no se hace nada.
         usuario = usuarioValidacionService.validar(usuario);
         System.out.println("Ingresa al metodo contabilizarBajaProvisionBeneficioSocial de"
@@ -1084,11 +1111,36 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
         // Sin comprobarCuadre: una sola linea DEBE (provision = valor) y una sola HABER
         // (banco = valor) cuadran trivialmente, por construccion.
 
+        // N-10 / D-202: control por empleado. NO cambia el asiento; solo la glosa (AVISO) o el rechazo (RECHAZO).
+        String glosaControl = null;
+        String modoTope = TopeProvisionEmpleado.modo();
+        if (pagoPorEmpleado != null && !pagoPorEmpleado.isEmpty() && !TopeProvisionEmpleado.NO.equals(modoTope)) {
+            ResultadoTopeProvision tope;
+            try {
+                tope = controlBajaProvisionService.evaluar(tipoBeneficio, pagoPorEmpleado);
+            } catch (Throwable e) {
+                tope = ResultadoTopeProvision.conError(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            }
+            if (tope.getError() != null) {
+                System.out.println("N-10 tope por empleado: no se pudo calcular (" + tope.getError() + ")");
+                if (TopeProvisionEmpleado.RECHAZO.equals(modoTope)) {
+                    throw new IncomeException("BAJA_PROVISION_SOBRE_TOPE: no se pudo verificar la provision por empleado: " + tope.getError());
+                }
+                glosaControl = TopeProvisionEmpleado.glosaNoCalculado(tope.getError());
+            } else if (!tope.getExcesos().isEmpty()) {
+                System.out.println("N-10 tope por empleado (" + modoTope + "): " + TopeProvisionEmpleado.detalle(tope.getExcesos()));
+                if (TopeProvisionEmpleado.RECHAZO.equals(modoTope)) {
+                    throw new IncomeException(TopeProvisionEmpleado.mensajeRechazo(tope.getExcesos()));
+                }
+                glosaControl = TopeProvisionEmpleado.glosaAviso(tope.getExcesos());
+            }
+        }
+
         Asiento asiento = asientoContableService.generarAsiento(
                 idEmpresa,
                 TipoAsientos.RECURSOS_HUMANOS,
                 fecha,
-                descripcion,
+                glosaControl != null ? descripcion + " | " + glosaControl : descripcion,
                 usuario,
                 lineas,
                 Long.valueOf(ModuloSistema.TESORERIA));
