@@ -1,6 +1,6 @@
 # N-6 — Cuentas individuales: prelación de aportes, recupero de un pago indebido y reverso de aportes del cobro
 
-Equipo omen-saa-1 · 2026-11-28 · lote 46, versión de producción (auditoría §3.2 N-6, filas E01, E03 y D12). Base: `ear/siguiente`. **(a) y (c) están hechos; (b) NO**: la D-251 no está en `cuadreSuper/01-seguimiento/DECISIONES-Y-PARTIDAS.md` ni en ningún `.md` del cuadre (búsqueda de «D-251» en todo `F:\work\cuadreSuper`: sin resultados), y el asiento del recupero no se inventa. Ver §3.
+Equipo omen-saa-1 · 2026-11-28 · lote 46, versión de producción (auditoría §3.2 N-6, filas E01, E03 y D12). Base: `ear/siguiente`. **(a) y (c) son del lote 46; (b), el recupero de pagos duplicados o sin sustento (D-251), es del lote 47 (N-6b) y está hecho: ver §3.**
 
 ## 1. (a) Prelación cesantía personal → jubilación personal y rechazo de rendimientos
 **Tipos** (verificados en el código y en `MAPEO-CUENTAS-TIPO-APORTE.md`): `TPAPCDGO` **11 = cesantía personal**, **9 = jubilación personal** (los mismos de la carga Petro: `TIPO_APORTE_CESANTIA`/`TIPO_APORTE_JUBILACION`). **Rendimiento** = familia **`RE`** en `CRD.TPAP.TPAPCSBC` (`TipoAporte.codigoSBS`): 24, 12, 15, 19, 20, 16, 18, 17 y el 10, que está mal nombrado «JUBILACION PERSONAL» pero es `RE`. El cruce contable (`aux1ParaTipoAporte`) solo tiene línea para 9, 11, 2, 13, 14, 21, 22 y 23; un tipo `RE` hoy **falla al final**, ya movidas las cuotas.
