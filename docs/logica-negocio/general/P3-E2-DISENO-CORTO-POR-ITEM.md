@@ -329,3 +329,61 @@ Todo va detrás de propiedades apagadas, desde la punta de `origin/ear/siguiente
   `generaVariacionIess`. Los avisos van al resultado, `advertencias`.
 - **Sin propiedad:** los dos alinean un recálculo individual con uno del período. **Si el integrador pide propiedad,
   se agrega.**
+
+## Decisiones del usuario, segunda tanda (2026-11-29): F04 con mes cerrado, H05 (3) y la robustez
+
+### F04 con el mes del devengo CERRADO (opción A, reemplaza al «se rechaza» de arriba)
+- El contra-movimiento se registra con fecha del **primer día del primer mes ABIERTO** en contabilidad y en cartera,
+  posterior al mes del devengo.
+- **Su observación** dice a qué mes y a qué devengo corresponde: «Contra-movimiento del devengo <mm/aaaa> (PGPC <id>);
+  mes cerrado, registrado en <mm/aaaa>».
+- Va además una **novedad C25 automática** con `NovedadAutomaticaService.crear`, que vive en
+  `ejb/cnt/service`. Ese servicio:
+  - está detrás de `saa.novedades.c25Automatica`;
+  - nunca lanza;
+  - crea en una transacción nueva;
+  - es idempotente por clave. La clave es **`F04:pgpc:<id>`**.
+- **La pensión ya no se traba:** el PGPC sale de EN_PAGO como en el caso normal.
+- Solo se rechaza si no hay ninguna fecha, o si no hay ningún mes abierto posterior.
+
+### H05 (3): opción B, el operador digita las dos partes
+- **Corte confirmado:** `saa.rhh.fechaArranqueSaa = 2025-06-01`. Dice el usuario: «con el reproceso se supone que todo
+  está cargado en SAA».
+- **El modelo:** cada concepto del 2 al 6 puede ir en **dos líneas de detalle**, «anterior al SAA» y «SAA», cada una
+  con su valor y su cuenta.
+  - Hoy cada `DLEX` ya lleva su cuenta. Lo que falta es que el FE permita y guíe las dos líneas del mismo concepto.
+  - El BE mide si hace falta una marca de parte en `DLEX` o si alcanza con la cuenta. **Si hace falta una columna, es
+    DDL, y lo aviso antes de programar.**
+- **La validación del BE,** con la propiedad `saa.rhh.liquidacionExternaContraProvisionTraida`, va en
+  `enviarATesoreria`, antes de tesorería:
+  - con la salida **antes** del corte, todo concepto del 2 al 6 va a la línea 46;
+  - con la salida **después** del corte, cada concepto del 2 al 6 solo puede ir a la 46 o a su línea del SAA:
+
+    | Concepto | Línea del SAA |
+    |---|---|
+    | 2 vacaciones | 42 |
+    | 3 décimo tercero | 40 |
+    | 4 décimo cuarto | 41 |
+    | 5 fondos de reserva | 43 |
+    | 6 desahucio | 45 |
+
+    Una cuenta resuelta por otra línea se rechaza con su mensaje.
+- **El FE** propone la partición por días como ayuda **editable**: `valorAntes = valor × díasAntes ÷ díasTotal` en la
+  ventana de cada concepto, con `fechaIngreso` si está.
+- **Las líneas 43 y 45** se siembran en la plantilla de liquidación (166) si el `e2-122` muestra que faltan. La
+  semilla es la `e2-123`, con un número libre de verdad, controles y reverso.
+- **`cuentasSugeridas`:**
+  - el desahucio (6) sugiere la 46 y la 45, no la 60;
+  - fondos de reserva (5): la 46 y la 43;
+  - los conceptos 2, 3 y 4: la 46 y su línea del SAA, cuando la salida es posterior al corte.
+
+### Robustez (rama chica `omen2-robustez`). Lo decide el integrador porque es técnico
+- **`generaVariacionIess`:** **NO** se pasa a REQUIRES_NEW, porque dejaría variaciones huérfanas si la nómina se
+  deshace.
+  - Las lecturas internas se cambian para que **no marquen** la transacción: `getResultList` en lugar de
+    `getSingleResult`, y ninguna excepción de sistema de los DAO.
+  - **Si el riesgo viene de escrituras, se avisa antes de cambiar.**
+- **`controlesB17G`:** `suma()` y `fila()` van cada una en su propio `try`. Cada control da ADVERTENCIA «no se pudo
+  evaluar», así una consulta no tumba `controlar()`.
+  - Si esas consultas usan JPA nativo dentro de una transacción, el `try` no basta: se pasan a JDBC con `doWork`, como
+    el control de I15.
