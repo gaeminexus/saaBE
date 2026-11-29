@@ -1,0 +1,126 @@
+package com.saa.ejb.crd.service;
+
+import java.time.LocalDate;
+
+import com.saa.rubros.EstadoParticipeEntidad;
+
+/**
+ * Fallecimiento del partícipe (DISENO-FALLECIMIENTO-PARTICIPE.md). Reglas puras: el servicio las usa y las pruebas las ejercitan
+ * sin base.
+ *
+ * <ul>
+ * <li>Propiedad {@code saa.crd.accionFallecimiento}, apagada: apagada las acciones responden {@code ACCION_NO_HABILITADA}.</li>
+ * <li>Registrar el fallecimiento: desde cualquier estado vivo (1, 2, 4, 6, 7, 8 o 9); no desde 3 (jubilado complementario) ni
+ * desde 5 (ya fallecido). Acta de defunción y fecha del deceso (no futura) obligatorias.</li>
+ * <li>Sepelio único ({@code saa.crd.sepelioUnico}, apagada): una recepción vigente de seguro por fallecido.</li>
+ * </ul>
+ */
+public final class ReglaFallecimiento {
+
+    public static final String PROPIEDAD = "saa.crd.accionFallecimiento";
+    public static final String PROPIEDAD_SEPELIO_UNICO = "saa.crd.sepelioUnico";
+
+    public static final String CODIGO_NO_HABILITADA = "ACCION_NO_HABILITADA";
+    public static final String CODIGO_YA_FALLECIDO = "YA_FALLECIDO";
+    public static final String CODIGO_ESTADO = "ESTADO_NO_PERMITE";
+    public static final String CODIGO_DOCUMENTO = "DOCUMENTO_OBLIGATORIO";
+    public static final String CODIGO_FECHA = "FECHA_INVALIDA";
+    public static final String CODIGO_SEPELIO = "SEPELIO_YA_REGISTRADO";
+
+    /** Tipo de adjunto (CRD.TPDJ, por nombre): lo crea la semilla 432. */
+    public static final String ADJUNTO_ACTA_DEFUNCION = "ACTA DE DEFUNCION";
+    /** Tipo de adjunto de la decisión escrita de una condonación sobre el límite (semilla 432). */
+    public static final String ADJUNTO_DECISION_CONDONACION = "DECISION DE CONDONACION";
+
+    /** Tipos de aporte (CRD.TPAP) que la previa y los controles distinguen. */
+    public static final long TIPO_APORTE_JUBILACION = 9L;
+    public static final long TIPO_APORTE_CESANTIA = 11L;
+    public static final long TIPO_APORTE_RENDIMIENTO_CESANTIA = 12L;
+    public static final long TIPO_APORTE_RENDIMIENTO_JUBILACION = 24L;
+    /** «Valor de seguro por entregar a beneficiarios» (pasivo 2.3.90.90.11 por su CTAP). */
+    public static final long TIPO_APORTE_VALOR_POR_ENTREGAR = 27L;
+
+    private ReglaFallecimiento() {
+    }
+
+    public static boolean activa() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD, "false").trim());
+    }
+
+    public static boolean sepelioUnicoActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_SEPELIO_UNICO, "false").trim());
+    }
+
+    public static String errorSiApagada() {
+        return activa() ? null : CODIGO_NO_HABILITADA + ": la acción no está habilitada (" + PROPIEDAD + ").";
+    }
+
+    /** Estados vivos desde los que se registra el fallecimiento. */
+    public static boolean puedeRegistrar(Long estado) {
+        if (estado == null) {
+            return false;
+        }
+        long e = estado;
+        return e == EstadoParticipeEntidad.ACTIVO || e == EstadoParticipeEntidad.CESANTE
+            || e == EstadoParticipeEntidad.CESANTE_DESAFILIADO || e == EstadoParticipeEntidad.JUBILADO_APORTANTE
+            || e == EstadoParticipeEntidad.JUBILADO_PASIVO || e == EstadoParticipeEntidad.ACTIVO_EN_MORA
+            || e == EstadoParticipeEntidad.NUEVO;
+    }
+
+    /** Mensaje (con código) si no se puede registrar, o {@code null}. */
+    public static String errorDeRegistro(Long estadoActual, LocalDate fechaDeceso, LocalDate hoy, boolean hayActa) {
+        if (estadoActual != null && estadoActual == EstadoParticipeEntidad.CESANTE_FALLECIDO) {
+            return CODIGO_YA_FALLECIDO + ": el partícipe ya está registrado como fallecido.";
+        }
+        if (!puedeRegistrar(estadoActual)) {
+            return CODIGO_ESTADO + ": el fallecimiento se registra desde ACTIVO (1), CESANTE (2), DESAFILIADO (4), JUBILADO APORTANTE (6),"
+                + " JUBILADO PASIVO (7), ACTIVO EN MORA (8) o NUEVO (9); el partícipe está en " + estadoActual + ".";
+        }
+        if (fechaDeceso == null) {
+            return CODIGO_FECHA + ": la fecha del deceso es obligatoria.";
+        }
+        if (hoy != null && fechaDeceso.isAfter(hoy)) {
+            return CODIGO_FECHA + ": la fecha del deceso " + fechaDeceso + " es futura.";
+        }
+        if (!hayActa) {
+            return CODIGO_DOCUMENTO + ": el acta de defunción es obligatoria.";
+        }
+        return null;
+    }
+
+    /** {@code true} si el tipo de aporte es de rendimiento (los rendimientos retenidos del fallecido se quedan en la cuenta). */
+    public static boolean esRendimiento(Long tipoAporte) {
+        return tipoAporte != null && (tipoAporte == TIPO_APORTE_RENDIMIENTO_CESANTIA || tipoAporte == TIPO_APORTE_RENDIMIENTO_JUBILACION);
+    }
+
+    /**
+     * Sepelio único: con {@code saa.crd.sepelioUnico} encendida y una recepción vigente (registrada o aprobada) del mismo fallecido,
+     * una segunda se rechaza. {@code null} si puede.
+     */
+    public static String errorDeSepelioUnico(boolean propiedadActiva, int recepcionesVigentes) {
+        if (!propiedadActiva || recepcionesVigentes <= 0) {
+            return null;
+        }
+        return CODIGO_SEPELIO + ": el partícipe ya tiene " + recepcionesVigentes
+            + " recepción(es) del valor de seguro (sepelio) vigente(s); no se registra otra. Anule la anterior si fue un error.";
+    }
+
+    /**
+     * Control al cerrar la devolución a los herederos: no puede quedar saldo en el valor por entregar (tipo 27) ni en los aportes de
+     * la cuenta individual, salvo los rendimientos retenidos. Devuelve el detalle de lo que queda o {@code null}.
+     *
+     * @param saldos pares {tipoAporte, saldo}
+     */
+    public static String saldoSinDevolver(java.util.List<double[]> saldos, double tolerancia) {
+        StringBuilder s = new StringBuilder();
+        if (saldos != null) {
+            for (double[] par : saldos) {
+                long tipo = (long) par[0];
+                if (!esRendimiento(tipo) && par[1] > tolerancia) {
+                    s.append(s.length() > 0 ? ", " : "").append("tipo ").append(tipo).append(": ").append(String.format(java.util.Locale.ROOT, "%.2f", par[1]));
+                }
+            }
+        }
+        return s.length() == 0 ? null : s.toString();
+    }
+}

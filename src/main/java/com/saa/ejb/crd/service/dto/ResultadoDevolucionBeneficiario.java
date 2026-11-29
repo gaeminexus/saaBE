@@ -74,4 +74,19 @@ public class ResultadoDevolucionBeneficiario {
     public void setIdPago(Long idPago) {
         this.idPago = idPago;
     }
+
+    /**
+     * Avisos del control de cierre del fallecido (solo con {@code saa.crd.accionFallecimiento} encendida; apagada va vacío y no se
+     * serializa): saldo que queda sin devolver (salvo los rendimientos retenidos) o préstamos vivos sin cancelar.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    private java.util.List<String> advertencias = new java.util.ArrayList<String>();
+
+    public java.util.List<String> getAdvertencias() {
+        return advertencias;
+    }
+
+    public void setAdvertencias(java.util.List<String> advertencias) {
+        this.advertencias = advertencias;
+    }
 }

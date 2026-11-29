@@ -1,0 +1,68 @@
+package com.saa.ejb.crd.service.dto;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import com.saa.model.crd.Adjunto;
+import com.saa.model.crd.Entidad;
+
+/** Contrato del fallecimiento del partícipe (campos públicos: Jackson los serializa tal cual). */
+public final class FallecimientoDtos {
+
+    private FallecimientoDtos() {
+    }
+
+    public static class PrestamoAlDeceso {
+        public Long idPrestamo;
+        /** Número de operación (idAsoprep). */
+        public Long idAsoprep;
+        public String producto;
+        public Long estado;
+        /** Saldo a la fecha del deceso: capital, interés, mora, desgravamen y seguro de incendio hasta esa fecha. */
+        public double capital;
+        public double interes;
+        public double mora;
+        public double desgravamen;
+        public double seguroIncendio;
+        public double total;
+    }
+
+    public static class AporteDelFallecido {
+        public Long idTipoAporte;
+        public String nombre;
+        public Double saldo;
+        /** CESANTIA, JUBILACION, RENDIMIENTO (se queda en la cuenta), POR_ENTREGAR (sepelio, tipo 27) u OTRO. */
+        public String clase;
+    }
+
+    public static class BeneficiarioResumen {
+        public Long idBeneficiario;
+        public String nombre;
+        public java.math.BigDecimal porcentaje;
+    }
+
+    /** GET /entd/{id}/previaFallecimiento: solo lectura. */
+    public static class PreviaFallecimiento {
+        public Long idEntidad;
+        public Long estadoActual;
+        public boolean puede;
+        public String motivo;
+        /** Fecha del deceso con la que se calculó el saldo (la que vino, o hoy). */
+        public java.time.LocalDate fechaDeceso;
+        public List<PrestamoAlDeceso> prestamosVivos = new ArrayList<PrestamoAlDeceso>();
+        public double totalDeudaAlDeceso;
+        public List<AporteDelFallecido> aportes = new ArrayList<AporteDelFallecido>();
+        public List<BeneficiarioResumen> beneficiarios = new ArrayList<BeneficiarioResumen>();
+        public boolean sepelioRegistrado;
+        public List<String> advertencias = new ArrayList<String>();
+    }
+
+    public static class ResultadoFallecimiento {
+        public Entidad entidad;
+        public Adjunto acta;
+        public Long estadoAnterior;
+        public Long estadoNuevo;
+        public int prestamosVivos;
+        public List<String> advertencias = new ArrayList<String>();
+    }
+}

@@ -129,6 +129,9 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
     private SaldoAporteService saldoAporteService;
 
     @EJB
+    private com.saa.ejb.crd.dao.PrestamoDaoService prestamoDaoService;
+
+    @EJB
     private com.saa.ejb.crd.service.ConfiguracionContabilidadService configuracionContabilidadService;
 
     @EJB
@@ -980,7 +983,49 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
                 + beneficiario.getCodigo() + " (" + beneficiario.getNombre() + ") por $" + totalBeneficiario);
         }
 
+        // Control de cierre del fallecido (saa.crd.accionFallecimiento, apagada): avisa lo que queda sin devolver.
+        if (com.saa.ejb.crd.service.ReglaFallecimiento.activa()) {
+            List<String> avisos = avisosDeCierreDelFallecido(entidad.getCodigo());
+            if (!avisos.isEmpty()) {
+                for (ResultadoDevolucionBeneficiario r : resultados) {
+                    r.setAdvertencias(new ArrayList<String>(avisos));
+                }
+            }
+        }
         return resultados;
+    }
+
+    /**
+     * §1.5 de DISENO-FALLECIMIENTO-PARTICIPE: al cerrar la devolución no puede quedar saldo en el valor por entregar (tipo 27) ni en su
+     * cuenta individual, salvo los rendimientos retenidos; y avisa si le quedan préstamos vivos (desgravamen sin aplicar). ADVIERTE y
+     * no rechaza: la devolución se registra por detalle y puede hacerse en pasos.
+     */
+    private List<String> avisosDeCierreDelFallecido(Long idEntidad) throws Throwable {
+        List<String> avisos = new ArrayList<String>();
+        List<double[]> pares = new ArrayList<double[]>();
+        for (com.saa.ejb.crd.service.dto.SaldoTipoAporte saldo : saldoAporteService.saldosPorEntidad(idEntidad)) {
+            if (saldo.getIdTipoAporte() != null && saldo.getSaldo() != null) {
+                pares.add(new double[] { saldo.getIdTipoAporte(), saldo.getSaldo() });
+            }
+        }
+        String resto = com.saa.ejb.crd.service.ReglaFallecimiento.saldoSinDevolver(pares, TOLERANCIA);
+        if (resto != null) {
+            avisos.add("Después de esta devolución quedan saldos sin devolver en la cuenta del fallecido (" + resto
+                + "); solo los rendimientos retenidos pueden quedarse.");
+        }
+        List<com.saa.model.crd.Prestamo> prestamos = prestamoDaoService.selectByEntidad(idEntidad);
+        int vivos = 0;
+        if (prestamos != null) {
+            for (com.saa.model.crd.Prestamo p : prestamos) {
+                if (p.getIdEstado() != null && com.saa.rubros.EstadoPrestamo.esVivo(p.getIdEstado())) {
+                    vivos++;
+                }
+            }
+        }
+        if (vivos > 0) {
+            avisos.add("El fallecido tiene " + vivos + " préstamo(s) vivo(s) sin cancelar: aplique el desgravamen; el faltante puede tener que salir de sus aportes.");
+        }
+        return avisos;
     }
 
     // ========================================================================

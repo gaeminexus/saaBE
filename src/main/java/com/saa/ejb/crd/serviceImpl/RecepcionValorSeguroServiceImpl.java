@@ -194,6 +194,23 @@ public class RecepcionValorSeguroServiceImpl implements RecepcionValorSeguroServ
         if (entidad == null) {
             throw new IncomeException("No existe el partícipe " + solicitud.getIdEntidad() + ".");
         }
+        // Sepelio unico (saa.crd.sepelioUnico, apagada): una recepcion vigente (registrada o aprobada) por fallecido.
+        if (com.saa.ejb.crd.service.ReglaFallecimiento.sepelioUnicoActivo()) {
+            int vigentes = 0;
+            List<RecepcionValorSeguro> deLaEntidad = recepcionValorSeguroDaoService.selectByEntidad(entidad.getCodigo());
+            if (deLaEntidad != null) {
+                for (RecepcionValorSeguro r : deLaEntidad) {
+                    if (r.getEstado() != null && (r.getEstado() == com.saa.rubros.CrdEstadoRecepcionSeguro.REGISTRADO
+                            || r.getEstado() == com.saa.rubros.CrdEstadoRecepcionSeguro.APROBADO)) {
+                        vigentes++;
+                    }
+                }
+            }
+            String errorSepelio = com.saa.ejb.crd.service.ReglaFallecimiento.errorDeSepelioUnico(true, vigentes);
+            if (errorSepelio != null) {
+                throw new IncomeException(errorSepelio);
+            }
+        }
         TipoAporte tipo = tipoAporteDaoService.find(new TipoAporte(), solicitud.getIdTipoAporte());
         if (tipo == null || tipo.getEstado() == null || tipo.getEstado() != 1L) {
             throw new IncomeException("El tipo de aporte " + solicitud.getIdTipoAporte()

@@ -47,6 +47,9 @@ public class EntidadRest {
     @EJB
     private com.saa.ejb.crd.service.CesantiaParticipeService cesantiaService;
 
+    @EJB
+    private com.saa.ejb.crd.service.FallecimientoParticipeService fallecimientoService;
+
     @Context
     private UriInfo context;
 
@@ -628,7 +631,7 @@ public class EntidadRest {
             if (java.util.Arrays.asList("PARAMETRO_INVALIDO", "DOCUMENTO_OBLIGATORIO", "FECHA_INVALIDA", "EXTENSION_NO_PERMITIDA",
                     "ARCHIVO_VACIO", "ARCHIVO_MUY_GRANDE").contains(codigo)) {
                 status = Response.Status.BAD_REQUEST.getStatusCode();
-            } else if (java.util.Arrays.asList("YA_CESANTE", "ESTADO_NO_PERMITE", "CONFIRMACION_REQUERIDA", "ACCION_NO_HABILITADA").contains(codigo)) {
+            } else if (java.util.Arrays.asList("YA_CESANTE", "YA_FALLECIDO", "ESTADO_NO_PERMITE", "CONFIRMACION_REQUERIDA", "ACCION_NO_HABILITADA").contains(codigo)) {
                 status = Response.Status.CONFLICT.getStatusCode();
             } else if ("PARTICIPE_NO_ENCONTRADO".equals(codigo)) {
                 status = Response.Status.NOT_FOUND.getStatusCode();
@@ -636,5 +639,45 @@ public class EntidadRest {
             return respuestaEstadoManual(status, mensaje, codigo);
         }
         return respuestaEstadoManual(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), "Error en la acción de cesantía: " + e.getMessage(), "");
+    }
+
+    // ------------------------------------------------------------------ fallecimiento (saa.crd.accionFallecimiento)
+
+    /** Solo lectura: préstamos vivos con su saldo a la fecha del deceso, aportes por tipo y beneficiarios. {@code ?fechaDeceso=yyyy-MM-dd} (por defecto hoy). */
+    @GET
+    @Path("/{id}/previaFallecimiento")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response previaFallecimiento(@PathParam("id") Long id, @jakarta.ws.rs.QueryParam("fechaDeceso") String fechaDeceso) {
+        System.out.println("LLEGA AL SERVICIO GET - ENTD previaFallecimiento: " + id);
+        try {
+            return Response.ok(fallecimientoService.previaFallecimiento(id, fecha(fechaDeceso))).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCesantia(e);
+        }
+    }
+
+    /**
+     * Registra el fallecimiento: pasa al partícipe a CESANTE_FALLECIDO (5). Multipart: {@code archivo} (acta de defunción, PDF o
+     * imagen, obligatoria), {@code archivoNombre}, {@code fechaDeceso} (yyyy-MM-dd, obligatoria, no futura), {@code causa},
+     * {@code observaciones} y {@code usuario}.
+     */
+    @POST
+    @Path("/{id}/registrarFallecimiento")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response registrarFallecimiento(@PathParam("id") Long id,
+            @jakarta.ws.rs.FormParam("archivo") java.io.InputStream archivo,
+            @jakarta.ws.rs.FormParam("archivoNombre") String archivoNombre,
+            @jakarta.ws.rs.FormParam("fechaDeceso") String fechaDeceso,
+            @jakarta.ws.rs.FormParam("causa") String causa,
+            @jakarta.ws.rs.FormParam("observaciones") String observaciones,
+            @jakarta.ws.rs.FormParam("usuario") String usuario) {
+        System.out.println("LLEGA AL SERVICIO POST - ENTD registrarFallecimiento: " + id);
+        try {
+            return Response.ok(fallecimientoService.registrarFallecimiento(id, fecha(fechaDeceso), causa, observaciones, archivo,
+                nombre(archivoNombre), usuario)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCesantia(e);
+        }
     }
 }
