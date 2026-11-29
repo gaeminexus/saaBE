@@ -545,7 +545,28 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 
 		List<ReglonNomina> renglones = new ArrayList<ReglonNomina>();
 		Nomina nomina = calculaContrato(periodo, contrato, prnm, conceptos, usuario, true, preservarManuales, renglones);
-		return armaResultado(nomina, renglones);
+		// Se alinea con un recalculo del periodo: la novedad de variacion al IESS se genera en el momento (sus avisos van a las advertencias) y la
+		// cabecera del periodo se actualiza desde el detalle, sin cambiar su estado.
+		List<String> avisos = new ArrayList<String>();
+		generaVariacionIess(periodo, contrato, nomina, prnm, usuario, avisos);
+		actualizaCabecera(periodo);
+		periodoNominaDaoService.save(periodo, periodo.getCodigo());
+		ResultadoCalculoNomina resultado = armaResultado(nomina, renglones);
+		agregaAvisos(resultado, avisos);
+		return resultado;
+	}
+
+	/** Agrega a las advertencias del resultado los avisos de una generacion (la variacion al IESS), sin perder las que ya traia. */
+	static void agregaAvisos(ResultadoCalculoNomina resultado, List<String> avisos) {
+		if (avisos == null || avisos.isEmpty()) {
+			return;
+		}
+		List<String> todas = new ArrayList<String>();
+		if (resultado.getAdvertencias() != null) {
+			todas.addAll(resultado.getAdvertencias());
+		}
+		todas.addAll(avisos);
+		resultado.setAdvertencias(todas);
 	}
 
 	/* (non-Javadoc)
@@ -916,10 +937,15 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		nomina.setObservacion(observacionReincorporada(observacionExclusion, usuario, LocalDate.now(), motivo.trim()));
 		nomina = nominaDaoService.save(nomina, nomina.getCodigo());
 
-		// La cabecera del periodo sale del detalle; el estado del periodo no cambia.
+		// Igual que recalcularEmpleado: la variacion al IESS en el momento (avisos a las advertencias) y la cabecera desde el detalle; el estado del
+		// periodo no cambia.
+		List<String> avisos = new ArrayList<String>();
+		generaVariacionIess(periodo, contrato, nomina, prnm, usuario, avisos);
 		actualizaCabecera(periodo);
 		periodoNominaDaoService.save(periodo, periodo.getCodigo());
-		return armaResultado(nomina, renglones);
+		ResultadoCalculoNomina resultado = armaResultado(nomina, renglones);
+		agregaAvisos(resultado, avisos);
+		return resultado;
 	}
 
 	/**
