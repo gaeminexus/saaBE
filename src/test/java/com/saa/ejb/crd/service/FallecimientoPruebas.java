@@ -124,6 +124,14 @@ public class FallecimientoPruebas {
         verifica("sobre el limite con documento, responsable y motivo: pasa", ReglaDesgravamenFallecimiento.errorDeDecision(condona, true, "gerente", "caso") == null);
         verifica("dentro del limite no pide decision", ReglaDesgravamenFallecimiento.errorDeDecision(igual, false, null, null) == null);
 
+        // ---- lo que Petro descuenta despues del deceso (§1.3): posterior al DIA del deceso
+        LocalDate deceso = LocalDate.of(2026, 10, 15);
+        verifica("el mismo dia del deceso no es posterior", !ReglaFallecimiento.esPosteriorAlDeceso(deceso.atTime(23, 59, 59), deceso));
+        verifica("el dia siguiente al deceso es posterior", ReglaFallecimiento.esPosteriorAlDeceso(deceso.plusDays(1).atStartOfDay(), deceso));
+        verifica("un descuento de diciembre es posterior a un deceso de octubre", ReglaFallecimiento.esPosteriorAlDeceso(LocalDate.of(2026, 12, 31).atStartOfDay(), deceso));
+        verifica("antes del deceso no es posterior", !ReglaFallecimiento.esPosteriorAlDeceso(deceso.minusDays(3).atStartOfDay(), deceso));
+        verifica("sin fecha no es posterior", !ReglaFallecimiento.esPosteriorAlDeceso(null, deceso) && !ReglaFallecimiento.esPosteriorAlDeceso(deceso.atStartOfDay(), null));
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

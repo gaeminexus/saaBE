@@ -50,6 +50,9 @@ public class EntidadRest {
     @EJB
     private com.saa.ejb.crd.service.FallecimientoParticipeService fallecimientoService;
 
+    @EJB
+    private com.saa.ejb.crd.service.DescuentoPostDecesoService descuentoPostDecesoService;
+
     @Context
     private UriInfo context;
 
@@ -676,6 +679,19 @@ public class EntidadRest {
         try {
             return Response.ok(fallecimientoService.registrarFallecimiento(id, fecha(fechaDeceso), causa, observaciones, archivo,
                 nombre(archivoNombre), usuario)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCesantia(e);
+        }
+    }
+
+    /** Solo lectura (saa.crd.accionFallecimiento): los pagos y aportes de carga Petro con fecha posterior al día del deceso. */
+    @GET
+    @Path("/{id}/descuentosPostDeceso")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response descuentosPostDeceso(@PathParam("id") Long id) {
+        System.out.println("LLEGA AL SERVICIO GET - ENTD descuentosPostDeceso: " + id);
+        try {
+            return Response.ok(descuentoPostDecesoService.detectar(id)).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return respuestaCesantia(e);
         }

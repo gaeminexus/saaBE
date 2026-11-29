@@ -91,4 +91,31 @@ public final class FallecimientoDtos {
         public List<String> destinosExceso = new ArrayList<String>();
         public List<String> advertencias = new ArrayList<String>();
     }
+
+    /** Un descuento de carga Petro posterior al deceso. */
+    public static class DescuentoPostDeceso {
+        /** PAGO (PGPR de un préstamo) o APORTE (APRT de un tipo de aporte). */
+        public String clase;
+        public Long id;
+        public Long idPrestamo;
+        public Long idAsoprep;
+        public Long idTipoAporte;
+        public String tipoAporte;
+        public Long idCarga;
+        public java.time.LocalDateTime fecha;
+        public double valor;
+        /** Días después del deceso. */
+        public long diasDespuesDelDeceso;
+    }
+
+    /** GET /entd/{id}/descuentosPostDeceso: solo lectura. */
+    public static class DescuentosPostDeceso {
+        public Long idEntidad;
+        public java.time.LocalDate fechaDeceso;
+        public List<DescuentoPostDeceso> descuentos = new ArrayList<DescuentoPostDeceso>();
+        public double totalPagos;
+        public double totalAportes;
+        public double total;
+        public List<String> advertencias = new ArrayList<String>();
+    }
 }

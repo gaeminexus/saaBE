@@ -123,4 +123,12 @@ public final class ReglaFallecimiento {
         }
         return s.length() == 0 ? null : s.toString();
     }
+
+    /**
+     * Lo que Petro descuenta DESPUÉS del deceso (§1.3): un pago o aporte de carga con fecha posterior al DÍA del deceso. El día del
+     * deceso no cuenta (el descuento del mes en que falleció sigue siendo del partícipe).
+     */
+    public static boolean esPosteriorAlDeceso(java.time.LocalDateTime fecha, LocalDate fechaDeceso) {
+        return fecha != null && fechaDeceso != null && fecha.toLocalDate().isAfter(fechaDeceso);
+    }
 }
