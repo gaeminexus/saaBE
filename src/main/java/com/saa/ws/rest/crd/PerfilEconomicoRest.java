@@ -32,6 +32,9 @@ public class PerfilEconomicoRest {
     @EJB
     private PerfilEconomicoService perfilEconomicoService;
 
+    @EJB
+    private com.saa.ejb.crd.service.SolicitudPrestamoService solicitudPrestamoService;
+
     @Context
     private UriInfo context;
 
@@ -71,9 +74,19 @@ public class PerfilEconomicoRest {
     public Response put(PerfilEconomico registro, @QueryParam("usuario") String usuario) {
         System.out.println("LLEGA AL SERVICIO PUT - PERFIL ECONOMICO");
         try {
+            if (registro == null || registro.getEntidad() == null) {
+                throw new com.saa.basico.util.IncomeException("PARAMETRO_INVALIDO: el perfil económico requiere la entidad (partícipe)");
+            }
+            if (registro != null && registro.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(registro.getIdSolicitud());
+            }
             PerfilEconomico resultado = perfilEconomicoService.saveSingle(registro, usuario);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al actualizar perfil económico: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
@@ -84,9 +97,19 @@ public class PerfilEconomicoRest {
     public Response post(PerfilEconomico registro, @QueryParam("usuario") String usuario) {
         System.out.println("LLEGA AL SERVICIO POST - PERFIL ECONOMICO");
         try {
+            if (registro == null || registro.getEntidad() == null) {
+                throw new com.saa.basico.util.IncomeException("PARAMETRO_INVALIDO: el perfil económico requiere la entidad (partícipe)");
+            }
+            if (registro != null && registro.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(registro.getIdSolicitud());
+            }
             PerfilEconomico resultado = perfilEconomicoService.saveSingle(registro, usuario);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al crear perfil económico: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }

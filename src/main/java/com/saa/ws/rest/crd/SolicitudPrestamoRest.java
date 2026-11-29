@@ -37,7 +37,7 @@ public class SolicitudPrestamoRest {
 
     private static final int HTTP_REGLA_DE_NEGOCIO = 422;
     private static final List<String> CODIGOS_404 = Arrays.asList("SOLICITUD_NO_ENCONTRADA");
-    private static final List<String> CODIGOS_409 = Arrays.asList("SOLICITUDES_NO_HABILITADAS", "TRANSICION_INVALIDA",
+    private static final List<String> CODIGOS_409 = Arrays.asList("SOLICITUDES_NO_HABILITADAS", "TRANSICION_INVALIDA", "SOLICITUD_NO_EDITABLE",
         "TABLA_DIFIERE_DE_SIMULADA", "INTERES_MORA_PENDIENTE", "USAR_SOLICITUDES", "ESTADO_NO_PERMITE");
     private static final List<String> CODIGOS_400 = Arrays.asList("PARAMETRO_INVALIDO");
 
@@ -92,16 +92,20 @@ public class SolicitudPrestamoRest {
     @GET
     @Path("/bandeja")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response bandeja(@QueryParam("estados") String estados) {
-        System.out.println("LLEGA AL SERVICIO GET - SLPR bandeja: " + estados);
+    public Response bandeja(@QueryParam("estados") String estados, @QueryParam("idUsuario") Long idUsuario, @QueryParam("nivel") Long nivel) {
+        System.out.println("LLEGA AL SERVICIO GET - SLPR bandeja: " + estados + " - nivel: " + nivel);
         return ejecutar(() -> {
             List<Long> lista = new ArrayList<Long>();
             if (estados != null && !estados.trim().isEmpty()) {
                 for (String e : estados.split(",")) {
-                    lista.add(Long.valueOf(e.trim()));
+                    try {
+                        lista.add(Long.valueOf(e.trim()));
+                    } catch (NumberFormatException ex) {
+                        throw new com.saa.basico.util.IncomeException("PARAMETRO_INVALIDO: estados debe ser una lista de números separados por coma (recibí '" + estados + "')");
+                    }
                 }
             }
-            return solicitudService.porEstados(lista);
+            return solicitudService.bandeja(lista, idUsuario, nivel);
         }, Response.Status.OK);
     }
 
@@ -249,10 +253,7 @@ public class SolicitudPrestamoRest {
     public Response resumen(@QueryParam("desde") String desde, @QueryParam("hasta") String hasta,
             @QueryParam("idFilial") Long idFilial, @QueryParam("idProducto") Long idProducto) {
         System.out.println("LLEGA AL SERVICIO GET - SLPR resumen: " + desde + " a " + hasta);
-        return ejecutar(() -> solicitudService.resumen(
-            desde != null && !desde.trim().isEmpty() ? java.time.LocalDate.parse(desde.trim()) : null,
-            hasta != null && !hasta.trim().isEmpty() ? java.time.LocalDate.parse(hasta.trim()) : null, idFilial, idProducto),
-            Response.Status.OK);
+        return ejecutar(() -> solicitudService.resumen(fecha("desde", desde), fecha("hasta", hasta), idFilial, idProducto), Response.Status.OK);
     }
 
     /** El agregado de la pantalla del comité, en una sola llamada (solo lectura). */
@@ -262,6 +263,18 @@ public class SolicitudPrestamoRest {
     public Response comite(@PathParam("id") Long id, @QueryParam("idUsuario") Long idUsuario) {
         System.out.println("LLEGA AL SERVICIO GET - SLPR comite: " + id);
         return ejecutar(() -> solicitudService.comite(id, idUsuario), Response.Status.OK);
+    }
+
+    /** yyyy-MM-dd o nada; una fecha mal escrita es 400 con el mensaje, no 500. */
+    private static java.time.LocalDate fecha(String nombre, String valor) throws com.saa.basico.util.IncomeException {
+        if (valor == null || valor.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return java.time.LocalDate.parse(valor.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new com.saa.basico.util.IncomeException("PARAMETRO_INVALIDO: " + nombre + " debe ser una fecha yyyy-MM-dd (recibí '" + valor + "')");
+        }
     }
 
     // ------------------------------------------------------------------ errores

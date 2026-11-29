@@ -179,6 +179,16 @@ public class SolicitudesPruebas {
         verifica("porcentaje: 9 de 12 = 75", ReglaComportamientoPago.porcentajeATiempo(9, 2, 1) == 75.0);
         verifica("porcentaje sin cuotas juzgadas: nulo", ReglaComportamientoPago.porcentajeATiempo(0, 0, 0) == null);
 
+        // ---- las hijas de la solicitud solo se escriben con la solicitud INGRESADA o DEVUELTA
+        verifica("INGRESADA se puede editar", ReglaSolicitud.errorDeEdicion(1L) == null);
+        verifica("DEVUELTA se puede editar", ReglaSolicitud.errorDeEdicion(3L) == null);
+        verifica("EN_APROBACION, APROBADA, RECHAZADA y DESISTIDA: SOLICITUD_NO_EDITABLE",
+            ReglaSolicitud.errorDeEdicion(2L).startsWith("SOLICITUD_NO_EDITABLE") && ReglaSolicitud.errorDeEdicion(4L) != null && ReglaSolicitud.errorDeEdicion(5L) != null && ReglaSolicitud.errorDeEdicion(6L) != null);
+        verifica("sin estado no se edita", ReglaSolicitud.errorDeEdicion(null) != null);
+        // ---- el filtro de nivel de la bandeja
+        verifica("sin nivel pedido salen todas", ReglaSolicitud.cumpleNivel(null, 2L) && ReglaSolicitud.cumpleNivel(null, null));
+        verifica("con nivel pedido solo las que lo tienen pendiente", ReglaSolicitud.cumpleNivel(2L, 2L) && !ReglaSolicitud.cumpleNivel(2L, 1L) && !ReglaSolicitud.cumpleNivel(2L, null));
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

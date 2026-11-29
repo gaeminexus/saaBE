@@ -90,4 +90,13 @@ public interface SolicitudPrestamoService extends EntityService<SolicitudPrestam
 
     /** La regla de niveles y quién puede aprobar ahora (bandeja). */
     com.saa.ejb.crd.service.dto.EstadoAprobacionPrestamo estadoAprobacion(Long idSolicitud, Long idUsuario) throws Throwable;
+
+    /**
+     * Las hijas con idSolicitud solo se escriben con la solicitud INGRESADA o DEVUELTA: {@code SOLICITUD_NO_EDITABLE} si no, {@code SOLICITUD_NO_ENCONTRADA} si no existe.
+     * Con {@code saa.crd.solicitudesSeparadas} apagada, o sin idSolicitud, no hace nada.
+     */
+    void exigeEditable(Long idSolicitud) throws Throwable;
+
+    /** La bandeja con el nivel pendiente de cada solicitud en aprobación; con {@code nivel}, solo las que lo tienen pendiente (orden del nivel). */
+    List<SolicitudPrestamo> bandeja(List<Long> estados, Long idUsuario, Long nivel) throws Throwable;
 }

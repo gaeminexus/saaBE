@@ -87,7 +87,7 @@ Qué hace `POST /slpr` y `PUT /slpr` (`?usuario=&canal=`): **los dos llaman al m
 
 #### 1.1 Campos y qué hace el servidor con ellos
 
-Columna «Entra»: **sí** = el servidor lo toma del cuerpo; **no** = lo ignora o lo sobrescribe (aunque lo mandes).
+Columna «Entra»: **sí** = el servidor lo toma del cuerpo; **no** = lo ignora o lo sobrescribe (aunque lo mandes). **Decisión: el `PUT` de corrección que sobrescribe `idFilial`, `idMotivo`, `observacion` y `valorAsegurado` con nulos se queda así; el FE manda el objeto completo.**
 
 | Campo JSON | Tipo | Entra | Notas |
 |---|---|---|---|
@@ -222,7 +222,7 @@ Todas devuelven `SolicitudPrestamo` completo (1.1), salvo donde se indique.
 |---|---|
 | `GET /slpr/getId/{id}` | Un `SolicitudPrestamo`; `404 SOLICITUD_NO_ENCONTRADA` si no existe. |
 | `GET /slpr/porEntidad/{idEntidad}` | `SolicitudPrestamo[]`, orden `codigo` descendente; `[]` si no hay. |
-| `GET /slpr/bandeja?estados=2,3` | `SolicitudPrestamo[]`, orden `codigo` ascendente. Sin `estados` o vacío = solo estado 2 EN_APROBACION. Un valor no numérico (`estados=abc`) revienta con `NumberFormatException` dentro de `ejecutar` y responde **`500`** (no 400). |
+| `GET /slpr/bandeja?estados=2,3&idUsuario=&nivel=` | `SolicitudPrestamo[]`, orden `codigo` ascendente. Sin `estados` o vacío = solo estado 2 EN_APROBACION. **Cada solicitud en aprobación trae `nivelPendiente` (el `orden` del nivel que falta decidir) y `nombreNivelPendiente`** (campos de solo lectura, `null` fuera de EN_APROBACION o sin regla); con **`nivel`** (el `orden`) solo salen las que lo tienen pendiente; `idUsuario` es el que consulta (para la regla de niveles). Un valor no numérico (`estados=abc`) responde **`400 PARAMETRO_INVALIDO`** con el mensaje. |
 | `POST /slpr/selectByCriteria` | `SolicitudPrestamo[]`; lista vacía = `200 []` (a diferencia de las hijas, ver §4). Ver §5. |
 
 ### 2. Respuesta de cada acción
@@ -239,7 +239,7 @@ Cómo se arma, y esto importa para el FE:
 
 - `UsuarioInvalidoException`: `400`, `etapa:"VALIDACION"`, `mensaje:"No se puede procesar sin un usuario válido: <motivo>"`, `error:"USUARIO_INVALIDO"`.
 - `IncomeException` (regla de negocio): `etapa:"VALIDACION"`, `mensaje` = el texto completo. **`error` = lo que hay antes del primer `:` del mensaje, recortado. Si el mensaje no tiene `:`, `error` = el mensaje entero.** HTTP: `400` si el código es `PARAMETRO_INVALIDO`; `404` si `SOLICITUD_NO_ENCONTRADA`; `409` si es `SOLICITUDES_NO_HABILITADAS`, `TRANSICION_INVALIDA`, `TABLA_DIFIERE_DE_SIMULADA`, `INTERES_MORA_PENDIENTE`, `USAR_SOLICITUDES` o `ESTADO_NO_PERMITE`; **`422` para todo lo demás**.
-- Cualquier otra excepción (incluidas `DateTimeParseException`, `NumberFormatException`, NPE, errores de BD): `500`, `etapa:"APLICACION"`, `mensaje:"Error en solicitudes: <getMessage>"`, `error` = ese mismo `mensaje` (porque el código queda vacío).
+- Cualquier otra excepción (NPE, errores de BD): `500`, `etapa:"APLICACION"`, `mensaje:"Error en solicitudes: <getMessage>"`, `error` = ese mismo `mensaje` (porque el código queda vacío).
 
 Consecuencia práctica: **solo estos códigos son estables** para que el FE ramifique: `SOLICITUDES_NO_HABILITADAS`, `SOLICITUD_NO_ENCONTRADA`, `PARAMETRO_INVALIDO`, `USUARIO_INVALIDO`, `TRANSICION_INVALIDA`, `TABLA_DIFIERE_DE_SIMULADA`, `INTERES_MORA_PENDIENTE`, `ACTA_OBLIGATORIA`, `SOLICITUD_INCOMPLETA`, `CAPACIDAD_INSUFICIENTE`, `EXCEPCION_NO_PERMITIDA`, más `FECHA_CONTABLE_FUTURA` y `CUENTA_DESTINO_NO_VALIDA` (que vienen de `PrestamoServiceImpl` al aprobar). El resto de los errores no tiene código: el `error` es el texto, o el pedazo del texto anterior al primer `:` (por ejemplo, «El nivel 2 (Gerencia) lo aprueba: a, b» llega con `error:"El nivel 2 (Gerencia) lo aprueba"`). Un FE que quiera mostrar el motivo debe usar siempre `mensaje`, no `error`. `USAR_SOLICITUDES` y `ESTADO_NO_PERMITE` están en la lista 409 pero **este servicio no los lanza** (`USAR_SOLICITUDES` lo lanza `POST /rest/prst`; `ESTADO_NO_PERMITE`: no medido en este módulo).
 
@@ -508,7 +508,7 @@ Solo lectura, una llamada. `idUsuario` (Long, opcional) solo sirve para `estadoA
 | `estadoAprobacion` | EstadoAprobacionPrestamo | Como §3.3. |
 | `requisitosFilas` | RequisitosPrestamo[] | Las filas completas de RQPR (el comentario del DTO dice «cuántas filas hay», pero es la lista, no un conteo). |
 
-Notas de lo que NO se filtra: `adjuntos`, `requisitosFilas`, `perfilEconomico`, `comentarios` y `decisiones` salen con **todas** las filas de la solicitud, sin filtrar por `estado` (las anuladas o invalidadas, `estado = 0`, vienen también; el FE debe filtrar si quiere solo las activas). `requisitos` (el resumen del comité) también incluye los anulados. `garantes`, en cambio, sí filtra activos.
+**El comité no devuelve filas anuladas ni invalidadas:** `adjuntos`, `requisitosFilas`, `requisitos`, `perfilEconomico`, `comentarios` y `decisiones` salen solo con las vigentes (`estado = 1`); `garantes` también filtra activos. El historial completo (incluidas las decisiones invalidadas) está en `seguimiento`.
 
 Los objetos anidados salen con la forma de su entidad: `Adjunto`, `RequisitosPrestamo`, `PerfilEconomico`, `Comentario` incluyen `entidad`/`prestamo`/`tipoAdjunto`/`tipoRequisitoPrestamo` como objetos anidados (`@ManyToOne` sin ignorar); para filas de solicitud `prestamo` es `null`. La forma interna de `Entidad` y de `PerfilEconomico.periodo` no se midió.
 
@@ -664,7 +664,7 @@ Orden por `numeroCuota`. Fila (CRD.SLDT), todas las propiedades:
 
 #### 3.6 `GET /slpr/resumen?desde=&hasta=&idFilial=&idProducto=` → `ResumenSolicitudes`
 
-Parámetros (todos opcionales): `desde`, `hasta` (`yyyy-MM-dd`; vacío = ausente), `idFilial` Long, `idProducto` Long. Defaults: `hasta` = hoy; `desde` = el día 1 del mes de `hasta`. El período se mide por **`fechaRegistro` de la solicitud** (`desde` inclusive, `hasta` inclusive hasta las 24 h). Errores: `desde` > `hasta`: `400 PARAMETRO_INVALIDO`. Una fecha mal escrita (`desde=2026-13-45`) lanza `DateTimeParseException` dentro de `ejecutar` y responde **`500`**, no 400.
+Parámetros (todos opcionales): `desde`, `hasta` (`yyyy-MM-dd`; vacío = ausente), `idFilial` Long, `idProducto` Long. Defaults: `hasta` = hoy; `desde` = el día 1 del mes de `hasta`. El período se mide por **`fechaRegistro` de la solicitud** (`desde` inclusive, `hasta` inclusive hasta las 24 h). Errores: `desde` > `hasta`: `400 PARAMETRO_INVALIDO`. Una fecha mal escrita (`desde=2026-13-45`) responde **`400 PARAMETRO_INVALIDO`** con el mensaje.
 
 | Campo | Tipo | Notas |
 |---|---|---|
@@ -704,6 +704,8 @@ Parámetros (todos opcionales): `desde`, `hasta` (`yyyy-MM-dd`; vacío = ausente
 
 ### 4. Las hijas por solicitud: qué REST aceptan `SLPRCDGO`
 
+**Validación (decisión del árbitro):** con `saa.crd.solicitudesSeparadas` encendida y **solo cuando el cuerpo trae `idSolicitud`**, `POST/PUT` de `/rqpr`, `/adjn`, `/prec`, `/dtsp` y `/cmnt` exigen que la solicitud exista (`404 SOLICITUD_NO_ENCONTRADA`) y esté **INGRESADA (1) o DEVUELTA (3)**; si no, **`409 SOLICITUD_NO_EDITABLE`**, con el cuerpo de error de siempre `{exito, etapa, mensaje, error}`. Sin `idSolicitud` en el cuerpo, o con la propiedad apagada, todo queda idéntico (el `DELETE` no valida). `POST/PUT /prec` sin `entidad` responde `400 PARAMETRO_INVALIDO`.
+
 Verificado en entidad, REST y servicio de cada una. Resumen:
 
 | Hija | Tabla | Entidad (clase) | REST | ¿Existe el campo de la solicitud? | Nombre en JSON | ¿El REST de la hija sirve para la solicitud? |
@@ -724,7 +726,7 @@ Verificado en entidad, REST y servicio de cada una. Resumen:
 - **El `saveSingle` de las cuatro (RQPR, ADJN, DTSP, CMNT) y PREC solo pone `estado = 1` cuando `codigo` es nulo.** No ponen usuario ni fecha (`usuarioRegistro`, `fechaRegistro`, `fecha`, `funcionario`): los tiene que mandar el FE.
 - **El `prestamo` va vacío**: mandar `"prestamo": null` o no enviarlo. DDL 427 (bloque 3) vuelve anulable `PRSTCDGO` en las siete hijas.
 - **`GRPR`: el REST propio no sirve para solicitudes.** `GarantePrestamoServiceImpl.guardarGarante` lanza `PARAMETRO_INVALIDO: el préstamo del garante es obligatorio` si `idPrestamo` es nulo. El único camino válido es `POST /slpr/garante/{id}`.
-- **`PREC` por `POST /prec?usuario=`**: llama a `saveSingle(perfil, usuario)`, que luego hace `perfil.getEntidad().getCodigo()` y `sellarActualizacion`. **Sin `entidad` en el cuerpo da NPE (500)**: hay que mandar `"entidad": {"codigo": <idEntidad del partícipe>}`. (`PUT` y `POST` pasan por lo mismo.) Además `sellarActualizacion` valida/sella un usuario (su contrato exacto no se leyó).
+- **`PREC` por `POST /prec?usuario=`**: llama a `saveSingle(perfil, usuario)`, que luego hace `perfil.getEntidad().getCodigo()` y `sellarActualizacion`. **Sin `entidad` en el cuerpo responde `400 PARAMETRO_INVALIDO`** (antes, NPE 500): hay que mandar `"entidad": {"codigo": <idEntidad del partícipe>}`. (`PUT` y `POST` pasan por lo mismo.) Además `sellarActualizacion` valida/sella un usuario (su contrato exacto no se leyó).
 - **Leer por solicitud:** el camino correcto es `POST /<tabla>/selectByCriteria` con un criterio `idSolicitud` (ver §5.4), o `GET /slpr/comite/{id}`, que ya trae los cinco bloques sin filtrar por estado. **Ojo: `selectByCriteria` de las hijas lanza error si no hay filas** (ver tabla de abajo): el FE debe tratar el `400` como «vacío».
 
 | Hija | `selectByCriteria` sin filas | HTTP | Mensaje (texto libre) |
@@ -899,40 +901,9 @@ Estado 1 o 3 (OR dentro de paréntesis; el motor pone el operador antes de cada 
 
 Mismo motor, con la entidad de cada hija: `{"tipoDato":2,"campo":"idSolicitud","valor":"2101","tipoComparacion":1}` en `POST /adjn|rqpr|dtsp|cmnt|prec|grpr/selectByCriteria`. Sin filas responde `400` con texto (§4).
 
-#### 5.5 «Nivel pendiente»: no se puede filtrar así
+#### 5.5 «Nivel pendiente»: se filtra en la bandeja, no por criterios
 
-`SLPR` no tiene ninguna columna ni atributo de nivel (ver 5.1). El nivel pendiente se **calcula** por solicitud: `NivelAprobacionServiceImpl.estadoAprobacionSolicitud` resuelve la regla (si hay aprobaciones vigentes en `APPR` usa la regla de la primera; si no, la busca por tipo de préstamo del producto, monto, plazo y operación en `RGAP`) y toma el primer nivel sin decisión vigente. No es una consulta JPQL sobre una tabla; no se puede expresar con `DatosBusqueda`.
-
-Para filtrar por nivel hoy el FE tendría que traer la bandeja (`GET /slpr/bandeja?estados=2`) y llamar `GET /slpr/estadoAprobacion/{id}?idUsuario=` por cada solicitud (N+1 llamadas), o `GET /slpr/comite/{id}` (más pesado).
-
-**Propuesta (sin implementar): `GET /slpr/bandejaNiveles`**
-
-- Parámetros (todos opcionales): `idUsuario` Long (el que consulta), `soloMias` boolean (si `true`, solo las solicitudes cuyo nivel pendiente puede aprobar `idUsuario`), `orden` Long (filtra por el `orden` del nivel pendiente), `nombreNivel` String, `estados` String CSV (por defecto `2`), `idFilial` Long, `idProducto` Long.
-- Respuesta `200`: arreglo, **una fila por solicitud**, con lo mínimo para pintar la bandeja:
-
-```json
-[
-  {
-    "idSolicitud": 2101,
-    "idEntidad": 5501,
-    "operacion": 1,
-    "idProducto": 12,
-    "montoSolicitado": 5000.0,
-    "estado": 2,
-    "fechaEnvio": [2026, 11, 26, 11, 30],
-    "diasEnTramite": 3,
-    "regla": { "id": 5, "nombre": "Regla demo" },
-    "nivelPendiente": 2,
-    "nombreNivelPendiente": "Gerencia",
-    "totalNiveles": 2,
-    "puedeAprobar": true,
-    "mensaje": null
-  }
-]
-```
-
-- Implementación sugerida: reutilizar `porEstados` y `NivelAprobacionService.estadoAprobacionSolicitud` en un solo EJB (misma transacción) para evitar las N llamadas HTTP. Las reglas se pueden cachear por (tipo, monto, plazo, operación) dentro de la llamada. Errores iguales a los de §2.0.
-- Alternativa más barata: agregar `nivelPendiente` y `nombreNivelPendiente` como campos opcionales a la respuesta de `GET /slpr/bandeja` (no rompe el contrato: solo agrega campos).
+`SLPR` no tiene columna de nivel: el nivel pendiente se **calcula** por solicitud (`NivelAprobacionServiceImpl.estadoAprobacionSolicitud`), así que `selectByCriteria` no lo puede filtrar. **Decisión del árbitro (sin endpoint nuevo):** `GET /slpr/bandeja` trae `nivelPendiente` y `nombreNivelPendiente` en cada solicitud en aprobación y acepta el parámetro opcional **`nivel`** (el `orden` del nivel) para filtrar por él; con `idUsuario` aplica la regla de niveles de ese usuario. Para la consulta con filtros de estado, fechas, producto, operación y canal se usa `selectByCriteria` (5.3), y el nivel pendiente se agrega consultando la bandeja.
 
 ### 6. Lo que no se midió
 

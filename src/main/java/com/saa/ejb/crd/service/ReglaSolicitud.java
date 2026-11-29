@@ -317,4 +317,19 @@ public final class ReglaSolicitud {
     private static String dos(double valor) {
         return String.format(Locale.ROOT, "%.2f", valor);
     }
+
+    public static final String CODIGO_NO_EDITABLE = "SOLICITUD_NO_EDITABLE";
+
+    /** Las hijas de una solicitud (requisitos, adjuntos, perfil, datos, comentarios) solo se escriben con la solicitud INGRESADA (1) o DEVUELTA (3). {@code null} si se puede. */
+    public static String errorDeEdicion(Long estado) {
+        if (estado != null && (estado == 1L || estado == 3L)) {
+            return null;
+        }
+        return CODIGO_NO_EDITABLE + ": la solicitud está en estado " + estado + "; solo se escribe en ella cuando está INGRESADA (1) o DEVUELTA (3).";
+    }
+
+    /** Un nivel pendiente cumple el filtro de la bandeja si no se pidió ninguno o es el pedido. */
+    public static boolean cumpleNivel(Long nivelPedido, Long nivelPendiente) {
+        return nivelPedido == null || nivelPedido.equals(nivelPendiente);
+    }
 }

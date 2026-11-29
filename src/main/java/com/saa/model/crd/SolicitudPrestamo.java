@@ -395,4 +395,18 @@ public class SolicitudPrestamo implements Serializable {
     public LocalDateTime getInformeLegalFecha() { return informeLegalFecha; }
     public void setInformeLegalFecha(LocalDateTime informeLegalFecha) { this.informeLegalFecha = informeLegalFecha; }
 
+
+    /** Solo en la bandeja (GET /slpr/bandeja): el orden del nivel que falta decidir. No se guarda. */
+    @jakarta.persistence.Transient
+    private Long nivelPendiente;
+
+    /** Solo en la bandeja: el nombre de ese nivel. No se guarda. */
+    @jakarta.persistence.Transient
+    private String nombreNivelPendiente;
+
+    public Long getNivelPendiente() { return nivelPendiente; }
+    public void setNivelPendiente(Long nivelPendiente) { this.nivelPendiente = nivelPendiente; }
+
+    public String getNombreNivelPendiente() { return nombreNivelPendiente; }
+    public void setNombreNivelPendiente(String nombreNivelPendiente) { this.nombreNivelPendiente = nombreNivelPendiente; }
 }

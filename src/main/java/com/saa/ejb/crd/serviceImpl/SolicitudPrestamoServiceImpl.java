@@ -798,6 +798,56 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         return solicitudDao.selectByEstados(estados);
     }
 
+    /** El comité no ve filas anuladas o invalidadas (estado distinto de 1); el historial completo está en el seguimiento. */
+    private static <T> List<T> soloVigentes(List<T> filas, java.util.function.Function<T, Long> estado) {
+        List<T> vigentes = new ArrayList<T>();
+        for (T f : filas) {
+            Long e = estado.apply(f);
+            if (e != null && e == 1L) {
+                vigentes.add(f);
+            }
+        }
+        return vigentes;
+    }
+
+    @Override
+    public void exigeEditable(Long idSolicitud) throws Throwable {
+        if (idSolicitud == null || !ReglaSolicitud.activa()) {
+            return;
+        }
+        SolicitudPrestamo s = solicitudDao.find(new SolicitudPrestamo(), idSolicitud);
+        if (s == null) {
+            throw new IncomeException(CODIGO_NO_ENCONTRADA + ": no existe la solicitud " + idSolicitud);
+        }
+        String error = ReglaSolicitud.errorDeEdicion(s.getEstado());
+        if (error != null) {
+            throw new IncomeException(error);
+        }
+    }
+
+    @Override
+    public List<SolicitudPrestamo> bandeja(List<Long> estados, Long idUsuario, Long nivel) throws Throwable {
+        List<SolicitudPrestamo> lista = porEstados(estados);
+        List<SolicitudPrestamo> salida = new ArrayList<SolicitudPrestamo>();
+        for (SolicitudPrestamo s : lista) {
+            if (s.getEstado() != null && s.getEstado() == EstadoSolicitud.EN_APROBACION) {
+                EstadoAprobacionPrestamo e = nivelAprobacionService.estadoAprobacionSolicitud(s, tipoPrestamoId(productoDe(s)), idUsuario);
+                if (e != null && e.getNivelPendiente() != null) {
+                    s.setNivelPendiente(e.getNivelPendiente());
+                    for (EstadoAprobacionPrestamo.NivelEstado ne : e.getNiveles()) {
+                        if (e.getNivelPendiente().equals(ne.getOrden())) {
+                            s.setNombreNivelPendiente(ne.getNombre());
+                        }
+                    }
+                }
+            }
+            if (ReglaSolicitud.cumpleNivel(nivel, s.getNivelPendiente())) {
+                salida.add(s);
+            }
+        }
+        return salida;
+    }
+
     @Override
     public List<SolicitudDetalle> tablaSimulada(Long idSolicitud) throws Throwable {
         exigeActiva();
@@ -944,7 +994,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
 
         // Seguimiento y decisiones.
         c.seguimiento = eventoDao.selectBySolicitud(s.getCodigo());
-        c.decisiones = solicitudDao.selectDecisiones(s.getCodigo());
+        c.decisiones = soloVigentes(solicitudDao.selectDecisiones(s.getCodigo()), AprobacionPrestamo::getEstado);
         for (SolicitudEvento e : c.seguimiento) {
             LineaTiempo l = new LineaTiempo();
             l.fecha = e.getFecha();
@@ -1031,7 +1081,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         gr.cubreMonto = s.getInformeLegalCubre();
         gr.usuarioLegal = s.getInformeLegalUsuario();
         gr.fechaMarcas = s.getInformeLegalFecha();
-        c.adjuntos = solicitudDao.selectAdjuntos(s.getCodigo());
+        c.adjuntos = soloVigentes(solicitudDao.selectAdjuntos(s.getCodigo()), Adjunto::getEstado);
         for (Adjunto a : c.adjuntos) {
             if (a.getTipoAdjunto() != null && ReglaSolicitud.normalizar(a.getTipoAdjunto().getNombre())
                     .equals(ReglaSolicitud.normalizar(ReglaSolicitud.ADJUNTO_INFORME_LEGAL))) {
@@ -1051,7 +1101,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         c.tablaSimulada = t;
 
         // Requisitos y perfil.
-        c.requisitosFilas = solicitudDao.selectRequisitos(s.getCodigo());
+        c.requisitosFilas = soloVigentes(solicitudDao.selectRequisitos(s.getCodigo()), RequisitosPrestamo::getEstado);
         List<String> cumplidos = new ArrayList<String>();
         for (RequisitosPrestamo rq : c.requisitosFilas) {
             RequisitoComite rc = new RequisitoComite();
@@ -1063,8 +1113,8 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
                 cumplidos.add(rc.requisito);
             }
         }
-        c.perfilEconomico = solicitudDao.selectPerfiles(s.getCodigo());
-        c.comentarios = solicitudDao.selectComentarios(s.getCodigo());
+        c.perfilEconomico = soloVigentes(solicitudDao.selectPerfiles(s.getCodigo()), com.saa.model.crd.PerfilEconomico::getEstado);
+        c.comentarios = soloVigentes(solicitudDao.selectComentarios(s.getCodigo()), com.saa.model.crd.Comentario::getEstado);
 
         // Semáforo.
         long operacion = s.getOperacion() != null ? s.getOperacion() : ReglaSolicitud.OPERACION_NUEVO;
