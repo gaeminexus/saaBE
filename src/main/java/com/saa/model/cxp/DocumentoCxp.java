@@ -121,6 +121,25 @@ public class DocumentoCxp implements Serializable {
     @ManyToOne @JoinColumn(name = "DCXPURVS", referencedColumnName = "PJRQCDGO")
     private Usuario usuarioReversion;
 
+    // --- No aceptada (lote #21): el fondo decide no hacerse cargo de la factura. Reversible. ---
+    @Basic @Column(name = "DCXPEANA")
+    private Long estadoAnteriorNoAceptado;
+
+    @Basic @Column(name = "DCXPMTNA", length = 500)
+    private String motivoNoAceptado;
+
+    @Basic @Column(name = "DCXPFCNA")
+    private LocalDateTime fechaNoAceptado;
+
+    @ManyToOne @JoinColumn(name = "DCXPUSNA", referencedColumnName = "PJRQCDGO")
+    private Usuario usuarioNoAceptado;
+
+    @Basic @Column(name = "DCXPFRNA")
+    private LocalDateTime fechaReversionNoAceptado;
+
+    @ManyToOne @JoinColumn(name = "DCXPURNA", referencedColumnName = "PJRQCDGO")
+    private Usuario usuarioReversionNoAceptado;
+
     // --- Novedad ---
     @Basic @Column(name = "DCXPNVDD", length = 2000)
     private String novedad;
@@ -228,6 +247,18 @@ public class DocumentoCxp implements Serializable {
     public void setUsuarioRegistroBD(Usuario usuarioRegistroBD) { this.usuarioRegistroBD = usuarioRegistroBD; }
     public LocalDateTime getFechaReversion() { return fechaReversion; }
     public void setFechaReversion(LocalDateTime fechaReversion) { this.fechaReversion = fechaReversion; }
+    public Long getEstadoAnteriorNoAceptado() { return estadoAnteriorNoAceptado; }
+    public void setEstadoAnteriorNoAceptado(Long v) { this.estadoAnteriorNoAceptado = v; }
+    public String getMotivoNoAceptado() { return motivoNoAceptado; }
+    public void setMotivoNoAceptado(String v) { this.motivoNoAceptado = v; }
+    public LocalDateTime getFechaNoAceptado() { return fechaNoAceptado; }
+    public void setFechaNoAceptado(LocalDateTime v) { this.fechaNoAceptado = v; }
+    public Usuario getUsuarioNoAceptado() { return usuarioNoAceptado; }
+    public void setUsuarioNoAceptado(Usuario v) { this.usuarioNoAceptado = v; }
+    public LocalDateTime getFechaReversionNoAceptado() { return fechaReversionNoAceptado; }
+    public void setFechaReversionNoAceptado(LocalDateTime v) { this.fechaReversionNoAceptado = v; }
+    public Usuario getUsuarioReversionNoAceptado() { return usuarioReversionNoAceptado; }
+    public void setUsuarioReversionNoAceptado(Usuario v) { this.usuarioReversionNoAceptado = v; }
     public Usuario getUsuarioReversion() { return usuarioReversion; }
     public void setUsuarioReversion(Usuario usuarioReversion) { this.usuarioReversion = usuarioReversion; }
     public String getNovedad() { return novedad; }

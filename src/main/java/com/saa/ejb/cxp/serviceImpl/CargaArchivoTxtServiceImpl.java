@@ -143,7 +143,8 @@ public class CargaArchivoTxtServiceImpl implements CargaArchivoTxtService {
 			}
 			List<Object[]> filas = em.createQuery(
 					"select d.cargaTxt.id, count(d.id), "
-					+ "sum(case when doc.estadoDocumento = 3L then 1L else 0L end) "
+					+ "sum(case when doc.estadoDocumento = 3L then 1L else 0L end), "
+					+ "sum(case when doc.estadoDocumento = 8L then 1L else 0L end) "
 					+ "from DetalleCargaTxt d left join d.documento doc "
 					+ "where d.cargaTxt.id in :ids group by d.cargaTxt.id", Object[].class)
 					.setParameter("ids", ids)
@@ -152,7 +153,9 @@ public class CargaArchivoTxtServiceImpl implements CargaArchivoTxtService {
 				Long idCarga = (Long) fila[0];
 				long total = ((Number) fila[1]).longValue();
 				long registrados = (fila[2] != null) ? ((Number) fila[2]).longValue() : 0L;
-				contadoresPorCarga.put(idCarga, new long[]{registrados, total - registrados});
+				long noAceptados = (fila[3] != null) ? ((Number) fila[3]).longValue() : 0L;
+				// Lote #21: los no aceptados salen aparte y no cuentan como pendientes.
+				contadoresPorCarga.put(idCarga, new long[]{registrados, total - registrados - noAceptados, noAceptados});
 			}
 		}
 
@@ -177,9 +180,10 @@ public class CargaArchivoTxtServiceImpl implements CargaArchivoTxtService {
 			} else {
 				fila.put("periodo", null);
 			}
-			long[] contadores = contadoresPorCarga.getOrDefault(c.getId(), new long[]{0L, 0L});
+			long[] contadores = contadoresPorCarga.getOrDefault(c.getId(), new long[]{0L, 0L, 0L});
 			fila.put("registrados", contadores[0]);
 			fila.put("pendientes", contadores[1]);
+			fila.put("noAceptados", contadores[2]);
 			resultado.add(fila);
 		}
 		return resultado;

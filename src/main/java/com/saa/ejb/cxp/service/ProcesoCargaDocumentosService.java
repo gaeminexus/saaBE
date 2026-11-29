@@ -377,4 +377,14 @@ public interface ProcesoCargaDocumentosService {
      * @throws Throwable : Excepcion
      */
     Map<String, Object> obtenerXmlDocumento(Long idDocumentoCxp) throws Throwable;
+
+    /**
+     * Lote #21 - «No aceptada»: el fondo decide no hacerse cargo de las facturas del TXT indicadas. Motivo obligatorio (hasta 500), usuario y fecha. Solo desde estados no registrados
+     * (1, 2, 4, 5, 6); nunca desde 3 ni 7. Sin asiento ni registro; guarda el estado anterior para poder revertir. Las que no se pueden marcar vuelven en {@code omitidos} con el motivo.
+     * Respuesta: {@code {exito, marcados:[ids], omitidos:[{idDocumentoCxp, motivo}], mensaje}}.
+     */
+    Map<String, Object> noAceptarDocumentos(List<Long> ids, String motivo, Long idUsuario) throws Throwable;
+
+    /** Lote #21 - revierte la marca «No aceptada»: vuelve al estado anterior guardado y deja quien y cuando revirtio. Solo desde el estado 8. */
+    Map<String, Object> revertirNoAceptado(Long idDocumentoCxp, Long idUsuario) throws Throwable;
 }

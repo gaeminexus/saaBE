@@ -389,6 +389,55 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
         }
     }
 
+    // ------------------------------------------------------------------------------------------------ 5. facturas del TXT sin registrar (lote #21)
+
+    private static final int PRIMERAS_FACTURAS_TXT = 10;
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    @SuppressWarnings("unchecked")
+    public ControlCierre controlFacturasTxtNoRegistradas(Long idEmpresa, LocalDate corte) {
+        System.out.println("Ingresa al metodo controlFacturasTxtNoRegistradas - empresa: " + idEmpresa + " - corte: " + corte);
+        final String desc = "Facturas del TXT del periodo no registradas (informativo; las «No aceptada» no entran)";
+        try {
+            // Las facturas del TXT cuyo periodo contable (PRDOCDGO) es el del corte; no registradas = estado distinto de 3, 7 y 8 (ver ReglaDocumentoNoAceptado.esNoRegistradoParaControl).
+            String desde = " FROM PGS.DCXP d JOIN CNT.PRDO p ON p.PRDOCDGO = d.PRDOCDGO"
+                    + " WHERE d.DCXPPJRQ = :empresa AND p.PRDOANNN = :anio AND p.PRDOMSSS = :mes AND UPPER(d.DCXPTPCM) LIKE 'FACTURA%'"
+                    + " AND NVL(d.DCXPESTD, 0) NOT IN (3, 7, 8)";
+            Query qt = em.createNativeQuery("SELECT COUNT(*), NVL(SUM(NVL(d.DCXPIMTT, 0)), 0)" + desde);
+            qt.setParameter("empresa", idEmpresa);
+            qt.setParameter("anio", Long.valueOf(corte.getYear()));
+            qt.setParameter("mes", Long.valueOf(corte.getMonthValue()));
+            Object[] tot = (Object[]) qt.getSingleResult();
+            long cantidad = ((Number) tot[0]).longValue();
+            BigDecimal total = new BigDecimal(tot[1].toString());
+            ControlCierre c = new ControlCierre("CXP", "FACTURAS_TXT_NO_REGISTRADAS", desc);
+            c.setValor(Double.valueOf(cantidad));
+            c.setEsperado(Double.valueOf(0));
+            c.setDiferencia(total.doubleValue());
+            if (cantidad == 0) {
+                c.setEstado(ControlCierre.OK);
+                c.setDetalle("Todas las facturas del TXT de " + corte.getYear() + "-" + corte.getMonthValue() + " estan registradas, anuladas o marcadas como no aceptadas.");
+                return c;
+            }
+            Query qp = em.createNativeQuery("SELECT d.DCXPSRCM, d.DCXPRCEM" + desde + " ORDER BY d.DCXPFEMS, d.DCXPCDGO");
+            qp.setParameter("empresa", idEmpresa);
+            qp.setParameter("anio", Long.valueOf(corte.getYear()));
+            qp.setParameter("mes", Long.valueOf(corte.getMonthValue()));
+            qp.setMaxResults(PRIMERAS_FACTURAS_TXT);
+            List<String[]> primeras = new ArrayList<String[]>();
+            for (Object[] f : (List<Object[]>) qp.getResultList()) {
+                primeras.add(new String[] { f[0] == null ? "s/n" : f[0].toString().trim(), f[1] == null ? null : f[1].toString().trim() });
+            }
+            // SIEMPRE advertencia: informativo, nunca ERROR (no entra al candado C51).
+            c.setEstado(ControlCierre.ADVERTENCIA);
+            c.setDetalle(com.saa.ejb.cxp.service.ReglaDocumentoNoAceptado.textoFacturasNoRegistradas(cantidad, total, primeras, PRIMERAS_FACTURAS_TXT));
+            return c;
+        } catch (Throwable e) {
+            return noSeMide("CXP", "FACTURAS_TXT_NO_REGISTRADAS", desc, mensaje(e));
+        }
+    }
+
     private static ControlCierre tresCifras(String codigo, String desc, String n1, BigDecimal v1, String n2, BigDecimal v2, String n3, BigDecimal v3, LocalDate corte, String aviso) {
         if (v1 == null || v2 == null || v3 == null) {
             return noSeMide("B17_G", codigo, desc, "falta una cifra (" + n1 + " " + v1 + "; " + n2 + " " + v2 + "; " + n3 + " " + v3 + ")" + aviso + ".");
