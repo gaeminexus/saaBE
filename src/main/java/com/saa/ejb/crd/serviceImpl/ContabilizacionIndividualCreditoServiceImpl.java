@@ -1082,6 +1082,13 @@ public class ContabilizacionIndividualCreditoServiceImpl implements Contabilizac
      * lo rechaza (ver {@code CobroCreditoServiceImpl#esTipoAporteContabilizable}). Si llega,
      * es un tipo nuevo sin parametrizar — falla fuerte, no se adivina la cuenta. */
     private int aux1ParaTipoAporte(Long idTipoAporte) throws Throwable {
+        // E04 (P3-e1): con saa.aportes.cruceMapaUnico (apagada) el cruce usa el mapa unico de CrdLineaAsiento (acepta tambien el tipo 12 y el 24); apagada, el de abajo, como hoy.
+        if (com.saa.ejb.crd.service.MapaTipoAporteCruce.activa()) {
+            Integer aux1 = CrdLineaAsiento.aux1ParaTipoAporteCruce(idTipoAporte);
+            if (aux1 != null) {
+                return aux1.intValue();
+            }
+        }
         if (idTipoAporte != null && idTipoAporte == TIPO_APORTE_CESANTIA) {
             return CrdLineaAsiento.APORTES_CESANTIA;
         }

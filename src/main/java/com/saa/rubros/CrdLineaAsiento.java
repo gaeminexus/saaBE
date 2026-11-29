@@ -324,4 +324,22 @@ public interface CrdLineaAsiento {
 		}
 	}
 
+
+	/**
+	 * E04 (P3-e1): el mapa UNICO tipo de aporte -> linea de la plantilla 21 para el CRUCE contra un prestamo (acuerdos, precancelaciones y abonos con aportes): el de
+	 * {@link #aux1ParaTipoAporte(Long)} (Petro: 11, 9, 2, 23, 22, 21, 12 -> 56, 24 -> 57) mas los patronales 13 -> {@link #APORTES_PATRONALES_JUBILACION} y
+	 * 14 -> {@link #APORTES_PATRONALES_CESANTIA}. {@code null} si el tipo no tiene linea. Lo usa el cruce con {@code saa.aportes.cruceMapaUnico}.
+	 */
+	public static Integer aux1ParaTipoAporteCruce(Long idTipoAporte) {
+		if (idTipoAporte == null) {
+			return null;
+		}
+		switch (idTipoAporte.intValue()) {
+		case 13: return APORTES_PATRONALES_JUBILACION;
+		case 14: return APORTES_PATRONALES_CESANTIA;
+		default: return aux1ParaTipoAporte(idTipoAporte);
+		}
+	}
+
 }
+
