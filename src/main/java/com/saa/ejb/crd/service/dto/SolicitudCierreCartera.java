@@ -98,9 +98,24 @@ public class SolicitudCierreCartera {
      */
     private Boolean omitirControlPrelacion;
 
+    /** N-4b: excepcion del tope del neteo ⑥ (saa.cartera.topeNeteoSinExplicar): asienta el residuo aunque lo supere. Exige {@link #motivoExcepcionTopeNeteo}. Queda en la observacion de la corrida. */
+    private Boolean excepcionTopeNeteo;
+    private String motivoExcepcionTopeNeteo;
+    /** N-4b: igual para la tolerancia del ⑨ (saa.cartera.toleranciaBandas): deja el neto del grupo en la banda .25 como antes. */
+    private Boolean excepcionToleranciaBandas;
+    private String motivoExcepcionToleranciaBandas;
+
     /** Por qué se omite el control C33. Obligatorio si {@link #omitirControlPrelacion} es {@code true}. */
     private String motivoOmisionPrelacion;
 
+    public Boolean getExcepcionTopeNeteo() { return excepcionTopeNeteo; }
+    public void setExcepcionTopeNeteo(Boolean excepcionTopeNeteo) { this.excepcionTopeNeteo = excepcionTopeNeteo; }
+    public String getMotivoExcepcionTopeNeteo() { return motivoExcepcionTopeNeteo; }
+    public void setMotivoExcepcionTopeNeteo(String motivoExcepcionTopeNeteo) { this.motivoExcepcionTopeNeteo = motivoExcepcionTopeNeteo; }
+    public Boolean getExcepcionToleranciaBandas() { return excepcionToleranciaBandas; }
+    public void setExcepcionToleranciaBandas(Boolean excepcionToleranciaBandas) { this.excepcionToleranciaBandas = excepcionToleranciaBandas; }
+    public String getMotivoExcepcionToleranciaBandas() { return motivoExcepcionToleranciaBandas; }
+    public void setMotivoExcepcionToleranciaBandas(String motivoExcepcionToleranciaBandas) { this.motivoExcepcionToleranciaBandas = motivoExcepcionToleranciaBandas; }
     public Boolean getOmitirControlPrelacion() { return omitirControlPrelacion; }
     public void setOmitirControlPrelacion(Boolean omitirControlPrelacion) { this.omitirControlPrelacion = omitirControlPrelacion; }
     public String getMotivoOmisionPrelacion() { return motivoOmisionPrelacion; }

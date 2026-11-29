@@ -308,6 +308,12 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             corrida.setObservacion(concatena(corrida.getObservacion(), "CONTROL C33 PRELACION DE CUOTAS OMITIDO por "
                     + solicitud.getUsuario() + ": " + solicitud.getMotivoOmisionPrelacion()));
         }
+        // N-4b: las excepciones del tope del neteo y de la tolerancia del ⑨ que de verdad se usaron quedan como constancia en la corrida (usuario, valor y motivo).
+        for (String a : calculo.getAdvertencias()) {
+            if (a != null && a.startsWith(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_EXCEPCION)) {
+                corrida.setObservacion(concatena(corrida.getObservacion(), a.substring(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_EXCEPCION.length())));
+            }
+        }
         corrida.setEstado(Long.valueOf(Estado.ACTIVO));
         corrida.setUsuarioRegistro(solicitud.getUsuario());
         corrida.setIpRegistro(solicitud.getIp());
@@ -1913,7 +1919,16 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             }
             // N-4: con saa.cartera.toleranciaBandas, un neto del grupo sobre la tolerancia bloquea la ejecucion en lugar de dejarse en la .25.
             if (!porMadre && com.saa.ejb.crd.service.TopesCierreCartera.excedeTolerancia(neto, com.saa.ejb.crd.service.TopesCierreCartera.toleranciaBandas())) {
-                advertencias.add(mensajeBloqueoBandas(solicitud, corte, grupo.getKey(), neto, new TreeMap<String, Double>(diferencias), absorbe));
+                String bloqueo = mensajeBloqueoBandas(solicitud, corte, grupo.getKey(), neto, new TreeMap<String, Double>(diferencias), absorbe);
+                if (Boolean.TRUE.equals(solicitud.getExcepcionToleranciaBandas())) {
+                    if (solicitud.getMotivoExcepcionToleranciaBandas() == null || solicitud.getMotivoExcepcionToleranciaBandas().trim().isEmpty()) {
+                        throw new IncomeException("Para exceptuar la tolerancia del ⑨ hace falta motivoExcepcionToleranciaBandas.");
+                    }
+                    advertencias.add(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_EXCEPCION + "TOLERANCIA DEL ⑨ EXCEPTUADA por " + solicitud.getUsuario() + " en el grupo " + grupo.getKey() + ": neto " + redondea(Double.valueOf(-neto))
+                        + " (contabilidad − modulo) sobre la tolerancia " + com.saa.ejb.crd.service.TopesCierreCartera.toleranciaBandas() + "; queda en " + absorbe + ". Motivo: " + solicitud.getMotivoExcepcionToleranciaBandas().trim());
+                } else {
+                    advertencias.add(bloqueo);
+                }
             }
             // La .25 absorbe: su línea es la suya menos el neto del grupo (el grupo suma cero).
             diferencias.merge(absorbe, Double.valueOf(-neto), Double::sum);
@@ -2416,16 +2431,20 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
     private void aplicaResiduoNeteoN4(SubProcesoCierre sub, Long idPlantilla, SolicitudCierreCartera solicitud, LocalDate corte, double residuo,
             Map<Long, Double> aportes, List<String> advertencias) throws Throwable {
         Double tope = com.saa.ejb.crd.service.TopesCierreCartera.topeNeteo();
-        com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo accion = com.saa.ejb.crd.service.TopesCierreCartera.accionNeteo(residuo, tope, MINIMO_LINEA);
+        com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo accion = com.saa.ejb.crd.service.TopesCierreCartera.conExcepcion(
+            com.saa.ejb.crd.service.TopesCierreCartera.accionNeteo(residuo, tope, MINIMO_LINEA), solicitud.getExcepcionTopeNeteo(), solicitud.getMotivoExcepcionTopeNeteo());
+        if (accion == com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo.EXCEPCION_SIN_MOTIVO) {
+            throw new IncomeException("Para exceptuar el tope del neteo ⑥ hace falta motivoExcepcionTopeNeteo.");
+        }
         if (accion == com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo.BLOQUEA) {
             if (advertencias != null) {
-                advertencias.add(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_BLOQUEO + "el residuo sin explicar del neteo ⑥ de " + periodo(solicitud) + " es " + residuo
-                    + " y supera el tope " + tope + " (" + com.saa.ejb.crd.service.TopesCierreCartera.PROPIEDAD_TOPE_NETEO + "). Prestamos que mas aportan al neteo (el residuo es de la cuenta, no de un prestamo): "
-                    + (aportes != null ? com.saa.ejb.crd.service.TopesCierreCartera.mayoresAportes(aportes, 10) : "sin detalle") + ". Explique el residuo o suba el tope con la decision del contador.");
+                advertencias.add(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_BLOQUEO + "el residuo que queda en la cuenta por cobrar de prestamos tras el neteo ⑥ de " + periodo(solicitud) + " es " + residuo
+                    + " y |" + Math.abs(residuo) + "| supera el tope " + tope + " (" + com.saa.ejb.crd.service.TopesCierreCartera.PROPIEDAD_TOPE_NETEO + "). Prestamos que mas aportan al neteo (el residuo es de la cuenta, no de un prestamo): "
+                    + (aportes != null ? com.saa.ejb.crd.service.TopesCierreCartera.mayoresAportes(aportes, 10) : "sin detalle") + ". Explique el residuo, o repita con excepcionTopeNeteo = true y motivoExcepcionTopeNeteo (con su novedad), o suba el tope con la decision del contador.");
             }
             return;
         }
-        if (accion != com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo.ASIENTA) {
+        if (accion != com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo.ASIENTA && accion != com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo.ASIENTA_CON_EXCEPCION) {
             return;
         }
         DetallePlantilla porCobrar = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla, CrdLineaAsiento.PRESTAMOS_POR_COBRAR);
@@ -2435,11 +2454,15 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
         }
         boolean cobrarAlDebe = com.saa.ejb.crd.service.TopesCierreCartera.alDebePorCobrar(residuo);
         double valor = Math.abs(residuo);
-        String desc = "Residuo sin explicar del neteo " + periodo(solicitud) + " (N-4)";
+        String desc = "Residuo que queda en la cuenta por cobrar tras el neteo " + periodo(solicitud) + " (N-4)";
         sub.getLineas().add(lineaForzada(porCobrar, valor, cobrarAlDebe, desc, CrdLineaAsiento.PRESTAMOS_POR_COBRAR));
         sub.getLineas().add(lineaForzada(porAplicar, valor, !cobrarAlDebe, desc, CrdLineaAsiento.PRESTAMOS_POR_APLICAR));
         if (advertencias != null) {
-            advertencias.add("⑥ residuo sin explicar " + residuo + " asentado en esta corrida (" + (cobrarAlDebe ? "D " : "H ") + porCobrar.getPlanCuenta().getCuentaContable() + " / "
+            if (accion == com.saa.ejb.crd.service.TopesCierreCartera.AccionNeteo.ASIENTA_CON_EXCEPCION) {
+                advertencias.add(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_EXCEPCION + "TOPE DEL NETEO ⑥ EXCEPTUADO por " + solicitud.getUsuario() + ": residuo que queda " + residuo + " sobre el tope " + tope
+                    + ". Motivo: " + solicitud.getMotivoExcepcionTopeNeteo().trim());
+            }
+            advertencias.add("⑥ residuo que queda " + residuo + " asentado en esta corrida (" + (cobrarAlDebe ? "D " : "H ") + porCobrar.getPlanCuenta().getCuentaContable() + " / "
                 + (cobrarAlDebe ? "H " : "D ") + porAplicar.getPlanCuenta().getCuentaContable() + "; tope " + tope + "). Prestamos que mas aportan al neteo: "
                 + (aportes != null ? com.saa.ejb.crd.service.TopesCierreCartera.mayoresAportes(aportes, 5) : "sin detalle") + ".");
         }
@@ -2466,10 +2489,10 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
         double registrado = redondeaDouble(Double.valueOf(puente.getComplementoRegistrado()));
         double saldo = saldoDeudorCuenta(solicitud.getIdEmpresa(), cuenta, corte);
         // N-4: el residuo sin explicar se calcula siempre (antes solo dentro del aviso); no cambia ninguna lectura.
-        double quedaN4 = redondeaDouble(Double.valueOf(saldo - neteo));
-        double faltaN4 = redondeaDouble(Double.valueOf(objetivo - registrado));
+        // N-4b (contador): el residuo es lo que QUEDA en la cuenta tras el neteo (el «quedan en» del aviso: saldo - neteo), no el «Sin explicar».
+        double quedaN4 = com.saa.ejb.crd.service.TopesCierreCartera.residuoQueQueda(saldo, neteo);
         if (residuoSalida != null) {
-            residuoSalida[0] = Math.abs(quedaN4) >= MINIMO_LINEA ? redondeaDouble(Double.valueOf(quedaN4 + faltaN4)) : 0D;
+            residuoSalida[0] = Math.abs(quedaN4) >= MINIMO_LINEA ? quedaN4 : 0D;
         }
         if (aportesSalida != null) {
             aportesSalida[0] = puente.neteoPorPrestamo();
