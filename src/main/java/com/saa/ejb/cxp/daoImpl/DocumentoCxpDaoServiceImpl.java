@@ -19,7 +19,8 @@ public class DocumentoCxpDaoServiceImpl extends EntityDaoImpl<DocumentoCxp> impl
             "idDocumentoBD","tipoTablaDestino","fechaRegistroBD","usuarioRegistroBD",
             "fechaReversion","usuarioReversion","novedad","estadoNovedad","observacion",
             "periodoContable","esReembolso","esSeguro","idDocumentoSeguro",
-            "origenXml","resultadoSri","mensajeSri","fechaDescargaSri"
+            "origenXml","resultadoSri","mensajeSri","fechaDescargaSri",
+            "estadoAnteriorNoAceptado","motivoNoAceptado","fechaNoAceptado","usuarioNoAceptado","fechaReversionNoAceptado","usuarioReversionNoAceptado"
         };
     }
 

@@ -56,4 +56,11 @@ public interface EstadoDocumentoCxp {
      * `docs/logica-negocio/cxp/DISENO-ANULAR-VS-RECONTABILIZAR-FACTURA-COMPRA.md`.
      */
     long ANULADO       = 7L;
+
+    /**
+     * Lote #21 (2026-11-29): el fondo decidio NO hacerse cargo de la factura del TXT del SRI (p. ej. servicio no recibido). Sin asiento ni registro. <b>Reversible</b>: vuelve al
+     * estado anterior, que se guarda en {@code DCXPEANA}, con quien y cuando revirtio. Solo se marca desde estados no registrados (1, 2, 4, 5, 6); nunca desde
+     * {@link #REGISTRADO_BD} ni {@link #ANULADO}. Ningun camino de registro acepta un documento en este estado, y una nueva carga del TXT no lo toca. PDTR 1401 del rubro 175.
+     */
+    long NO_ACEPTADO   = 8L;
 }

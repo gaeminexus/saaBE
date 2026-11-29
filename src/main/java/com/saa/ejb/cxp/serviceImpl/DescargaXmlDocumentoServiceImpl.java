@@ -73,6 +73,8 @@ public class DescargaXmlDocumentoServiceImpl implements DescargaXmlDocumentoServ
         // dentro de la transacción, que es donde el dato es de fiar.
         if (doc.getEstadoDocumento() != null && doc.getEstadoDocumento() == EstadoDocumentoCxp.REGISTRADO_BD)
             return omitido("El documento ya está registrado en BD (estado 3).");
+        if (doc.getEstadoDocumento() != null && doc.getEstadoDocumento() == EstadoDocumentoCxp.NO_ACEPTADO)
+            return omitido("El documento fue marcado como no aceptado por el fondo (estado 8).");
         if (doc.getPathXml() != null && !doc.getPathXml().trim().isEmpty())
             return omitido("El documento ya tiene XML cargado.");
 

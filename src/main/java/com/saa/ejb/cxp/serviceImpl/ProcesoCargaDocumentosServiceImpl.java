@@ -318,7 +318,12 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                         : detectarDiferencias(doc, valorSinImpuestos, iva, importeTotal,
                                 fechaAutorizacion, fechaEmision);
 
-                if (diferencias.isEmpty()) {
+                if (doc.getEstadoDocumento() != null && doc.getEstadoDocumento() == EstadoDocumentoCxp.NO_ACEPTADO) {
+                    // Lote #21: el fondo ya decidio no hacerse cargo: una nueva carga no cambia su estado ni genera novedad.
+                    duplicados++;
+                    resultadoLinea = (long) ResultadoCargaTxt.DUPLICADO;
+                    observacionLinea = "Documento marcado como no aceptado por el fondo: sin cambios.";
+                } else if (diferencias.isEmpty()) {
                     duplicados++;
                     resultadoLinea = (long) ResultadoCargaTxt.DUPLICADO;
                     observacionLinea = "Documento ya existía sin diferencias.";
@@ -432,6 +437,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         // ── Validar que el XML corresponde al documento esperado ──
         List<Map<String, Object>> errores = validarXmlContraDocumento(contenidoXml, doc);
@@ -595,6 +601,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         // Usuario real que dispara el registro: es el que queda en el asiento y en las aplicaciones.
         // Se resuelve ANTES de cambiar nada: sin idUsuario válido no se registra (nunca "SISTEMA").
@@ -903,6 +910,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         // Usuario real que dispara el registro: es el que queda en el asiento y en las aplicaciones.
         // Se resuelve ANTES de cambiar nada: sin idUsuario válido no se registra (nunca "SISTEMA").
@@ -1029,6 +1037,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         if (doc.getEstadoDocumento() == null || doc.getEstadoDocumento() != ESTADO_XML_CARGADO)
             throw new Exception("El documento debe tener estado XML_CARGADO (2). Estado actual: "
@@ -1067,6 +1076,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         if (doc.getEstadoDocumento() == null || doc.getEstadoDocumento() != ESTADO_XML_CARGADO)
             throw new Exception("El documento debe tener estado XML_CARGADO (2). Estado actual: "
@@ -1322,6 +1332,97 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         resultado.put("estadoDocumento", doc.getEstadoDocumento());
         resultado.put("asiento", asiento != null ? asiento.getNumeroAlterno() : null);
         resultado.put("mensaje", "Documento recontabilizado correctamente.");
+        return resultado;
+    }
+
+    /** Lote #21: ningun camino de registro acepta un documento «No aceptado»: hay que revertir la marca primero. */
+    private void exigirNoNoAceptado(DocumentoCxp doc) {
+        if (doc != null && doc.getEstadoDocumento() != null && doc.getEstadoDocumento() == EstadoDocumentoCxp.NO_ACEPTADO) {
+            throw new com.saa.basico.util.IncomeException("NO_ACEPTADO: el documento " + doc.getId() + " esta marcado como no aceptado por el fondo"
+                    + (doc.getMotivoNoAceptado() != null ? " (" + doc.getMotivoNoAceptado() + ")" : "") + ". Revierta la marca antes de procesarlo.");
+        }
+    }
+
+    @Override
+    public Map<String, Object> noAceptarDocumentos(List<Long> ids, String motivo, Long idUsuario) throws Throwable {
+        // U-3: lo primero, el usuario existe; sin usuario valido no se hace nada.
+        nombreUsuarioObligatorio(idUsuario);
+        System.out.println("=== noAceptarDocumentos ids=" + ids + " idUsuario=" + idUsuario);
+        if (ids == null || ids.isEmpty()) {
+            throw new com.saa.basico.util.IncomeException("Indique al menos un documento.");
+        }
+        String motivoValido;
+        try {
+            motivoValido = com.saa.ejb.cxp.service.ReglaDocumentoNoAceptado.motivoValido(motivo);
+        } catch (IllegalArgumentException e) {
+            throw new com.saa.basico.util.IncomeException(e.getMessage());
+        }
+        Usuario usuario = em.find(Usuario.class, idUsuario);
+        List<Long> marcados = new ArrayList<Long>();
+        List<Map<String, Object>> omitidos = new ArrayList<Map<String, Object>>();
+        for (Long id : ids) {
+            String razon = null;
+            DocumentoCxp doc = null;
+            try {
+                doc = documentoCxpDaoService.selectById(id, NombreEntidadesCompra.DOCUMENTO_CXP);
+            } catch (jakarta.persistence.NoResultException e) {
+                razon = "Documento no encontrado.";
+            }
+            if (doc != null) {
+                Long estado = doc.getEstadoDocumento();
+                if (!com.saa.ejb.cxp.service.ReglaDocumentoNoAceptado.puedeNoAceptarse(estado)) {
+                    razon = estado != null && estado == EstadoDocumentoCxp.NO_ACEPTADO ? "Ya esta marcado como no aceptado."
+                            : "Solo se puede marcar un documento no registrado (estados 1, 2, 4, 5 y 6); este esta en el estado " + estado + ".";
+                } else if (doc.getIdDocumentoBD() != null && tieneRegistroVigente(id)) {
+                    razon = "Tiene un registro vigente en las tablas destino: no se puede marcar como no aceptado.";
+                } else {
+                    doc.setEstadoAnteriorNoAceptado(estado);
+                    doc.setEstadoDocumento(EstadoDocumentoCxp.NO_ACEPTADO);
+                    doc.setMotivoNoAceptado(motivoValido);
+                    doc.setFechaNoAceptado(LocalDateTime.now());
+                    doc.setUsuarioNoAceptado(usuario);
+                    doc.setFechaReversionNoAceptado(null);
+                    doc.setUsuarioReversionNoAceptado(null);
+                    documentoCxpDaoService.save(doc, doc.getId());
+                    marcados.add(id);
+                }
+            }
+            if (razon != null) {
+                Map<String, Object> o = new HashMap<String, Object>();
+                o.put("idDocumentoCxp", id);
+                o.put("motivo", razon);
+                omitidos.add(o);
+            }
+        }
+        Map<String, Object> resultado = new HashMap<String, Object>();
+        resultado.put("exito", !marcados.isEmpty());
+        resultado.put("marcados", marcados);
+        resultado.put("omitidos", omitidos);
+        resultado.put("mensaje", marcados.size() + " documento(s) marcado(s) como no aceptado(s)" + (omitidos.isEmpty() ? "." : "; " + omitidos.size() + " omitido(s)."));
+        return resultado;
+    }
+
+    @Override
+    public Map<String, Object> revertirNoAceptado(Long idDocumentoCxp, Long idUsuario) throws Throwable {
+        nombreUsuarioObligatorio(idUsuario);
+        System.out.println("=== revertirNoAceptado idDocumentoCxp=" + idDocumentoCxp + " idUsuario=" + idUsuario);
+        DocumentoCxp doc = documentoCxpDaoService.selectById(idDocumentoCxp, NombreEntidadesCompra.DOCUMENTO_CXP);
+        if (doc == null) {
+            throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        }
+        if (doc.getEstadoDocumento() == null || doc.getEstadoDocumento() != EstadoDocumentoCxp.NO_ACEPTADO) {
+            throw new com.saa.basico.util.IncomeException("El documento no esta marcado como no aceptado (estado " + doc.getEstadoDocumento() + ").");
+        }
+        long vuelveA = com.saa.ejb.cxp.service.ReglaDocumentoNoAceptado.estadoAlRevertir(doc.getEstadoAnteriorNoAceptado());
+        doc.setEstadoDocumento(vuelveA);
+        doc.setFechaReversionNoAceptado(LocalDateTime.now());
+        doc.setUsuarioReversionNoAceptado(em.find(Usuario.class, idUsuario));
+        documentoCxpDaoService.save(doc, doc.getId());
+        Map<String, Object> resultado = new HashMap<String, Object>();
+        resultado.put("exito", true);
+        resultado.put("idDocumentoCxp", idDocumentoCxp);
+        resultado.put("estadoDocumento", vuelveA);
+        resultado.put("mensaje", "Se revirtio la marca «No aceptada»: el documento vuelve al estado " + vuelveA + ".");
         return resultado;
     }
 
@@ -1607,6 +1708,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         Empresa empresa = em.find(Empresa.class, idEmpresa);
 
@@ -2280,6 +2382,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         System.out.println("marcarReembolso idDocumentoCxp=" + idDocumentoCxp + " esReembolso=" + esReembolso);
         DocumentoCxp doc = documentoCxpDaoService.selectById(idDocumentoCxp, NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null) throw new com.saa.basico.util.IncomeException("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         Map<String, Object> resultado = new java.util.HashMap<>();
 
@@ -4151,7 +4254,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                     + "WHERE e.empresa.codigo = :idEmpresa "
                     + "AND e.periodoContable.codigo = :idPeriodo "
                     + "AND e.tipoComprobante IN :tipos "
-                    + "AND e.estadoDocumento <> 6 "  // excluir solo REVERTIDO
+                    + "AND e.estadoDocumento NOT IN (6, 8) "  // excluir REVERTIDO y NO_ACEPTADO (lote #21)
                     + "ORDER BY e.id DESC")
                     .setParameter("idEmpresa", idEmpresa)
                     .setParameter("idPeriodo", periodo.getCodigo())

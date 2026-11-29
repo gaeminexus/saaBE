@@ -35,4 +35,11 @@ public interface ControlSemaforoCompletoService {
      * de la entidad. ERROR si difieren (lo toma el candado); ADVERTENCIA «no se pudo medir» sin plantilla.
      */
     ControlCierre controlJubiladosCuentaVsModulo(Long idEmpresa, LocalDate corte);
+
+    /**
+     * Lote #21: «facturas del TXT del periodo no registradas» (grupo CXP). Facturas del TXT del SRI cuyo periodo contable es el del corte y que no estan registradas (3), anuladas (7) ni
+     * marcadas «No aceptada» (8): cantidad, total y las primeras 10 (comprobante y RUC del emisor, sin nombres). SIEMPRE ADVERTENCIA si hay, OK si no hay; nunca ERROR, nunca en el candado.
+     */
+    ControlCierre controlFacturasTxtNoRegistradas(Long idEmpresa, LocalDate corte);
 }
+
