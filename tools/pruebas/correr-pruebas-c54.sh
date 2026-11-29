@@ -11,3 +11,6 @@ sep=":"; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) sep=";";; esac
 javac -nowarn -encoding UTF-8 -cp "$raiz/target/classes" -d "$out" \
   "$raiz/src/test/java/com/saa/ejb/cnt/service/EsfoNivelPruebas.java"
 java -cp "$out$sep$raiz/target/classes" com.saa.ejb.cnt.service.EsfoNivelPruebas
+javac -nowarn -encoding UTF-8 -cp "$raiz/target/classes" -d "$out" \
+  "$raiz/src/test/java/com/saa/ejb/cnt/service/RenglonesDesdeEstadoPruebas.java"
+java -cp "$out$sep$raiz/target/classes" com.saa.ejb.cnt.service.RenglonesDesdeEstadoPruebas

@@ -12,7 +12,11 @@ import com.saa.ejb.cnt.dao.DetallePlantillaDaoService;
 import com.saa.ejb.cnt.estadofinanciero.DatosEstadoFinanciero;
 import com.saa.ejb.cnt.estadofinanciero.FilaEstadoFinanciero;
 import com.saa.ejb.cnt.estadofinanciero.SolicitudEstadoFinanciero;
+import com.saa.ejb.cnt.estructura.DefinicionEstructura;
 import com.saa.ejb.cnt.estructura.LineaEstructura;
+import com.saa.ejb.cnt.estructura.ReglaCuentaRenglon;
+import com.saa.ejb.cnt.estructura.RenglonEstructura;
+import com.saa.ejb.cnt.estructura.SaldoCuenta;
 import com.saa.ejb.cnt.estructura.ResultadoEstructura;
 import com.saa.ejb.cnt.estructura.SolicitudEstructura;
 import com.saa.ejb.cnt.flujo.FlujoCajaMes;
@@ -22,6 +26,7 @@ import com.saa.ejb.cnt.flujo.SolicitudFlujoEfectivo;
 import com.saa.ejb.cnt.service.ComparacionesSemaforo;
 import com.saa.ejb.cnt.service.ControlSemaforoCompletoService;
 import com.saa.ejb.cnt.service.EstadoFinancieroOficialService;
+import com.saa.ejb.cnt.service.RenglonesDesdeEstado;
 import com.saa.ejb.cnt.service.EstructuraReporteService;
 import com.saa.ejb.cnt.service.FlujoEfectivoService;
 import com.saa.ejb.cnt.service.PlantillaService;
@@ -49,6 +54,8 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
     static final String PROPIEDAD_ALTERNO_RESULTADOS = "saa.esfo.alternoResultados";
     /** Longitud maxima de codigo del B17 que compara (el nivel maximo por defecto de /esfo es 6 digitos). */
     static final int MAX_DIGITOS = 6;
+    /** Fix esfo-b: nivel maximo del /esfo al leer por cuenta (todas las hojas del plan; 6 digitos dejaba cuentas mas profundas dentro de su padre). */
+    static final int NIVEL_CUENTAS = 20;
     /** N-13b: con {@code true}, CJBM_VS_B17_G44 sale en ERROR (y lo toma el candado) cuando las tres cifras difieren; sin ella, ADVERTENCIA. */
     static final String PROPIEDAD_CJBM_NIVEL_ERROR = "saa.semaforo.cjbmNivelError";
     /** Fix 1130c: con {@code true}, ESFO_VS_B17 sale en ERROR (y lo toma el candado) cuando hay renglones distintos; sin ella (por defecto), ADVERTENCIA. */
@@ -108,19 +115,21 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
                         + " con el codigo alterno del reporte de /esfo que es el estado de situacion (y, si aplica, " + PROPIEDAD_ALTERNO_RESULTADOS + " para el de resultados).");
             }
             Map<String, BigDecimal> b17 = b17(idEmpresa, corte);
-            ComparacionesSemaforo.ResultadoEstado total = new ComparacionesSemaforo.ResultadoEstado();
-            StringBuilder resumen = new StringBuilder();
-            ComparacionesSemaforo.ResultadoEstado sit = comparaEstado(idEmpresa, corte, alternoSituacion, b17, Arrays.asList("1", "2", "3"));
-            total.diferencias.addAll(sit.diferencias);
-            total.comparados += sit.comparados;
-            resumen.append("Situacion: ").append(sit.comparados).append(" renglones comparados");
+            // Fix esfo-b: el estado se arma POR CUENTA (nivel maximo = hojas del plan) y se reagrupa con la MISMA asignacion cuenta -> renglon que usa el B17
+            // (reglas de CNT.CRRP + mapeo automatico, CalculadorEstructura); antes se agrupaba por el codigo del plan del SAA y 2.5.08/2.5.09, que el B17 manda al 2502, no sumaban.
+            Map<String, BigDecimal> estadoPorCuenta = new LinkedHashMap<String, BigDecimal>();
+            List<String> prefijos = new ArrayList<String>(Arrays.asList("1", "2", "3"));
+            estadoPorCuenta(idEmpresa, corte, alternoSituacion, estadoPorCuenta);
+            StringBuilder resumen = new StringBuilder("Situacion");
             Long alternoResultados = alterno(PROPIEDAD_ALTERNO_RESULTADOS);
             if (alternoResultados != null) {
-                ComparacionesSemaforo.ResultadoEstado res = comparaEstado(idEmpresa, corte, alternoResultados, b17, Arrays.asList("4", "5"));
-                total.diferencias.addAll(res.diferencias);
-                total.comparados += res.comparados;
-                resumen.append("; resultados: ").append(res.comparados).append(" renglones comparados");
+                estadoPorCuenta(idEmpresa, corte, alternoResultados, estadoPorCuenta);
+                prefijos.add("4");
+                prefijos.add("5");
+                resumen.append(" y resultados");
             }
+            ComparacionesSemaforo.ResultadoEstado total = comparaPorRenglon(idEmpresa, corte, estadoPorCuenta, b17, prefijos);
+            resumen.append(": ").append(estadoPorCuenta.size()).append(" cuentas reagrupadas por el mapeo del B17, ").append(total.comparados).append(" renglones comparados");
             ControlCierre c = new ControlCierre("B17_G", "ESFO_VS_B17", desc);
             c.setValor(Double.valueOf(total.diferencias.size()));
             c.setEsperado(Double.valueOf(0));
@@ -145,24 +154,42 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
         }
     }
 
-    private ComparacionesSemaforo.ResultadoEstado comparaEstado(Long idEmpresa, LocalDate corte, Long alterno, Map<String, BigDecimal> b17, List<String> prefijos)
-            throws Throwable {
+    /** Fix esfo-b: el estado de /esfo por CUENTA (hojas del plan: nivel maximo alto) acumulado al corte, columna C. Agrega a {@code destino}. */
+    private void estadoPorCuenta(Long idEmpresa, LocalDate corte, Long alterno, Map<String, BigDecimal> destino) throws Throwable {
         SolicitudEstadoFinanciero s = new SolicitudEstadoFinanciero();
         s.setEmpresa(idEmpresa);
         s.setCodigoAlterno(alterno);
         s.setFechaInicio(LocalDate.of(corte.getYear(), 1, 1));
         s.setFechaFin(corte);
-        s.setNivelMaximo(Integer.valueOf(MAX_DIGITOS));
+        s.setNivelMaximo(Integer.valueOf(NIVEL_CUENTAS));
         s.setEliminarSaldosCero(Boolean.FALSE);
         s.setComparativo(SolicitudEstadoFinanciero.COMPARATIVO_NINGUNO);
         DatosEstadoFinanciero d = estadoFinancieroOficialService.datos(s);
-        Map<String, BigDecimal> estado = new LinkedHashMap<String, BigDecimal>();
         for (FilaEstadoFinanciero f : d.getFilas()) {
             if (FilaEstadoFinanciero.CUENTA.equals(f.getTipoFila()) && f.getCuenta() != null && f.getValorC() != null) {
-                estado.put(f.getCuenta(), f.getValorC());
+                destino.put(f.getCuenta(), f.getValorC());
             }
         }
-        return ComparacionesSemaforo.compararEstado(estado, b17, MAX_DIGITOS, prefijos);
+    }
+
+    /** Fix esfo-b: reagrupa el estado por cuenta con el mapeo del B17 ({@link RenglonesDesdeEstado}) y lo compara renglon por renglon con el B17 generado. */
+    private ComparacionesSemaforo.ResultadoEstado comparaPorRenglon(Long idEmpresa, LocalDate corte, Map<String, BigDecimal> estadoPorCuenta,
+            Map<String, BigDecimal> b17, List<String> prefijos) throws Throwable {
+        DefinicionEstructura def = estructuraReporteService.definicionEstructura(idEmpresa, "B17");
+        List<RenglonEstructura> renglones = estructuraReporteService.renglonesVigentes(def.getCodigoReporte(), corte);
+        List<ReglaCuentaRenglon> reglas = estructuraReporteService.reglasVigentes(def.getCodigoReporte(), corte);
+        Map<String, Integer> naturaleza = new LinkedHashMap<String, Integer>();
+        for (SaldoCuenta sc : estructuraReporteService.saldosPorCuenta(idEmpresa, null, corte)) {
+            naturaleza.put(sc.getCuenta(), Integer.valueOf(sc.getNaturaleza()));
+        }
+        Map<String, BigDecimal> delEstado = RenglonesDesdeEstado.calcular(def, renglones, reglas, estadoPorCuenta, naturaleza, corte);
+        Map<String, BigDecimal> b17Comparable = new LinkedHashMap<String, BigDecimal>();
+        for (String codigo : RenglonesDesdeEstado.codigosComparables(renglones)) {
+            if (b17.containsKey(codigo)) {
+                b17Comparable.put(codigo, b17.get(codigo));
+            }
+        }
+        return ComparacionesSemaforo.compararEstado(delEstado, b17Comparable, NIVEL_CUENTAS, prefijos);
     }
 
     private static Long alterno(String propiedad) {
