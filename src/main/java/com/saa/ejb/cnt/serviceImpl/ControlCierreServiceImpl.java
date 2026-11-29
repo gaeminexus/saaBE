@@ -102,6 +102,10 @@ public class ControlCierreServiceImpl implements ControlCierreService {
     @EJB
     private com.saa.ejb.crd.service.ControlAportesService controlAportesService;
 
+    /** L-8 - provision por tipo contra la G48 (control B17_1399_VS_G48_TIPO). */
+    @EJB
+    private com.saa.ejb.crd.service.ControlProvisionCarteraService controlProvisionCarteraService;
+
     /** C50 - las G40-G51 atadas a la corrida de cartera vigente (control G_DESACTUALIZADAS). */
     @EJB
     private com.saa.ejb.rpr.service.ActualizacionEjecucionGService actualizacionEjecucionGService;
@@ -650,6 +654,8 @@ public class ControlCierreServiceImpl implements ControlCierreService {
             compara(p, provision, gProv, "Saldo acreedor " + cuentasProvision + " al " + corte + ": " + fmt(provision)
                     + "; provisión constituida G48: " + fmt(gProv) + ". Con el ⑧ (modo al corte) deben coincidir (D-015).");
             controles.add(p);
+            // L-8: y por tipo (cada cuenta de provision de la plantilla 37 contra la G48 de su tipo Q/P/H), ERROR si difiere.
+            controles.addAll(controlProvisionCarteraService.controlesCierre(idEmpresa, anio, mes, ejrdG48));
         } else {
             controles.add(sinEstructura("B17_13_VS_G48", "G48", anio, mes));
         }
