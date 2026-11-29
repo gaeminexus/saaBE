@@ -1076,6 +1076,9 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
     private CalculoPrecancelacion calcularPrecancelacion(Prestamo prestamo, LocalDate fecha, boolean soloLectura)
             throws Throwable {
         CalculoPrecancelacion calculo = new CalculoPrecancelacion();
+        // Fallecimiento (saa.crd.fallecimiento.congelarPrestamos, apagada): la precancelacion de un prestamo congelado se calcula como maximo
+        // a la fecha del deceso (las cuotas posteriores no son exigibles); la fecha de cobro y la contable no cambian.
+        fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectiva(fecha, prestamo.getFechaCongelamiento());
         LocalDateTime finDelDia = fecha.atTime(23, 59, 59);
 
         // Bug corregido 2026-08-28: la mora que trae `saldos` es la persistida por el último
