@@ -387,3 +387,10 @@ Todo va detrás de propiedades apagadas, desde la punta de `origin/ear/siguiente
   evaluar», así una consulta no tumba `controlar()`.
   - Si esas consultas usan JPA nativo dentro de una transacción, el `try` no basta: se pasan a JDBC con `doWork`, como
     el control de I15.
+
+### Ajuste de la conciliación (integrador, 2026-11-29). Rama `omen2-p3-conciliacion-ajuste`, desde f1d8ea52
+1. **Anticipo solo 1:1 también en `conciliarGrupo`:** con `saa.conciliacion.reglasD054` encendida, un grupo manual que
+   tenga una línea de anticipo (`RHH_ANTICIPO_EMPLEADO`) junto a **cualquier otra línea contable** se rechaza antes de
+   grabar, con el mismo criterio que las sugerencias.
+2. **La carga de orígenes dentro de `conciliarGrupo` va por JDBC (`doWork`).** Así un fallo de base no deja la
+   transacción rollback-only. Si la carga falla, el grupo no se valida, como hoy, y lo deja en el log.
