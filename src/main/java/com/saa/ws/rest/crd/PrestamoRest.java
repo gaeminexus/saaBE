@@ -89,6 +89,9 @@ public class PrestamoRest {
     private com.saa.ejb.crd.service.SustitucionPrestamoService sustitucionPrestamoService;
 
     @EJB
+    private com.saa.ejb.crd.service.GarantiaOrdenPrestamoService garantiaOrdenPrestamoService;
+
+    @EJB
     private ProcesoPagoPrestamoService procesoPagoPrestamoService;
 
     /** C17: mes cerrado para cartera / contabilidad (CIERRES-BLOQUEANTES.md). */
@@ -117,9 +120,6 @@ public class PrestamoRest {
     private DetalleCobroCreditoDaoService detalleCobroCreditoDaoService;
 
     /** C31c: sincronización explícita de la garantía en cuentas de orden ({@code /sincronizarGarantia}). */
-    @EJB
-    private com.saa.ejb.crd.service.GarantiaOrdenPrestamoService garantiaOrdenPrestamoService;
-
     @Context
     private UriInfo context;
     
@@ -685,6 +685,22 @@ public class PrestamoRest {
     private boolean esRechazoDeSustitucion(Prestamo registro, Throwable e) {
         return registro != null && registro.getIdPrestamoOriginal() != null
                 && e instanceof com.saa.basico.util.IncomeException;
+    }
+
+    /**
+     * K01 (P3-e1): GET /prst/garantiaSustitucion/{idOriginal}. Lo que la pantalla de novacion/reestructuracion precarga: el valor de la garantia del bien del ORIGINAL, que pasa al
+     * prestamo nuevo y que el usuario confirma o cambia (reavaluo) en el campo {@code valorGarantia} del nuevo. Respuesta {@code {aplica, familia, valorAnterior, propiedadEncendida}}.
+     */
+    @GET
+    @Path("/garantiaSustitucion/{idOriginal}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response garantiaSustitucion(@PathParam("idOriginal") Long idOriginal) {
+        System.out.println("GARANTIA SUSTITUCION - original: " + idOriginal);
+        try {
+            return Response.ok(garantiaOrdenPrestamoService.valorGarantiaParaSustitucion(idOriginal)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
     }
 
     /**

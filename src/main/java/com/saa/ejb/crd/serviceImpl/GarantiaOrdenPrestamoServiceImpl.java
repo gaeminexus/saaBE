@@ -344,6 +344,66 @@ public class GarantiaOrdenPrestamoServiceImpl implements GarantiaOrdenPrestamoSe
         return asiento.getCodigo();
     }
 
+    @Override
+    public java.util.Map<String, Object> valorGarantiaParaSustitucion(Long idOriginal) throws Throwable {
+        Prestamo original = prestamoDaoService.selectById(idOriginal, com.saa.model.crd.NombreEntidadesCredito.PRESTAMO);
+        java.util.Map<String, Object> r = new java.util.LinkedHashMap<String, Object>();
+        String familia = original != null ? familia(original) : "";
+        double anterior = 0.0;
+        boolean aplica = false;
+        if (original != null && com.saa.ejb.crd.service.ReglaGarantiaSustitucion.aplicaALaFamilia(familia)) {
+            Long empresa = resolverEmpresa(original, null);
+            anterior = com.saa.ejb.crd.service.ReglaGarantiaSustitucion.valorAnterior(
+                cierreCarteraDaoService.selectBienEntregadoEnOrden(empresa, original.getCodigo()), original.getValorGarantia(), original.getValorAsegurado());
+            aplica = anterior > TOLERANCIA;
+        }
+        r.put("aplica", aplica);
+        r.put("familia", familia);
+        r.put("valorAnterior", anterior);
+        r.put("propiedadEncendida", com.saa.ejb.crd.service.ReglaGarantiaSustitucion.activa());
+        return r;
+    }
+
+    @Override
+    public String ajustarGarantiaPorSustitucion(Prestamo original, Prestamo nuevo, LocalDate fecha, String usuario) throws Throwable {
+        if (!com.saa.ejb.crd.service.ReglaGarantiaSustitucion.activa() || original == null || nuevo == null
+                || !com.saa.ejb.crd.service.ReglaGarantiaSustitucion.aplicaALaFamilia(familia(original))) {
+            return null;
+        }
+        Long empresa = resolverEmpresa(original, null);
+        double anterior = com.saa.ejb.crd.service.ReglaGarantiaSustitucion.valorAnterior(
+            cierreCarteraDaoService.selectBienEntregadoEnOrden(empresa, original.getCodigo()), original.getValorGarantia(), original.getValorAsegurado());
+        if (anterior <= TOLERANCIA) {
+            return null;
+        }
+        double valorNuevo = com.saa.ejb.crd.service.ReglaGarantiaSustitucion.valorNuevo(nuevo.getValorGarantia(), anterior);
+        double diferencia = com.saa.ejb.crd.service.ReglaGarantiaSustitucion.diferencia(anterior, valorNuevo);
+        LocalDate dia = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(fecha, "el traspaso de la garantia a la sustitucion");
+        String constancia = com.saa.ejb.crd.service.ReglaGarantiaSustitucion.constancia(original.getCodigo(), nuevo.getCodigo(), anterior, valorNuevo, usuario, dia);
+        // La garantia pasa al nuevo: queda su valor en el prestamo nuevo (si no traia uno, el anterior).
+        nuevo.setValorGarantia(valorNuevo);
+        if (diferencia != 0.0) {
+            Long idPlantilla = plantillaService.codigoByAlterno(PlantillasCredito.LEVANTAMIENTO_GARANTIA, empresa);
+            if (idPlantilla == null || idPlantilla.longValue() == 0L) {
+                throw new IncomeException("No existe la plantilla alterno " + PlantillasCredito.LEVANTAMIENTO_GARANTIA + " (levantamiento de garantía) para la empresa " + empresa
+                    + ": no se puede ajustar la garantía del bien por " + diferencia + ".");
+            }
+            int auxBien = "HIPOTECARIO".equals(familia(original)) ? AUX_BIEN_INMUEBLE : AUX_BIEN_VEHICULO;
+            double valor = Math.abs(diferencia);
+            boolean ordenAlDebe = com.saa.ejb.crd.service.ReglaGarantiaSustitucion.ordenCarteraAlDebe(diferencia);
+            String texto = constancia + " - " + (ordenAlDebe ? "aumento" : "disminución") + " de la garantía del bien";
+            List<DetalleAsiento> lineas = new ArrayList<>();
+            lineas.add(linea(lineaPlantilla(idPlantilla, AUX_ORDEN_CARTERA), valor, ordenAlDebe, texto + " - cartera de créditos (orden)"));
+            lineas.add(linea(lineaPlantilla(idPlantilla, auxBien), valor, !ordenAlDebe, texto + " - bien en garantía"));
+            Asiento asiento = asientoContableService.generarAsiento(empresa, TipoAsientos.CREDITOS, dia,
+                "Ajuste de garantía por " + (nuevo.getEsNovacion() != null && nuevo.getEsNovacion() == 1L ? "novación" : "reestructuración") + " - préstamo " + original.getCodigo()
+                    + " → " + nuevo.getCodigo(), usuario, lineas, Long.valueOf(ModuloSistema.CUENTAS_POR_COBRAR));
+            constancia = constancia + " asiento=" + asiento.getCodigo();
+        }
+        System.out.println("  K01 " + constancia);
+        return constancia;
+    }
+
     /** Empresa contable: la recibida; si no, la del asiento de entrega; si no, la única con la plantilla 26. */
     private Long resolverEmpresa(Prestamo prestamo, Long idEmpresa) throws Throwable {
         if (idEmpresa != null) {

@@ -1671,6 +1671,29 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
     private List<DetalleAsiento> lineasNoBandaSustitucion(Long idPlantilla, int alterno,
             com.saa.ejb.crd.service.dto.DesgloseConceptosPrestamo desglose, boolean esNovacion, double neto,
             double montoNuevo, double montoOriginal, String prefijo) throws Throwable {
+        List<DetalleAsiento> lineas = lineasNoBandaSustitucionBase(idPlantilla, alterno, desglose, esNovacion, neto, montoNuevo, montoOriginal, prefijo);
+        // K03 (P3-e1): con saa.reestructuracion.pagare (apagada) la reestructuracion da de baja el pagare del original y registra el del nuevo en cuentas de orden (lineas 16-19 de la plantilla).
+        if (com.saa.ejb.crd.service.ReglaPagareReestructuracion.aplica(com.saa.ejb.crd.service.ReglaPagareReestructuracion.activa(), alterno)) {
+            String error = com.saa.ejb.crd.service.ReglaPagareReestructuracion.errorDeMontoOriginal(montoOriginal, TOLERANCIA_CUADRE);
+            if (error != null) {
+                throw new IncomeException(error);
+            }
+            double pagareOriginal = redondear(montoOriginal);
+            lineas.add(lineaEntrega(idPlantilla, com.saa.ejb.crd.service.ReglaPagareReestructuracion.ORDEN_SALE_ORIGINAL, pagareOriginal, false, alterno,
+                prefijo + " - orden: sale el pagaré del original (monto entregado)"));
+            lineas.add(lineaEntrega(idPlantilla, com.saa.ejb.crd.service.ReglaPagareReestructuracion.GARANTIA_SALE_ORIGINAL, pagareOriginal, true, alterno,
+                prefijo + " - garantía: sale el pagaré del original (monto entregado)"));
+            lineas.add(lineaEntrega(idPlantilla, com.saa.ejb.crd.service.ReglaPagareReestructuracion.ORDEN_ENTRA_NUEVO, montoNuevo, true, alterno,
+                prefijo + " - orden: entra el pagaré del nuevo"));
+            lineas.add(lineaEntrega(idPlantilla, com.saa.ejb.crd.service.ReglaPagareReestructuracion.GARANTIA_ENTRA_NUEVO, montoNuevo, false, alterno,
+                prefijo + " - garantía: entra el pagaré del nuevo"));
+        }
+        return lineas;
+    }
+
+    private List<DetalleAsiento> lineasNoBandaSustitucionBase(Long idPlantilla, int alterno,
+            com.saa.ejb.crd.service.dto.DesgloseConceptosPrestamo desglose, boolean esNovacion, double neto,
+            double montoNuevo, double montoOriginal, String prefijo) throws Throwable {
         List<DetalleAsiento> lineas = new ArrayList<>();
 
         if (alterno == PlantillasCredito.NOVACION_QUIROGRAFARIO
