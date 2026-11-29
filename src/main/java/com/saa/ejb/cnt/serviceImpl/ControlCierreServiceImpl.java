@@ -93,6 +93,8 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         controles.addAll(controlSemaforoCompletoService.controlesInformesVsB17YG(idEmpresa, corte));
         // N-13b: cuenta de jubilados (por plantilla 42) = CJBM = G44. ADVERTENCIA por defecto; ERROR con saa.semaforo.cjbmNivelError=true.
         controles.add(controlSemaforoCompletoService.controlJubiladosVsG44(idEmpresa, corte));
+        // Lote 54: la cuenta de jubilados contra el modulo completo (aportes tipo 23 vigentes, sin filtrar por estado). ERROR si difieren; lo toma el candado.
+        controles.add(controlSemaforoCompletoService.controlJubiladosCuentaVsModulo(idEmpresa, corte));
         // N-7 (equipo 2): PGPC devengados sin su debito de fondo (aporte tipo 23). ERROR si hay alguno; si no se puede medir, ADVERTENCIA.
         controles.add(controlPgpcSinDebitoFondo(idEmpresa, anio, mes));
         return controles;

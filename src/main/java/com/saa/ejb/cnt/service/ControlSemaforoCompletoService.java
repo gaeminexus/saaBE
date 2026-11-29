@@ -29,4 +29,10 @@ public interface ControlSemaforoCompletoService {
      * de la ultima ejecucion de G del mes. ADVERTENCIA si difieren (ERROR con {@code saa.semaforo.cjbmNivelError=true}); ADVERTENCIA «no se pudo medir» sin plantilla o sin ejecucion.
      */
     ControlCierre controlJubiladosVsG44(Long idEmpresa, LocalDate corte);
+
+    /**
+     * JUBILADOS_CUENTA_VS_MODULO (lote 54): saldo acreedor al corte de la cuenta de jubilados de la plantilla 42 (papel 1) = suma de los APRT tipo 23 vigentes al corte, SIN filtrar por el estado
+     * de la entidad. ERROR si difieren (lo toma el candado); ADVERTENCIA «no se pudo medir» sin plantilla.
+     */
+    ControlCierre controlJubiladosCuentaVsModulo(Long idEmpresa, LocalDate corte);
 }

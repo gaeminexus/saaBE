@@ -50,3 +50,19 @@ Nada corrió contra base ni WildFly. Faltan: los códigos alternos de `/esfo` (p
 - **Para el pase**: correr la semilla **417** antes del EAR (sin ella, el control sale «no se pudo medir», no rompe nada); la propiedad `saa.semaforo.cjbmNivelError` queda **sin valor** hasta que el cuadre confirme la cuenta.
 - **Archivos**: modificados `ControlSemaforoCompletoService(Impl)`, `ComparacionesSemaforo` (`estadoTresCifras`, `saldoAcreedor`), `ControlCierreServiceImpl` (lo agrega al semáforo), `PlantillasContabilidad`, la prueba `ComparacionesSemaforoPruebas` (ahora 24); nuevos la semilla 417 y esta sección.
 - **No verificado**: nada corrió contra base. Que 2.1.02.25.01 sea la cuenta que iguala al total de la G44 (es lo que confirma el cuadre); que `RPR.EJRD` guarde el tipo de reporte en `EJRDTPRP` con valor `'G44'` y el estado vigente en `EJRDESTD = 1` (copiado del patrón de la G42/G48); que el saldo acreedor deba compararse con el total completo del CJBM aunque la G44 solo traiga jubilados vigentes.
+
+### 10b. Lote 54: dos controles en vez de uno (`JUBILADOS_CUENTA_VS_MODULO` y `CJBM_VS_B17_G44`)
+Lo que midió el cuadre (base v9):
+
+| Corte | 2.1.02.25.01 | APRT tipo 23 vigente | G44 vigente |
+|---|---|---|---|
+| may | 4.795.445,10 | 4.795.445,10 | 4.729.142,66 |
+| jun | 4.686.560,17 | 4.686.560,17 | 4.620.664,12 |
+| jul | 4.581.816,07 | 4.581.816,07 | 4.476.037,23 |
+| ago | 4.445.901,81 | 4.445.901,81 | 4.324.351,91 |
+| sep | 4.262.062,27 | 4.262.062,27 | 4.190.398,04 |
+
+**Regla.** La cuenta es igual al módulo al centavo. La G44 y el CJBM son menores porque solo toman entidades en estado 3, jubilado complementario (`GeneracionCJBMServiceImpl:39` y `:69`); la diferencia la hacen unas 24 entidades con saldo tipo 23 en otros estados (7 jubilado pasivo, 2 cesante, 1 activo, 5 cesante fallecido), y qué hacer con ellas lo define el negocio.
+- **`JUBILADOS_CUENTA_VS_MODULO`** (nuevo, grupo `B17_G`, `REQUIRES_NEW`, solo lectura): saldo acreedor al corte de la cuenta de la plantilla 42 papel 1 (con hijas, asientos 1 y 3) contra la Σ `APRT` tipo 23 vigentes al corte (`AporteVigenteSql`, la misma lectura de la G44/CJBM), **sin filtrar por el estado de la entidad**. **ERROR** por defecto (tolerancia 0,005), lo toma el candado. Sin plantilla: ADVERTENCIA «no se pudo medir».
+- **`CJBM_VS_B17_G44`** (sin cambio de nivel: ADVERTENCIA salvo `saa.semaforo.cjbmNivelError=true`): cuando difiere, el detalle agrega cuántas entidades y qué saldo tipo 23 quedan fuera de la G44, por estado de la entidad (`ENTDIDST`).
+- No verificado: nada corrió contra base; `ENTDIDST` se lee directo como las constantes de `EstadoParticipeEntidad` (como `selectByIdEstado`); si el catálogo usara código alterno, los nombres de estado del detalle saldrían corridos (el control no se afecta).
