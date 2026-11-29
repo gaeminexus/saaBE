@@ -60,7 +60,7 @@ public class PichinchaStatementParser extends AbstractExcelStatementParser {
 
         DetalleExtractoBancario d = new DetalleExtractoBancario();
         d.setFechaTransaccion(parseFechaISO(getCellString(row, COL_FECHA)));
-        d.setDescripcion(getCellString(row, COL_CONCEPTO));
+        d.setDescripcion(descripcionDeExtracto(getCellString(row, COL_CONCEPTO)));
         d.setDebito(getCellMontoUS(row, COL_DEBITO));
         d.setCredito(getCellMontoUS(row, COL_CREDITO));
         d.setSaldo(parseMontoTextoUS(saldoTexto));

@@ -62,7 +62,7 @@ public class GuayaquilStatementParser extends AbstractExcelStatementParser {
         DetalleExtractoBancario d = new DetalleExtractoBancario();
         d.setFechaTransaccion(parseFechaISO(fechaTexto));
         d.setCodigoMovimiento(getCellString(row, COL_TIPO_MOVIMIENTO));
-        d.setDescripcion(getCellString(row, COL_CONCEPTO));
+        d.setDescripcion(descripcionDeExtracto(getCellString(row, COL_CONCEPTO)));
         d.setReferencia(getCellString(row, COL_DOCUMENTO));
         d.setDebito(esDebito ? monto : null);
         d.setCredito(esDebito ? null : monto);

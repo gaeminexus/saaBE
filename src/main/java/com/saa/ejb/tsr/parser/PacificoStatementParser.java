@@ -125,7 +125,7 @@ public class PacificoStatementParser extends AbstractExcelStatementParser {
         d.setFechaTransaccion(fechaContable);
         d.setFechaContable(fechaContable);
         d.setCodigoMovimiento(tipoMov);
-        d.setDescripcion(descripcion);
+        d.setDescripcion(descripcionDeExtracto(descripcion));
         d.setReferencia(referencia);
         d.setDebito(esDebito ? valor : null);
         d.setCredito(esDebito ? null : valor);

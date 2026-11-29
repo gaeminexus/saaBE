@@ -85,7 +85,7 @@ public class JepStatementParser extends AbstractExcelStatementParser {
 
         DetalleExtractoBancario d = new DetalleExtractoBancario();
         d.setFechaTransaccion(getCellFechaNativa(row, COL_FECHA));
-        d.setDescripcion(descripcion);
+        d.setDescripcion(descripcionDeExtracto(descripcion));
         d.setDebito(getCellMontoUS(row, COL_DEBITO));
         d.setCredito(getCellMontoUS(row, COL_CREDITO));
         d.setSaldo(getCellMontoUS(row, COL_SALDOS));
