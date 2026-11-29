@@ -338,6 +338,21 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
                     + "; reverse la confirmación antes de volver a confirmar.");
         }
 
+        // L-10: una carga con alerta de cuadre (CRARALCD, C46) no se confirma sin una excepcion con motivo (la de la fase 3 vale despues). El reproceso del cuadre
+        // (paraReproceso) no se bloquea: avisa y sigue, porque el cuadre aplica a mano.
+        String alertaCarga = carga.getAlertaCuadre();
+        if (com.saa.ejb.crd.service.ReglaAlertaCarga.tieneAlerta(alertaCarga) && !com.saa.ejb.crd.service.ReglaAlertaCarga.tieneExcepcion(alertaCarga)) {
+            if (Boolean.TRUE.equals(solicitud.getParaReproceso())) {
+                System.out.println("⚠️ L-10: carga " + idCarga + " con alerta de cuadre confirmada para reproceso sin excepcion: " + alertaCarga);
+            } else if (solicitud.getMotivoExcepcionAlerta() == null || solicitud.getMotivoExcepcionAlerta().trim().isEmpty()) {
+                throw new IncomeException(com.saa.ejb.crd.service.ReglaAlertaCarga.mensajeBloqueo(alertaCarga));
+            } else {
+                carga.setAlertaCuadre(com.saa.ejb.crd.service.ReglaAlertaCarga.conExcepcion(alertaCarga, LocalDateTime.now(), solicitud.getUsuario(),
+                        solicitud.getMotivoExcepcionAlerta()));
+                carga = cargaArchivoService.saveSingle(carga);
+            }
+        }
+
         // Validación 3: al menos una transferencia vigente.
         List<TransferenciaCargaPetro> vigentes =
                 transferenciaCargaPetroDaoService.selectVigentesByCarga(idCarga);

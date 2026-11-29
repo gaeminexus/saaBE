@@ -92,6 +92,8 @@ mismo producto, Petro imprime la segunda con rol y nombre en blanco **y con toda
 - Detalle, revisión de crd (el HS solo viaja con la primera fila PH/PP del rol), prueba y verificación contra los retornos reales:
   `C46-LINEA-SIN-ROL-RETORNO-PETRO.md`.
 
+**Una carga con alerta de cuadre exige una excepción con motivo (L-10, 2026-11-28).** La alerta de la C46 (`CRARALCD`) ya no solo se muestra: la **confirmación de la recepción** (`POST /rest/asgn/confirmarRecepcion/{idCarga}`) y la **fase 3** (`aplicarPagosArchivoPetro`) se rechazan con `CARGA_CON_ALERTA_CUADRE: <alerta>. Para continuar, indique el motivo de la excepción.` salvo que llegue `motivoExcepcionAlerta` (cuerpo JSON en la confirmación; parámetro de consulta en la fase 3). El motivo queda al final de `CRARALCD` como `| EXCEPCION <fecha> <usuario>: <motivo>` (sin borrar la alerta; si no cabe en 2000 se recorta la alerta, no el motivo) y **vale para los dos pasos**. El reproceso del cuadre (`paraReproceso`, `aplicarPagosArchivoPetroReproceso`) no se bloquea. Detalle: `L10-CARGA-CON-ALERTA-EXIGE-MOTIVO.md`.
+
 ### 1.3 Persistencia (transaccional; el archivo físico va al final)
 1. `CargaArchivo` (exige `filial` y `usuarioCarga` del frontend; `fechaCarga = now`).
 2. Un `DetalleCargaArchivo` por producto.
