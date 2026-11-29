@@ -373,6 +373,29 @@ public class PeriodoNominaRest {
         }
     }
 
+    /**
+     * Reincorpora a un empleado excluido del periodo (deshace excluirEmpleado) y devuelve su nomina recalculada.
+     */
+    @POST
+    @Path("/reincorporarEmpleado")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response reincorporarEmpleado(Map<String, Object> datos) {
+        System.out.println("LLEGA AL SERVICIO REINCORPORAR EMPLEADO - PERIODONOMINA");
+        try {
+            com.saa.model.rhh.ResultadoCalculoNomina resultado = procesoNominaService.reincorporarEmpleado(leeLong(datos, "idPeriodo"),
+                    leeLong(datos, "idEmpleado"), leeTexto(datos, "motivo"),
+                    leeTexto(datos, "usuarioRegistro"));
+            return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+        	return Response.status(Response.Status.BAD_REQUEST)
+        			.entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+        			.type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al reincorporar el empleado: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
     private Long leeLong(Map<String, Object> datos, String clave) {
         Object valor = datos != null ? datos.get(clave) : null;
         return valor == null ? null : Long.valueOf(valor.toString());

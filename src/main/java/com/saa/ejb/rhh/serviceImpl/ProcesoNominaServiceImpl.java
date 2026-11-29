@@ -380,6 +380,12 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 
 		for (ContratoEmpleado contrato : contratos) {
 			try {
+				// Una nomina EXCLUIDA (excluirEmpleado) se respeta: no se recalcula ni cuenta en procesados ni en conError. Sigue con su estado, sus
+				// totales en 0 y su observacion. Antes calculaContrato la reusaba y la ponia en CALCULADA: la exclusion duraba hasta el siguiente calculo.
+				if (contrato.getEmpleado() != null && estaExcluida(idPeriodoNomina, contrato.getEmpleado().getCodigo())) {
+					System.out.println("calcularPeriodo: se salta al empleado " + contrato.getEmpleado().getCodigo() + ", excluido del periodo.");
+					continue;
+				}
 				Nomina nomina = calculaContrato(periodo, contrato, prnm, conceptos, usuario, true, true, null);
 				generaVariacionIess(periodo, contrato, nomina, prnm, usuario, errores);
 				procesados++;
@@ -396,22 +402,16 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		// RRHH #20 (9): la cabecera sale de lo GUARDADO en RHH.NMNA, no de lo acumulado en memoria sobre los contratos de esta corrida. Una nomina
 		// de una corrida anterior de un contrato que ya no esta activo sigue en el detalle; antes no sumaba en la cabecera y cabecera y detalle
 		// divergian sin ruido.
-		em.flush();
-		Object[] sumas = nominaDaoService.sumasByPeriodo(idPeriodoNomina);
-		totalIngresos = RedondeoNomina.redondea((Double) sumas[0]);
-		totalDescuentos = RedondeoNomina.redondea((Double) sumas[1]);
-		totalNeto = RedondeoNomina.redondea((Double) sumas[2]);
-		totalPatronal = RedondeoNomina.redondea((Double) sumas[3]);
+		Object[] sumas = actualizaCabecera(periodo);
+		totalIngresos = periodo.getTotalIngresos();
+		totalDescuentos = periodo.getTotalDescuentos();
+		totalNeto = periodo.getTotalNeto();
+		totalPatronal = periodo.getTotalPatronal();
 		long enDetalle = ((Long) sumas[4]).longValue();
 		String avisoConteo = avisoConteo(enDetalle, procesados);
 		if (avisoConteo != null) {
 			errores.add(avisoConteo);
 		}
-		periodo.setTotalIngresos(totalIngresos);
-		periodo.setTotalDescuentos(totalDescuentos);
-		periodo.setTotalNeto(totalNeto);
-		periodo.setTotalPatronal(totalPatronal);
-		periodo.setNumeroEmpleados(Integer.valueOf((int) enDetalle));
 		periodo.setEstado(Long.valueOf(RhhEstadoPeriodoNomina.CALCULADO));
 		periodoNominaDaoService.save(periodo, periodo.getCodigo());
 
@@ -427,6 +427,25 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 
 		System.out.println("calcularPeriodo termino: " + procesados + " procesados, " + conError + " con error.");
 		return resultado;
+	}
+
+	/**
+	 * Escribe en el periodo (SIN guardarlo y SIN cambiar su estado) los totales y la cantidad de empleados que salen de lo guardado en RHH.NMNA
+	 * (sumasByPeriodo, que deja afuera las EXCLUIDA y ANULADA). Lo usan calcularPeriodo y reincorporarEmpleado; el que llama guarda el periodo.
+	 *
+	 * @param periodo		: Periodo de nomina
+	 * @return				: Las sumas del DAO (ingresos, descuentos, neto, patronal y cantidad de nominas)
+	 * @throws Throwable	: Excepcion
+	 */
+	private Object[] actualizaCabecera(PeriodoNomina periodo) throws Throwable {
+		em.flush();
+		Object[] sumas = nominaDaoService.sumasByPeriodo(periodo.getCodigo());
+		periodo.setTotalIngresos(RedondeoNomina.redondea((Double) sumas[0]));
+		periodo.setTotalDescuentos(RedondeoNomina.redondea((Double) sumas[1]));
+		periodo.setTotalNeto(RedondeoNomina.redondea((Double) sumas[2]));
+		periodo.setTotalPatronal(RedondeoNomina.redondea((Double) sumas[3]));
+		periodo.setNumeroEmpleados(Integer.valueOf((int) ((Long) sumas[4]).longValue()));
+		return sumas;
 	}
 
 	/**
@@ -511,6 +530,10 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 
 		PeriodoNomina periodo = recuperaPeriodo(idPeriodoNomina);
 		exigeEstadoCalculable(periodo);
+		// Antes de borrar nada: un excluido no se recalcula (la unica forma de deshacer la exclusion no existe todavia).
+		if (estaExcluida(idPeriodoNomina, idEmpleado)) {
+			throw new IncomeException("El colaborador esta excluido de este periodo y no se recalcula.");
+		}
 
 		Long idEmpresa = periodo.getEmpresa().getCodigo();
 		Integer anio = Integer.valueOf(periodo.getFechaFin().getYear());
@@ -549,7 +572,33 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		// persistir = false: no se toca la base, es solo previsualizacion.
 		List<ReglonNomina> renglones = new ArrayList<ReglonNomina>();
 		Nomina nomina = calculaContrato(periodo, contrato, prnm, conceptos, usuario, false, false, renglones);
-		return armaResultado(nomina, renglones);
+		ResultadoCalculoNomina resultado = armaResultado(nomina, renglones);
+		// La simulacion no escribe, asi que no rompe la exclusion; solo se avisa que el calculo del periodo no incluira a este colaborador.
+		if (contrato.getEmpleado() != null && estaExcluida(idPeriodoNomina, contrato.getEmpleado().getCodigo())) {
+			agregaAvisoDeExcluido(resultado);
+		}
+		return resultado;
+	}
+
+	/** Agrega a las advertencias de la simulacion el aviso de que el colaborador esta excluido del periodo. */
+	static void agregaAvisoDeExcluido(ResultadoCalculoNomina resultado) {
+		List<String> avisos = new ArrayList<String>();
+		if (resultado.getAdvertencias() != null) {
+			avisos.addAll(resultado.getAdvertencias());
+		}
+		avisos.add("El colaborador esta excluido de este periodo: el calculo del periodo no lo incluira.");
+		resultado.setAdvertencias(avisos);
+	}
+
+	/**
+	 * @param idPeriodoNomina	: Id del periodo
+	 * @param idEmpleado		: Id del empleado
+	 * @return					: true si el empleado tiene en el periodo una nomina en estado EXCLUIDA (nominaDaoService no lanza por «sin fila»: devuelve null)
+	 * @throws Throwable		: Excepcion
+	 */
+	private boolean estaExcluida(Long idPeriodoNomina, Long idEmpleado) throws Throwable {
+		Nomina nomina = nominaDaoService.selectByPeriodoYEmpleado(idPeriodoNomina, idEmpleado);
+		return nomina != null && Long.valueOf(RhhEstadoNomina.EXCLUIDA).equals(nomina.getEstado());
 	}
 
 	// =====================================================================
@@ -825,6 +874,65 @@ public class ProcesoNominaServiceImpl implements ProcesoNominaService {
 		}
 		periodoNominaDaoService.save(periodo, periodo.getCodigo());
 		System.out.println("cerrarPeriodo termino: " + nominas.size() + " nomina(s) acumuladas.");
+	}
+
+	/** Limite de NMNAOBSR en BYTES (columna de 500). */
+	private static final int LIMITE_OBSERVACION_NMNA = 500;
+
+	/* (non-Javadoc)
+	 * @see com.saa.ejb.rhh.service.ProcesoNominaService#reincorporarEmpleado(java.lang.Long, java.lang.Long, java.lang.String, java.lang.String)
+	 */
+	@Override
+	@TransactionAttribute(TransactionAttributeType.REQUIRED)
+	public ResultadoCalculoNomina reincorporarEmpleado(Long idPeriodoNomina, Long idEmpleado, String motivo,
+			String usuario) throws Throwable {
+		usuario = usuarioValidacionService.validar(usuario);
+		System.out.println("Ingresa al metodo reincorporarEmpleado, periodo: " + idPeriodoNomina + ", empleado: " + idEmpleado);
+		if (motivo == null || motivo.isBlank()) {
+			throw new IncomeException("El motivo de la reincorporación es obligatorio.");
+		}
+		PeriodoNomina periodo = recuperaPeriodo(idPeriodoNomina);
+		exigeEstadoCalculable(periodo);
+
+		Nomina previa = nominaDaoService.selectByPeriodoYEmpleado(idPeriodoNomina, idEmpleado);
+		if (previa == null || !Long.valueOf(RhhEstadoNomina.EXCLUIDA).equals(previa.getEstado())) {
+			throw new IncomeException("El colaborador no está excluido de este período.");
+		}
+		Long idEmpresa = periodo.getEmpresa().getCodigo();
+		// Contrato vigente (selectActivosEnPeriodo, via localizaContrato): si no hay, lanza. Todo esto ANTES de tocar nada.
+		ContratoEmpleado contrato = localizaContrato(periodo, idEmpresa, idEmpleado);
+		Integer anio = Integer.valueOf(periodo.getFechaFin().getYear());
+		ParametroNomina prnm = parametroNominaDaoService.selectByAnio(idEmpresa, anio);
+		List<ConceptoNomina> conceptos = conceptoNominaDaoService.selectActivosByEmpresa(idEmpresa);
+
+		// El texto de la exclusion, el de ANTES del calculo (calculaContrato no escribe la observacion, pero no se depende de eso).
+		String observacionExclusion = previa.getObservacion();
+
+		// Lo mismo que recalcularEmpleado, pero llamando a calculaContrato directo: recalcularEmpleado rechaza al excluido.
+		provisionNominaDaoService.eliminaByPeriodoYEmpleado(idPeriodoNomina, idEmpleado);
+		List<ReglonNomina> renglones = new ArrayList<ReglonNomina>();
+		Nomina nomina = calculaContrato(periodo, contrato, prnm, conceptos, usuario, true, true, renglones);
+
+		nomina.setObservacion(observacionReincorporada(observacionExclusion, usuario, LocalDate.now(), motivo.trim()));
+		nomina = nominaDaoService.save(nomina, nomina.getCodigo());
+
+		// La cabecera del periodo sale del detalle; el estado del periodo no cambia.
+		actualizaCabecera(periodo);
+		periodoNominaDaoService.save(periodo, periodo.getCodigo());
+		return armaResultado(nomina, renglones);
+	}
+
+	/**
+	 * La observacion de una nomina reincorporada: «<exclusion> | Reincorporado por <usuario> el <dd/MM/yyyy>: <motivo>». Si no cabe en NMNAOBSR
+	 * (500 BYTES UTF-8), prevalece el ultimo texto, truncado por bytes.
+	 */
+	static String observacionReincorporada(String exclusion, String usuario, LocalDate fecha, String motivo) {
+		String nuevo = "Reincorporado por " + usuario + " el " + fecha.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ": " + motivo;
+		String completo = exclusion == null || exclusion.isBlank() ? nuevo : exclusion.trim() + " | " + nuevo;
+		if (com.saa.ejb.rpr.util.TextoBytes.bytesUtf8(completo) <= LIMITE_OBSERVACION_NMNA) {
+			return completo;
+		}
+		return com.saa.ejb.rpr.util.TextoBytes.truncarBytes(nuevo, LIMITE_OBSERVACION_NMNA);
 	}
 
 	/* (non-Javadoc)
