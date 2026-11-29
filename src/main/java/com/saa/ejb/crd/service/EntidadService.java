@@ -121,7 +121,7 @@ public interface EntidadService extends EntityService<Entidad>{
 	 * desde uno con salida propia (2, 3, 5). Deja la bitácora en CRD.CMNT (motivo, usuario, fecha y de qué estado a cuál).
 	 *
 	 * @throws com.saa.basico.util.IncomeException {@code ESTADO_NO_MANUAL} (409), {@code PARAMETRO_INVALIDO} (400, falta el
-	 *         motivo) o {@code ESTADO_MANUAL_NO_HABILITADO} (409, con la propiedad apagada)
+	 *         motivo)
 	 */
 	Entidad cambiarEstadoManual(Long idEntidad, Long idEstado, String motivo, String usuario) throws Throwable;
 

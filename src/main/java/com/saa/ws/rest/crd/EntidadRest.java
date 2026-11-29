@@ -496,7 +496,7 @@ public class EntidadRest {
 
     /**
      * Cambio manual de estado: 200 con la entidad; 409 {@code ESTADO_NO_MANUAL} (el destino no está en la lista o el estado
-     * actual tiene salida propia) o {@code ESTADO_MANUAL_NO_HABILITADO}; 400 si falta el motivo o el usuario no es válido.
+     * actual tiene salida propia); 400 si falta el motivo o el usuario no es válido.
      */
     @POST
     @Path("/{id}/cambiarEstadoManual")
@@ -515,7 +515,7 @@ public class EntidadRest {
             int status = 422;
             if ("PARAMETRO_INVALIDO".equals(codigo)) {
                 status = Response.Status.BAD_REQUEST.getStatusCode();
-            } else if ("ESTADO_NO_MANUAL".equals(codigo) || "ESTADO_MANUAL_NO_HABILITADO".equals(codigo)) {
+            } else if ("ESTADO_NO_MANUAL".equals(codigo)) {
                 status = Response.Status.CONFLICT.getStatusCode();
             } else if ("PARTICIPE_NO_ENCONTRADO".equals(codigo)) {
                 status = Response.Status.NOT_FOUND.getStatusCode();

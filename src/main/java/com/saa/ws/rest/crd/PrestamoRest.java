@@ -683,11 +683,6 @@ public class PrestamoRest {
     }
 
     /**
-     * Un préstamo que sustituye a otro (idPrestamoOriginal) rechazado por una regla de negocio:
-     * 422 con {@code mensaje} (API-REESTRUCTURACION-NOVACION.md §3). El resto de los guardados
-     * conserva su comportamiento de siempre.
-     */
-    /**
      * saa.crd.estadoSoloPorAcciones (apagada): con el prestamo ya existente, el estado (PRSTIDST, ESPSCDGO) y el idAsoprep del
      * cuerpo se ignoran y se conserva lo guardado; el estado cambia por aprobar, rechazar, anular, desembolsar, cobros o mora.
      */
@@ -705,6 +700,11 @@ public class PrestamoRest {
             existe ? guardado.getIdAsoprep() : null));
     }
 
+    /**
+     * Un préstamo que sustituye a otro (idPrestamoOriginal) rechazado por una regla de negocio:
+     * 422 con {@code mensaje} (API-REESTRUCTURACION-NOVACION.md §3). El resto de los guardados
+     * conserva su comportamiento de siempre.
+     */
     private boolean esRechazoDeSustitucion(Prestamo registro, Throwable e) {
         return registro != null && registro.getIdPrestamoOriginal() != null
                 && e instanceof com.saa.basico.util.IncomeException;

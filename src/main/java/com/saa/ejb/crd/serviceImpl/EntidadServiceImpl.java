@@ -260,10 +260,6 @@ public class EntidadServiceImpl implements EntidadService {
 		if (motivo == null || motivo.trim().isEmpty()) {
 			throw new IncomeException("PARAMETRO_INVALIDO: el motivo es obligatorio");
 		}
-		if (!com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
-			throw new IncomeException("ESTADO_MANUAL_NO_HABILITADO: el cambio manual de estado no está habilitado ("
-				+ com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.PROPIEDAD + " apagada: el estado se cambia por la ficha, como hasta ahora).");
-		}
 		Entidad entidad = entidadDaoService.find(new Entidad(), idEntidad);
 		if (entidad == null) {
 			throw new IncomeException("PARTICIPE_NO_ENCONTRADO: no existe el partícipe " + idEntidad);
@@ -281,11 +277,27 @@ public class EntidadServiceImpl implements EntidadService {
 		bitacora.setEntidad(entidad);
 		bitacora.setFecha(LocalDateTime.now());
 		bitacora.setFuncionario(usuario);
+		String nombreOrigen = nombreEstado(origen);
+		String nombreDestino = nombreEstado(idEstado);
 		bitacora.setEstadoTexto("CAMBIO MANUAL DE ESTADO " + origen + " -> " + idEstado);
-		String texto = "Cambio manual de estado del partícipe de " + origen + " a " + idEstado + ". Motivo: " + motivo.trim();
+		String texto = "Cambio manual de estado del partícipe: de " + origen + " " + nombreOrigen + " a " + idEstado + " " + nombreDestino + ". Motivo: " + motivo.trim();
 		bitacora.setObservacion(texto.length() > 2000 ? texto.substring(0, 2000) : texto);
 		bitacora.setEstado(1L);
 		comentarioDaoService.save(bitacora, null);
 		return entidad;
+	}
+
+	/** El nombre del estado en CRD.ESPR por su código alterno; vacío si no se encuentra. */
+	private String nombreEstado(Long codigoAlterno) {
+		try {
+			for (com.saa.model.crd.EstadoParticipe estado : estadoParticipeDaoService.selectAll(NombreEntidadesCredito.ESTADO_PARTICIPE)) {
+				if (estado.getCodigoExterno() != null && estado.getCodigoExterno().equals(codigoAlterno)) {
+					return estado.getNombre();
+				}
+			}
+		} catch (Throwable e) {
+			// la bitacora no se pierde por no poder leer el nombre
+		}
+		return "";
 	}
 }
