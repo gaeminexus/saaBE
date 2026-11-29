@@ -48,6 +48,20 @@ public class SolicitudRegistroCobro {
     /** Líneas del cobro: un préstamo por línea (o una sola línea con idPrestamo nulo en REGISTRO_APORTE). */
     private List<DetalleRegistroCobroDTO> detalles;
 
+    /**
+     * L-9: omite los controles de cobro duplicado con referencia «9»/«09» (DS-01 y el de mismo préstamo/valor/fecha de afectacion) y registra igual. Exige {@link #motivoOmision}
+     * no vacio; sin el campo o en {@code false}, rechaza con POSIBLE_COBRO_DUPLICADO. Opcional.
+     */
+    private Boolean omitirControlDuplicado;
+
+    /** L-9: motivo de la omision; queda en la observacion del cobro con el marcador [OMISION-COBRO-DUPLICADO]. */
+    private String motivoOmision;
+
+    public Boolean getOmitirControlDuplicado() { return omitirControlDuplicado; }
+    public void setOmitirControlDuplicado(Boolean omitirControlDuplicado) { this.omitirControlDuplicado = omitirControlDuplicado; }
+    public String getMotivoOmision() { return motivoOmision; }
+    public void setMotivoOmision(String motivoOmision) { this.motivoOmision = motivoOmision; }
+
     public Long getIdEntidad() {
         return idEntidad;
     }
