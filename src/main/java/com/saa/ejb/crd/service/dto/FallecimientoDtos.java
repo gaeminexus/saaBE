@@ -85,6 +85,17 @@ public final class FallecimientoDtos {
         public double desdeJubilacion;
         /** El faltante que pasa a la cuenta por cobrar a los herederos (el préstamo queda cancelado igual). */
         public double porCobrar;
+        /** Lo exigible a la fecha del deceso (cuotas vencidas con su mora e interés a esa fecha): lo único que se paga con el depósito en GARANTE_SALDO_VIVO. */
+        public double exigibleADeceso;
+        /** El depósito (lo recibido aplicado) cubre lo exigible a la fecha del deceso. */
+        public boolean depositoCubreExigible;
+        /** El préstamo tiene un garante activo (GRPR). */
+        public boolean tieneGarante;
+        /**
+         * Los tratamientos del faltante que el registro admite hoy (vacío si no hay faltante): CUENTA_POR_COBRAR_HEREDEROS si su propiedad está encendida y
+         * GARANTE_SALDO_VIVO si la reanudación está encendida y el préstamo tiene garante.
+         */
+        public List<String> tratamientosPermitidos = new ArrayList<String>();
         public double exceso;
         /** Lo que Petro descontó sobre ESTE préstamo después del deceso (de la detección): reduce lo que debe y por eso aparece en el exceso. */
         public double excesoPorDescuentosPosterioresAlDeceso;
@@ -134,6 +145,8 @@ public final class FallecimientoDtos {
         public Long idPrestamoDestino;
         /** CUENTA_POR_COBRAR_HEREDEROS (por defecto) o GARANTE_SALDO_VIVO (todavía no disponible); solo si hay faltante. */
         public String tratamientoFaltante;
+        /** GARANTE_SALDO_VIVO: modalidad del abono a capital, 1 = reduce plazo, 2 = reduce cuota. OBLIGATORIA con ese tratamiento, sin valor por defecto. */
+        public Long modalidadAbono;
         public String observacion;
         public String usuario;
     }

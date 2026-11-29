@@ -33,6 +33,7 @@ import com.saa.model.cnt.Asiento;
 import com.saa.model.cnt.DetalleAsiento;
 import com.saa.model.cnt.DetallePlantilla;
 import com.saa.model.cnt.PlanCuenta;
+import com.saa.model.crd.Adjunto;
 import com.saa.model.crd.Aporte;
 import com.saa.model.crd.CuentaPorCobrarHerederos;
 import com.saa.model.crd.DesgravamenFallecimiento;
@@ -215,6 +216,12 @@ public class CuentaPorCobrarHerederosServiceImpl implements CuentaPorCobrarHered
         double valor = s.valor != null ? ReglaCuentaPorCobrarHerederos.redondear(s.valor) : saldoDisponible(c);
         exige(ReglaCuentaPorCobrarHerederos.errorDeMovimiento(c.getEstado(), saldoDisponible(c), valor));
         exige(ReglaCuentaPorCobrarHerederos.errorDeCastigo(s.idAdjuntoDecision != null, s.usuarioResponsable, s.motivo));
+        // El documento de la decisión: un ADJN activo del partícipe fallecido, de tipo «DECISION DE CASTIGO».
+        Adjunto decision = em.find(Adjunto.class, s.idAdjuntoDecision);
+        exige(ReglaCuentaPorCobrarHerederos.errorDeAdjuntoDeDecision(decision != null,
+            decision != null && decision.getEstado() != null && decision.getEstado() == 1L,
+            decision != null && decision.getEntidad() != null && decision.getEntidad().getCodigo().equals(c.getIdEntidad()),
+            decision != null && decision.getTipoAdjunto() != null ? decision.getTipoAdjunto().getNombre() : null));
         MovimientoCuentaPorCobrarHerederos m = nuevo(c, ReglaCuentaPorCobrarHerederos.MOV_CASTIGO, valor, fechaValida(s.fecha), usuario);
         m.setIdAdjuntoDecision(s.idAdjuntoDecision);
         m.setUsuarioResponsable(s.usuarioResponsable.trim());
@@ -379,6 +386,32 @@ public class CuentaPorCobrarHerederosServiceImpl implements CuentaPorCobrarHered
         }
         r.tramos.addAll(porTramo.values());
         return r;
+    }
+
+    @Override
+    public List<com.saa.ejb.crd.service.dto.CuentaPorCobrarDtos.FilaVigente> vigentes(Long idEmpresa) throws Throwable {
+        List<com.saa.ejb.crd.service.dto.CuentaPorCobrarDtos.FilaVigente> filas = new ArrayList<com.saa.ejb.crd.service.dto.CuentaPorCobrarDtos.FilaVigente>();
+        LocalDate hoy = LocalDate.now();
+        for (CuentaPorCobrarHerederos c : cuentaDao.selectVigentes(idEmpresa)) {
+            com.saa.ejb.crd.service.dto.CuentaPorCobrarDtos.FilaVigente f = new com.saa.ejb.crd.service.dto.CuentaPorCobrarDtos.FilaVigente();
+            f.id = c.getCodigo();
+            f.idRegistro = c.getIdRegistro();
+            f.idEntidad = c.getIdEntidad();
+            Entidad e = c.getIdEntidad() != null ? entidadDaoService.find(new Entidad(), c.getIdEntidad()) : null;
+            f.nombreParticipe = e != null ? e.getRazonSocial() : null;
+            f.cedulaParticipe = e != null ? e.getNumeroIdentificacion() : null;
+            f.idPrestamo = c.getIdPrestamo();
+            Prestamo p = c.getIdPrestamo() != null ? prestamoDaoService.find(new Prestamo(), c.getIdPrestamo()) : null;
+            f.idAsoprep = p != null ? p.getIdAsoprep() : null;
+            f.valorOriginal = c.getValorOriginal();
+            f.saldo = c.getSaldo();
+            f.fechaOrigen = c.getFechaOrigen();
+            f.antiguedadDias = ReglaCuentaPorCobrarHerederos.antiguedadEnDias(c.getFechaOrigen(), hoy);
+            f.tramoAntiguedad = ReglaCuentaPorCobrarHerederos.tramoDeAntiguedad(f.antiguedadDias);
+            f.idEmpresa = c.getIdEmpresa();
+            filas.add(f);
+        }
+        return filas;
     }
 
     @Override

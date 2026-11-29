@@ -51,7 +51,7 @@ public class FallecimientoPruebas {
         verifica("deceso anterior: pasa", registro(1, HOY.minusMonths(2), true) == null);
         verifica("sin acta: DOCUMENTO_OBLIGATORIO", registro(1, HOY, false).startsWith("DOCUMENTO_OBLIGATORIO"));
         verifica("los tipos de adjunto se llaman como los crea la semilla 432",
-            "ACTA DE DEFUNCION".equals(ReglaFallecimiento.ADJUNTO_ACTA_DEFUNCION) && "DECISION DE CONDONACION".equals(ReglaFallecimiento.ADJUNTO_DECISION_CONDONACION));
+            "ACTA DE DEFUNCION".equals(ReglaFallecimiento.ADJUNTO_ACTA_DEFUNCION) && "DECISION DE CASTIGO".equals(ReglaFallecimiento.ADJUNTO_DECISION_CASTIGO) && "AVISO AL GARANTE".equals(ReglaFallecimiento.ADJUNTO_AVISO_GARANTE));
 
         // ---- sepelio unico
         verifica("sepelio: propiedad apagada, ya hay uno: se permite (como hoy)", ReglaFallecimiento.errorDeSepelioUnico(false, 1) == null);
@@ -215,6 +215,38 @@ public class FallecimientoPruebas {
         verifica("apagada: el faltante dice que no se puede aprobar, que no aplica nada y la propiedad que lo habilita",
             msjFalta.contains("no se puede aprobar") && msjFalta.contains("aplica nada") && msjFalta.contains("saa.crd.fallecimiento.cuentaPorCobrarHerederos") && msjFalta.contains("100.00"));
         verifica("la previa y el aprobar dicen lo mismo (una sola fuente)", ReglaDesgravamenFallecimiento.mensajeDelFaltante(100.0).equals(msjFalta.substring(msjFalta.indexOf(": ") + 2)));
+
+        // ---- GARANTE_SALDO_VIVO: modalidad obligatoria, garante, deposito que cubre lo exigible
+        ReglaDesgravamenFallecimiento.Reparto conFaltante = ReglaDesgravamenFallecimiento.reparto(1000.0, 400.0, 100.0, 50.0);
+        verifica("el faltante que ni la cuenta individual cubre queda como porCobrar", conFaltante.porCobrar == 450.0 && conFaltante.desdeCesantia == 100.0 && conFaltante.desdeJubilacion == 50.0);
+        verifica("GARANTE sin modalidad: MODALIDAD_OBLIGATORIA", ReglaDesgravamenFallecimiento.errorDeModalidad(450.0, "GARANTE_SALDO_VIVO", null).startsWith("MODALIDAD_OBLIGATORIA"));
+        verifica("GARANTE con modalidad 3: MODALIDAD_OBLIGATORIA", ReglaDesgravamenFallecimiento.errorDeModalidad(450.0, "GARANTE_SALDO_VIVO", 3L) != null);
+        verifica("GARANTE con modalidad 1 o 2: pasa", ReglaDesgravamenFallecimiento.errorDeModalidad(450.0, "garante_saldo_vivo", 1L) == null && ReglaDesgravamenFallecimiento.errorDeModalidad(450.0, "GARANTE_SALDO_VIVO", 2L) == null);
+        verifica("la modalidad no se pide a la cuenta por cobrar ni sin faltante", ReglaDesgravamenFallecimiento.errorDeModalidad(450.0, "CUENTA_POR_COBRAR_HEREDEROS", null) == null
+            && ReglaDesgravamenFallecimiento.errorDeModalidad(0.0, "GARANTE_SALDO_VIVO", null) == null && ReglaDesgravamenFallecimiento.errorDeModalidad(450.0, null, null) == null);
+        verifica("GARANTE sin garante activo: SIN_GARANTE", ReglaDesgravamenFallecimiento.errorDeGarante(450.0, "GARANTE_SALDO_VIVO", false).startsWith("SIN_GARANTE")
+            && ReglaDesgravamenFallecimiento.errorDeGarante(450.0, "GARANTE_SALDO_VIVO", true) == null && ReglaDesgravamenFallecimiento.errorDeGarante(450.0, "CUENTA_POR_COBRAR_HEREDEROS", false) == null);
+        verifica("el deposito cubre lo exigible", ReglaDesgravamenFallecimiento.errorDeDepositoNoCubreExigible(500.0, 300.0) == null && ReglaDesgravamenFallecimiento.errorDeDepositoNoCubreExigible(300.0, 300.0) == null
+            && ReglaDesgravamenFallecimiento.errorDeDepositoNoCubreExigible(299.995, 300.0) == null);
+        String noCubre = ReglaDesgravamenFallecimiento.errorDeDepositoNoCubreExigible(200.0, 300.0);
+        verifica("el deposito no cubre lo exigible: FLUJO_NO_DISPONIBLE con el mensaje claro", noCubre.startsWith("FLUJO_NO_DISPONIBLE") && noCubre.contains("el depósito no cubre lo exigible a la fecha del deceso: 300.00")
+            && noCubre.contains("requiere pago con aportes, no disponible"));
+        verifica("lo que queda del deposito para el abono", ReglaDesgravamenFallecimiento.depositoParaAbono(500.0, 300.0) == 200.0 && ReglaDesgravamenFallecimiento.depositoParaAbono(300.0, 300.0) == 0.0
+            && ReglaDesgravamenFallecimiento.depositoParaAbono(200.0, 300.0) == 0.0);
+        verifica("con aportes y sin deposito para el abono: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeAbonoSinDeposito(0.0, 150.0).startsWith("FLUJO_NO_DISPONIBLE")
+            && ReglaDesgravamenFallecimiento.errorDeAbonoSinDeposito(0.0, 0.0) == null && ReglaDesgravamenFallecimiento.errorDeAbonoSinDeposito(50.0, 150.0) == null);
+        System.clearProperty(ReglaFallecimiento.PROPIEDAD);
+        System.clearProperty(ReglaCongelamientoFallecido.PROPIEDAD);
+        System.clearProperty(ReglaCongelamientoFallecido.PROPIEDAD_REANUDACION);
+        verifica("GARANTE apagada: FLUJO_NO_DISPONIBLE nombrando la propiedad", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(conFaltante, null, "GARANTE_SALDO_VIVO").contains("saa.crd.fallecimiento.garanteSaldoVivo"));
+        System.setProperty(ReglaFallecimiento.PROPIEDAD, "true");
+        System.setProperty(ReglaCongelamientoFallecido.PROPIEDAD, "true");
+        System.setProperty(ReglaCongelamientoFallecido.PROPIEDAD_REANUDACION, "true");
+        verifica("GARANTE encendida: el faltante se puede aprobar sin la cuenta por cobrar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(conFaltante, null, "GARANTE_SALDO_VIVO") == null
+            && ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(conFaltante, null, null) != null);
+        System.clearProperty(ReglaFallecimiento.PROPIEDAD);
+        System.clearProperty(ReglaCongelamientoFallecido.PROPIEDAD);
+        System.clearProperty(ReglaCongelamientoFallecido.PROPIEDAD_REANUDACION);
 
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {

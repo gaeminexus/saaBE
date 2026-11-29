@@ -73,7 +73,8 @@ Detrás de `saa.crd.fallecimiento.cuentaPorCobrarHerederos` (apagada; exige adem
 - **Imputación: al ÚLTIMO tramo, el capital futuro.** El faltante no puede pasar del capital futuro (`POR_COBRAR_EXCEDE_CAPITAL_FUTURO`) y, igual que los aportes, **deja de ser capital futuro que el depósito deja pendiente en la transitoria**: capital futuro efectivo = `max(0, bruto − aportes − porCobrar)` y tramo abierto pagado sin depósito = `max(0, aportes + porCobrar − bruto)`.
 - **⛔ ESTE PUNTO (LA IMPUTACIÓN AL CAPITAL FUTURO Y SU EFECTO EN LA CUENTA DE APERTURA Y EN LA TRANSITORIA) SE PRUEBA EN LA COPIA ANTES DE ENCENDER LA PROPIEDAD:** se escribió por simetría con los aportes (`DISENO-CIERRE-APERTURA-SOLO-LO-ABIERTO.md`) y está probado solo en sus fórmulas puras, no contra asientos reales. Qué mirar en la copia: que el cobro de un fallecido con faltante cierre la transitoria en cero, que la cuenta de apertura quede igual que con aportes, que el asiento cuadre y que anular el cobro lo reverse todo.
 - **El registro de desgravamen lo usa:** al aprobar con faltante, pasa `porCobrar` como `valorPorCobrarHerederos` de la línea del cobro y, en la misma transacción, crea la cuenta por cobrar (abajo). Anular el registro aprobado anula primero la cuenta (si tiene movimientos vigentes, `CUENTA_POR_COBRAR_CON_MOVIMIENTOS`) y luego reversa el cobro.
-- **`tratamientoFaltante = GARANTE_SALDO_VIVO`** (el préstamo queda vivo a cargo del garante, con intereses y mora sin retroactividad): **todavía no está programado**; aprobar responde `FLUJO_NO_DISPONIBLE`. Se guarda para no cerrar la puerta.
+- **`tratamientoFaltante = GARANTE_SALDO_VIVO`** (saa.crd.fallecimiento.garanteSaldoVivo, que exige `congelarPrestamos` y `accionFallecimiento`): el préstamo **NO se cancela**: queda vivo a cargo del garante, con intereses y mora desde la reanudación (R1, sin retroactivo). Al aprobar, en la misma transacción: **(a)** un cobro `PAGO_CUOTA` con el **depósito** por lo exigible a la fecha del deceso; **(b)** un cobro `ABONO_CAPITAL` con lo que sobre del depósito y la cuenta individual (cesantía y luego jubilación), con la **`modalidadAbono` obligatoria** (1 reduce plazo, 2 reduce cuota; `MODALIDAD_OBLIGATORIA`, sin valor por defecto); **(c)** `PRSTFCRN` = la fecha del crédito. Reglas: el préstamo debe tener garante activo (`SIN_GARANTE`); **el depósito paga SOLO lo exigible a la fecha del deceso y, si no lo cubre, el registro responde `FLUJO_NO_DISPONIBLE` («el depósito no cubre lo exigible a la fecha del deceso: X; este caso requiere pago con aportes, no disponible») y la previa lo avisa** (es un caso raro: la aseguradora paga el capital); y si el depósito se agota en lo exigible y hay cuenta individual por usar, también `FLUJO_NO_DISPONIBLE` (el abono por cobro exige depósito). No hay cuenta por cobrar en este tratamiento. Anular el registro aprobado reversa el abono, quita `PRSTFCRN` y reversa el pago.
+- **⛔ PUNTO DE LA COPIA (fecha de los cobros del garante):** los dos cobros llevan como **fecha de pago la del DECESO** (para que el préstamo quede al día a esa fecha y el abono lo acepte, y para que lo posterior al deceso siga congelado) y como **fecha de afectación contable la de hoy** (el mes del deceso puede estar cerrado). Medido en el código: `registrarCobro` valida **solo** la fecha de afectación (obligatoria, no anterior a la de pago, no futura, período abierto y C17 sobre ESA fecha), no la de pago; los asientos y el reverso de provisión van con la fecha de afectación. **No medido a fondo:** que ningún registro del libro por cuota (MVIC) ni de bandas quede fechado en el mes cerrado del deceso (los PGPR y el evento sí llevan la fecha del deceso: son pagos, no asientos). **Se prueba en la copia con el mes del deceso cerrado antes de encender la propiedad.** Los cobros del desgravamen y del exceso a otro préstamo llevan también la afectación de hoy (antes la omitían y `registrarCobro` la exige: corregido en 112a2294).
 
 ## La cuenta por cobrar a los herederos (`/rest/cphd`, DDL 436, §6.1 del diseño)
 
@@ -85,6 +86,82 @@ Detrás de `saa.crd.fallecimiento.cuentaPorCobrarHerederos` (apagada; las lectur
 - Lecturas: `GET /cphd/getId/{id}` (la cuenta, sus movimientos, `antiguedadDias`, `tramoAntiguedad`, `comprometido` = lo registrado sin aprobar y `saldoDisponible`), `GET /cphd/porEntidad/{idEntidad}`, `GET /cphd/porRegistro/{idRegistro}` (el DSFL de origen), `GET /cphd/antiguedad?idEmpresa=` (el saldo vigente por tramo: 0-30, 31-90, 91-180, 181-360 y MAS_DE_360) y `GET /cphd/pendientes?idEmpresa=` (la bandeja de contabilidad: movimientos REGISTRADO con partícipe, valor, fecha y empresa).
 - Códigos: 400 `PARAMETRO_INVALIDO`, `FECHA_INVALIDA`; 404 `CUENTA_NO_ENCONTRADA`, `MOVIMIENTO_NO_ENCONTRADO`; 409 `ESTADO_NO_PERMITE`, `VALOR_MAYOR_QUE_SALDO`, `SEPELIO_NO_COMPENSABLE`, `TIPO_NO_COMPENSABLE`, `DECISION_CASTIGO_OBLIGATORIA`, `CUENTA_POR_COBRAR_CON_MOVIMIENTOS`, `LINEA_CUENTA_POR_COBRAR_NO_CONFIGURADA`, `TIPO_APORTE_SIN_CUENTA`, `FLUJO_NO_DISPONIBLE`; 422 el resto de reglas de negocio.
 - **Sin las cuentas del contador no funciona:** las líneas aux1 89 y 92 de la plantilla 21 están **comentadas, sin cuenta**, en la semilla 434. **Qué deja de reportarse al cancelar el préstamo y pasar el saldo a esta cuenta** (medido leyendo el código): el cierre solo toma préstamos 2/8/11, así que el préstamo cancelado sale completo de saldo, mora, bandas y provisión; G48 y CCPM dejan de verlo (el saldo solo aparece en el B17 por su cuenta contable). **Si la Superintendencia acepta esa salida de cartera no lo decide el código: es del contador.**
+
+## Contrato JSON exacto de la cuenta por cobrar (`/rest/cphd`) y del tratamiento del faltante
+
+Valores ficticios. `LocalDate` sale como arreglo `[2026,11,10]` y `LocalDateTime` como `[2026,11,10,9,30,15,123000000]`. Los errores salen como `{exito:false, etapa, mensaje, error}` con el código al inicio del `mensaje` (400 `PARAMETRO_INVALIDO`/`FECHA_INVALIDA`; 404 `CUENTA_NO_ENCONTRADA`/`MOVIMIENTO_NO_ENCONTRADO`; 409 los de negocio, p. ej. `VALOR_MAYOR_QUE_SALDO`, `SEPELIO_NO_COMPENSABLE`, `TIPO_NO_COMPENSABLE`, `DECISION_CASTIGO_OBLIGATORIA`, `ADJUNTO_DECISION_INVALIDO`, `ESTADO_NO_PERMITE`, `FLUJO_NO_DISPONIBLE`; 422 el resto).
+
+### Registro de desgravamen con faltante: `POST /rest/dsfl/prestamo/{idPrestamo}` (`SolicitudDesgravamen`)
+
+Los dos campos del tratamiento, con su nombre exacto: **`tratamientoFaltante`** (String: `"CUENTA_POR_COBRAR_HEREDEROS"`, por defecto, o `"GARANTE_SALDO_VIVO"`; solo cuenta si hay faltante) y **`modalidadAbono`** (Long: `1` reduce plazo, `2` reduce cuota; **obligatoria con `GARANTE_SALDO_VIVO`**, sin valor por defecto).
+
+```json
+{ "valorRecibido": 400.00, "fechaCredito": "2026-11-05", "idCuentaBancaria": 5, "referencia": "TRF-0001", "rutaRespaldo": "fallecimientos/2026/11/comprobante-0001.pdf",
+  "tratamientoFaltante": "GARANTE_SALDO_VIVO", "modalidadAbono": 2, "observacion": "…", "usuario": "usuario1" }
+```
+
+**Cómo sabe el FE si hay garante y qué tratamientos ofrecer:** `GET /prst/{id}/previaDesgravamen?valor=` trae **`tieneGarante`** (boolean, garante activo del préstamo) y **`tratamientosPermitidos`** (arreglo de texto, vacío si no hay faltante): incluye `"CUENTA_POR_COBRAR_HEREDEROS"` si su propiedad está encendida y `"GARANTE_SALDO_VIVO"` si la reanudación está encendida y el préstamo tiene garante. Además `exigibleADeceso` (lo único que paga el depósito en GARANTE) y `depositoCubreExigible`. No hace falta `GET /grpr/prestamo/{id}`.
+
+### `GET /rest/cphd/getId/{id}` (la cuenta y sus movimientos; `porEntidad/{idEntidad}` y `porRegistro/{idRegistro}` devuelven la cuenta o un arreglo de cuentas SIN los cálculos)
+
+`getId` devuelve `DetalleCuenta`; `porEntidad` un **arreglo de cuentas** (solo el objeto `cuenta`); `porRegistro` **una cuenta** o, si el registro no tiene cuenta, **204 sin cuerpo**.
+
+```json
+{
+  "cuenta": { "codigo": 9, "idRegistro": 31, "idEntidad": 1234, "idPrestamo": 5551, "estado": 1, "valorOriginal": 450.00, "saldo": 350.00,
+              "fechaOrigen": [2026,11,5], "idEmpresa": 1, "idAsiento": 70012, "observacion": null, "usuarioRegistro": "contador1", "fechaRegistro": [2026,11,5,10,0,0,0] },
+  "movimientos": [
+    { "codigo": 21, "idCuenta": 9, "tipoMovimiento": 1, "estado": 2, "valor": 100.00, "fecha": [2026,11,20], "idCuentaBancaria": 5, "referencia": "TRF-77", "rutaRespaldo": "cphd/2026/11/pago-77.pdf",
+      "idTipoAporte": null, "idAdjuntoDecision": null, "usuarioResponsable": null, "motivo": null, "idAsiento": 70040,
+      "usuarioRegistro": "usuario1", "fechaRegistro": [2026,11,20,9,0,0,0], "usuarioAprobacion": "contador1", "fechaAprobacion": [2026,11,21,9,0,0,0],
+      "usuarioRechazo": null, "fechaRechazo": null, "motivoRechazo": null, "usuarioAnulacion": null, "fechaAnulacion": null, "motivoAnulacion": null }
+  ],
+  "nombreParticipe": "APELLIDO NOMBRE", "cedulaParticipe": "0000000000", "idAsoprep": 70123,
+  "antiguedadDias": 25, "tramoAntiguedad": "0-30", "comprometido": 0.00, "saldoDisponible": 350.00
+}
+```
+Estados de la cuenta: 1 VIGENTE, 2 COBRADA, 3 CASTIGADA, 4 ANULADA. `tipoMovimiento`: 1 PAGO, 2 COMPENSACION, 3 CASTIGO; `estado` del movimiento: 1 REGISTRADO, 2 APROBADO, 3 RECHAZADO, 4 ANULADO. `antiguedadDias` y `tramoAntiguedad` solo con la cuenta VIGENTE (si no, `0` y `null`); `comprometido` = lo registrado sin aprobar; `saldoDisponible` = `saldo − comprometido`.
+
+### `GET /rest/cphd/vigentes?idEmpresa=` (la lista general de la pantalla)
+
+Las cuentas VIGENTES, de la más vieja a la más nueva; sin `idEmpresa`, todas.
+
+```json
+[ { "id": 9, "idRegistro": 31, "idEntidad": 1234, "nombreParticipe": "APELLIDO NOMBRE", "cedulaParticipe": "0000000000", "idPrestamo": 5551, "idAsoprep": 70123,
+    "valorOriginal": 450.00, "saldo": 350.00, "fechaOrigen": [2026,11,5], "antiguedadDias": 25, "tramoAntiguedad": "0-30", "idEmpresa": 1 } ]
+```
+
+### `GET /rest/cphd/antiguedad?idEmpresa=`
+
+```json
+{ "idEmpresa": 1, "totalCuentas": 3, "totalSaldo": 900.00,
+  "tramos": [ { "tramo": "0-30", "cuentas": 1, "saldo": 350.00 }, { "tramo": "31-90", "cuentas": 2, "saldo": 550.00 }, { "tramo": "91-180", "cuentas": 0, "saldo": 0.0 },
+              { "tramo": "181-360", "cuentas": 0, "saldo": 0.0 }, { "tramo": "MAS_DE_360", "cuentas": 0, "saldo": 0.0 } ] }
+```
+Siempre los cinco tramos, en ese orden y con esos nombres exactos (`0-30`, `31-90`, `91-180`, `181-360`, `MAS_DE_360`).
+
+### `GET /rest/cphd/pendientes?idEmpresa=` (la bandeja de contabilidad: movimientos REGISTRADO)
+
+```json
+[ { "id": 21, "idCuenta": 9, "tipoMovimiento": 1, "tipo": "PAGO", "idEntidad": 1234, "nombreParticipe": "APELLIDO NOMBRE", "cedulaParticipe": "0000000000",
+    "valor": 100.00, "fecha": [2026,11,20], "usuarioRegistro": "usuario1", "fechaRegistro": [2026,11,20,9,0,0,0], "idEmpresa": 1 } ]
+```
+`tipo`: `PAGO`, `COMPENSACION` o `CASTIGO`.
+
+### Las acciones: qué devuelven
+
+| Llamada | Cuerpo | Respuesta |
+|---|---|---|
+| `POST /cphd/{id}/pago` | `{valor, fecha?, idCuentaBancaria, referencia, rutaRespaldo, usuario}` | **201** el **movimiento** (`estado` 1) |
+| `POST /cphd/{id}/compensacion` | `{valor, fecha?, idTipoAporte?, usuario}` | **201** el movimiento; el tipo por defecto es «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR» |
+| `POST /cphd/{id}/castigo` | `{valor?, fecha?, idAdjuntoDecision, usuarioResponsable, motivo, usuario}` | **201** el movimiento |
+| `POST /cphd/mov/aprobar/{idMovimiento}` | `{usuario}` | **200** el movimiento (`estado` 2, con `idAsiento`); la cuenta se actualiza (consúltela con `getId`) |
+| `POST /cphd/mov/rechazar/{idMovimiento}` | `{usuario, motivo}` | **200** el movimiento (`estado` 3) |
+| `POST /cphd/mov/anular/{idMovimiento}` | `{usuario, motivo}` | **200** el movimiento (`estado` 4); si estaba aprobado, anula su asiento y devuelve el saldo |
+
+### El documento de la decisión del castigo (`idAdjuntoDecision`)
+
+El castigo exige un **adjunto (ADJN) ya creado**, **activo**, **del partícipe fallecido** y de tipo **«DECISION DE CASTIGO»** (`ADJUNTO_DECISION_INVALIDO` si falta algo; el tipo se agrega en la **semilla 432**, que reemplazó «DECISION DE CONDONACION», y también el opcional «AVISO AL GARANTE»). Se crea en dos pasos, igual que cualquier adjunto: **(1)** `POST /rest/files/upload/custom?fileName=<nombre.pdf>&uploadPath=<carpeta>` (cuerpo binario) → devuelve `filePath`; **(2)** `POST /rest/adjn` con `{ "entidad": {"codigo": <idEntidad del fallecido>}, "tipoAdjunto": {"codigo": <el de «DECISION DE CASTIGO», de GET /rest/tpdj/getAll por nombre>}, "nombreArchivo": "decision-castigo.pdf", "urlArchivo": <el filePath>, "mimeType": "application/pdf", "observacion": "…", "idReferencia": <código de la cuenta por cobrar, opcional>, "usuarioRegistro": "usuario1" }` → devuelve el adjunto; su `codigo` es el `idAdjuntoDecision`. El **aviso al garante** (opcional, sin validación en el BE) se sube igual, con el tipo «AVISO AL GARANTE», la `entidad` del garante y `idReferencia` = el código del registro de desgravamen.
 
 ## Contrato JSON exacto (para el FE)
 
@@ -120,7 +197,8 @@ Tipos: `idEntidad|id|idPrestamo|idAsoprep|idTipoAporte|idCarga` número (los que
   "valorADeceso": 1800.00, "capitalADeceso": 1750.00, "interesADeceso": 50.00,
   "recibido": 1900.00, "aplicadoDesgravamen": 1800.00,
   "saldoCesantia": 300.00, "saldoJubilacion": 120.00, "desdeCesantia": 0.00, "desdeJubilacion": 0.00,
-  "porCobrar": 0.00,
+  "porCobrar": 0.00, "exigibleADeceso": 1750.00, "depositoCubreExigible": true,
+  "tieneGarante": true, "tratamientosPermitidos": [],
   "exceso": 100.00, "excesoPorDescuentosPosterioresAlDeceso": 45.20,
   "destinosExceso": ["OTRO_PRESTAMO", "BENEFICIARIOS", "OTROS_INGRESOS"],
   "advertencias": ["exceso por descuentos posteriores al deceso: 45.20 …"]

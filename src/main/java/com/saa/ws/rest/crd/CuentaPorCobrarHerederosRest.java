@@ -35,7 +35,7 @@ public class CuentaPorCobrarHerederosRest {
     private static final List<String> CODIGOS_400 = Arrays.asList("PARAMETRO_INVALIDO", "FECHA_INVALIDA");
     private static final List<String> CODIGOS_404 = Arrays.asList("CUENTA_NO_ENCONTRADA", "MOVIMIENTO_NO_ENCONTRADO");
     private static final List<String> CODIGOS_409 = Arrays.asList("ESTADO_NO_PERMITE", "VALOR_MAYOR_QUE_SALDO", "SEPELIO_NO_COMPENSABLE", "TIPO_NO_COMPENSABLE",
-        "DECISION_CASTIGO_OBLIGATORIA", "CUENTA_POR_COBRAR_CON_MOVIMIENTOS", "CUENTA_POR_COBRAR_YA_EXISTE", "LINEA_CUENTA_POR_COBRAR_NO_CONFIGURADA",
+        "DECISION_CASTIGO_OBLIGATORIA", "ADJUNTO_DECISION_INVALIDO", "CUENTA_POR_COBRAR_CON_MOVIMIENTOS", "CUENTA_POR_COBRAR_YA_EXISTE", "LINEA_CUENTA_POR_COBRAR_NO_CONFIGURADA",
         "TIPO_APORTE_SIN_CUENTA", "FLUJO_NO_DISPONIBLE");
 
     @EJB
@@ -72,6 +72,15 @@ public class CuentaPorCobrarHerederosRest {
     public Response antiguedad(@QueryParam("idEmpresa") Long idEmpresa) {
         System.out.println("LLEGA AL SERVICIO GET - CPHD antiguedad: " + idEmpresa);
         return ejecutar(() -> service.antiguedad(idEmpresa), Response.Status.OK);
+    }
+
+    /** La lista general de la pantalla: las cuentas VIGENTES con partícipe, saldo, fecha de origen y tramo. */
+    @GET
+    @Path("/vigentes")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response vigentes(@QueryParam("idEmpresa") Long idEmpresa) {
+        System.out.println("LLEGA AL SERVICIO GET - CPHD vigentes: " + idEmpresa);
+        return ejecutar(() -> service.vigentes(idEmpresa), Response.Status.OK);
     }
 
     /** Bandeja de contabilidad: los movimientos REGISTRADO. */

@@ -29,8 +29,11 @@ public final class ReglaFallecimiento {
 
     /** Tipo de adjunto (CRD.TPDJ, por nombre): lo crea la semilla 432. */
     public static final String ADJUNTO_ACTA_DEFUNCION = "ACTA DE DEFUNCION";
-    /** Tipo de adjunto de la decisión escrita de una condonación sobre el límite (semilla 432). */
-    public static final String ADJUNTO_DECISION_CONDONACION = "DECISION DE CONDONACION";
+    /** Tipo de adjunto de la decisión escrita de un castigo de la cuenta por cobrar a los herederos (semilla 432). */
+    public static final String ADJUNTO_DECISION_CASTIGO = "DECISION DE CASTIGO";
+
+    /** Tipo de adjunto, opcional, del aviso al garante cuando el saldo queda vivo a su cargo (semilla 432). Sin validación en el BE. */
+    public static final String ADJUNTO_AVISO_GARANTE = "AVISO AL GARANTE";
 
     /** Tipos de aporte (CRD.TPAP) que la previa y los controles distinguen. */
     public static final long TIPO_APORTE_JUBILACION = 9L;

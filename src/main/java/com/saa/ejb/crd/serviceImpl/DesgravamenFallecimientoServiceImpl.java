@@ -77,6 +77,9 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
     private CobroCreditoService cobroCreditoService;
 
     @EJB
+    private com.saa.ejb.crd.dao.GarantePrestamoDaoService garantePrestamoDaoService;
+
+    @EJB
     private com.saa.ejb.crd.service.CuentaPorCobrarHerederosService cuentaPorCobrarService;
 
     @EJB
@@ -163,6 +166,18 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         p.desdeCesantia = r.desdeCesantia;
         p.desdeJubilacion = r.desdeJubilacion;
         p.porCobrar = r.porCobrar;
+        Double exigible = procesoPagoPrestamoService.simularPrecancelacion(idPrestamo, fechaDeceso).getValorExigible();
+        p.exigibleADeceso = redondear(exigible != null ? exigible : 0.0);
+        p.depositoCubreExigible = ReglaDesgravamenFallecimiento.errorDeDepositoNoCubreExigible(r.aplicadoDesgravamen, p.exigibleADeceso) == null;
+        p.tieneGarante = garantePrestamoDaoService.selectActivoByPrestamo(idPrestamo) != null;
+        if (r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA) {
+            if (ReglaDesgravamenFallecimiento.cuentaPorCobrarActiva()) {
+                p.tratamientosPermitidos.add(ReglaDesgravamenFallecimiento.TRATAMIENTO_CXC);
+            }
+            if (ReglaCongelamientoFallecido.reanudacionActiva() && p.tieneGarante) {
+                p.tratamientosPermitidos.add(ReglaDesgravamenFallecimiento.TRATAMIENTO_GARANTE);
+            }
+        }
         p.exceso = r.exceso;
         if (r.exceso > ReglaDesgravamenFallecimiento.TOLERANCIA) {
             p.destinosExceso.add(ReglaDesgravamenFallecimiento.DESTINO_OTRO_PRESTAMO);
@@ -188,6 +203,12 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         }
         if (r.porCobrar > 0.0) {
             p.advertencias.add(ReglaDesgravamenFallecimiento.mensajeDelFaltante(r.porCobrar));
+            if (ReglaCongelamientoFallecido.reanudacionActiva()) {
+                p.advertencias.add("Con garante activo, el faltante puede dejar el préstamo VIVO a cargo del garante (tratamientoFaltante = " + ReglaDesgravamenFallecimiento.TRATAMIENTO_GARANTE
+                    + ", con la modalidad del abono obligatoria): el depósito paga lo exigible a la fecha del deceso (" + p.exigibleADeceso + ") y el resto, con la cuenta individual, abona a capital."
+                    + (p.depositoCubreExigible ? "" : " ATENCIÓN: el depósito no cubre lo exigible a la fecha del deceso (" + p.exigibleADeceso
+                        + "): ese caso requiere pago con aportes, no disponible."));
+            }
         }
         if (!ReglaCongelamientoFallecido.activa()) {
             p.advertencias.add("El congelamiento no está encendido (saa.crd.fallecimiento.congelarPrestamos): el préstamo puede haber devengado mora e interés"
@@ -220,6 +241,13 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         ReglaDesgravamenFallecimiento.Reparto r = reparto[0];
         exige(ReglaDesgravamenFallecimiento.errorDeDestino(r.exceso, s.destinoExceso, s.idPrestamoDestino, idPrestamo));
         exige(ReglaDesgravamenFallecimiento.errorDeTratamiento(r.porCobrar, s.tratamientoFaltante));
+        exige(ReglaDesgravamenFallecimiento.errorDeModalidad(r.porCobrar, s.tratamientoFaltante, s.modalidadAbono));
+        if (r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA && ReglaDesgravamenFallecimiento.TRATAMIENTO_GARANTE.equalsIgnoreCase(s.tratamientoFaltante == null ? "" : s.tratamientoFaltante.trim())) {
+            exige(ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(r, null, s.tratamientoFaltante));
+            exige(ReglaDesgravamenFallecimiento.errorDeGarante(r.porCobrar, s.tratamientoFaltante, garantePrestamoDaoService.selectActivoByPrestamo(idPrestamo) != null));
+            exige(ReglaDesgravamenFallecimiento.errorDeDepositoNoCubreExigible(r.aplicadoDesgravamen, p.exigibleADeceso));
+            exige(ReglaDesgravamenFallecimiento.errorDeAbonoSinDeposito(ReglaDesgravamenFallecimiento.depositoParaAbono(r.aplicadoDesgravamen, p.exigibleADeceso), r.desdeCesantia + r.desdeJubilacion));
+        }
         // El valor a la fecha del deceso solo es el que paga la aseguradora si el préstamo está congelado: si no, la precancelación
         // incluiría lo devengado después.
         Prestamo prestamo = prestamoDaoService.find(new Prestamo(), idPrestamo);
@@ -257,6 +285,8 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         d.setValorAplicado(r.aplicadoDesgravamen);
         d.setValorDesdeCesantia(r.desdeCesantia);
         d.setValorDesdeJubilacion(r.desdeJubilacion);
+        d.setModalidadAbono(r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA && ReglaDesgravamenFallecimiento.TRATAMIENTO_GARANTE.equalsIgnoreCase(
+            s.tratamientoFaltante == null ? "" : s.tratamientoFaltante.trim()) ? s.modalidadAbono : null);
         d.setValorPorCobrar(r.porCobrar);
         d.setTratamientoFaltante(r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA
             ? (vacio(s.tratamientoFaltante) ? ReglaDesgravamenFallecimiento.TRATAMIENTO_CXC : s.tratamientoFaltante.trim().toUpperCase()) : null);
@@ -289,12 +319,10 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         calcular(d.getIdPrestamo(), d.getValorRecibido(), reparto);
         ReglaDesgravamenFallecimiento.Reparto r = reparto[0];
         exige(ReglaDesgravamenFallecimiento.errorDeDesactualizado(d.getValorADeceso(), r.valorADeceso));
-        exige(ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(r, d.getDestinoExceso()));
+        exige(ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(r, d.getDestinoExceso(), d.getTratamientoFaltante()));
         if (r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA
                 && ReglaDesgravamenFallecimiento.TRATAMIENTO_GARANTE.equalsIgnoreCase(d.getTratamientoFaltante() == null ? "" : d.getTratamientoFaltante().trim())) {
-            // Decisión del líder: con garante el préstamo queda vivo por el faltante y vuelve a generar interés y mora (sin retroactividad). La propuesta está en revisión.
-            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_FLUJO + ": el tratamiento " + ReglaDesgravamenFallecimiento.TRATAMIENTO_GARANTE
-                + " (el préstamo queda vivo a cargo del garante) todavía no está programado; use " + ReglaDesgravamenFallecimiento.TRATAMIENTO_CXC + ".");
+            return aprobarConGarante(d, r, usuario);
         }
 
         // El cobro de precancelación: lo recibido es el depósito; lo que falte sale de la cuenta individual (cesantía, jubilación).
@@ -356,6 +384,91 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         d.setUsuarioAprobacion(usuario);
         d.setFechaAprobacion(LocalDateTime.now());
         return desgravamenDao.save(d, d.getCodigo());
+    }
+
+    // ------------------------------------------------------------------ GARANTE_SALDO_VIVO
+
+    /**
+     * El préstamo NO se cancela: queda vivo a cargo del garante, con intereses y mora desde la reanudación (sin retroactivo). En la misma transacción:
+     * (a) un cobro PAGO_CUOTA con el DEPÓSITO por lo exigible a la fecha del deceso; (b) un cobro ABONO_CAPITAL con lo que sobre del depósito y la cuenta individual
+     * (cesantía y luego jubilación), con la modalidad obligatoria del registro; (c) PRSTFCRN = la fecha del crédito. Los dos cobros llevan la fecha del DECESO como fecha
+     * de pago (así el préstamo queda al día para el abono y lo posterior al deceso sigue congelado) y la de afectación contable de hoy.
+     */
+    private DesgravamenFallecimiento aprobarConGarante(DesgravamenFallecimiento d, ReglaDesgravamenFallecimiento.Reparto r, String usuario) throws Throwable {
+        exige(ReglaDesgravamenFallecimiento.errorDeModalidad(r.porCobrar, d.getTratamientoFaltante(), d.getModalidadAbono()));
+        exige(ReglaDesgravamenFallecimiento.errorDeGarante(r.porCobrar, d.getTratamientoFaltante(), garantePrestamoDaoService.selectActivoByPrestamo(d.getIdPrestamo()) != null));
+        Double exigibleSim = procesoPagoPrestamoService.simularPrecancelacion(d.getIdPrestamo(), d.getFechaDeceso()).getValorExigible();
+        double exigible = redondear(exigibleSim != null ? exigibleSim : 0.0);
+        exige(ReglaDesgravamenFallecimiento.errorDeDepositoNoCubreExigible(r.aplicadoDesgravamen, exigible));
+        double depositoAbono = ReglaDesgravamenFallecimiento.depositoParaAbono(r.aplicadoDesgravamen, exigible);
+        double aportesAbono = redondear(r.desdeCesantia + r.desdeJubilacion);
+        exige(ReglaDesgravamenFallecimiento.errorDeAbonoSinDeposito(depositoAbono, aportesAbono));
+        Prestamo prestamo = prestamoDaoService.find(new Prestamo(), d.getIdPrestamo());
+        if (prestamo.getFechaCongelamiento() == null) {
+            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_CONGELAMIENTO + ": el préstamo no está congelado a la fecha del deceso.");
+        }
+
+        if (exigible > ReglaDesgravamenFallecimiento.TOLERANCIA) {
+            Long idPago = cobroDelGarante(d, CrdTipoOperacionCobro.PAGO_CUOTA, exigible, null, null, usuario, "pago de lo exigible a la fecha del deceso");
+            d.setIdCobro(idPago);
+        }
+        if (depositoAbono > ReglaDesgravamenFallecimiento.TOLERANCIA) {
+            List<DesgloseAporte> aportes = new ArrayList<DesgloseAporte>();
+            if (r.desdeCesantia > ReglaDesgravamenFallecimiento.TOLERANCIA) {
+                aportes.add(renglon(ReglaFallecimiento.TIPO_APORTE_CESANTIA, r.desdeCesantia));
+            }
+            if (r.desdeJubilacion > ReglaDesgravamenFallecimiento.TOLERANCIA) {
+                aportes.add(renglon(ReglaFallecimiento.TIPO_APORTE_JUBILACION, r.desdeJubilacion));
+            }
+            Long idAbono = cobroDelGarante(d, CrdTipoOperacionCobro.ABONO_CAPITAL, depositoAbono, aportes.isEmpty() ? null : aportes, d.getModalidadAbono(), usuario,
+                "abono a capital con lo recibido y la cuenta individual");
+            d.setIdCobroAbono(idAbono);
+            if (d.getIdCobro() == null) {
+                d.setIdCobro(idAbono);
+            }
+        }
+        // La reanudación: desde la fecha del crédito el devengo corre normal; el período [PRSTFCCG, PRSTFCRN) queda congelado para siempre.
+        prestamo.setFechaReanudacion(d.getFechaCredito());
+        prestamoDaoService.save(prestamo, prestamo.getCodigo());
+        d.setEstado(ReglaDesgravamenFallecimiento.ESTADO_APROBADO);
+        d.setUsuarioAprobacion(usuario);
+        d.setFechaAprobacion(LocalDateTime.now());
+        return desgravamenDao.save(d, d.getCodigo());
+    }
+
+    private Long cobroDelGarante(DesgravamenFallecimiento d, String tipoOperacion, double deposito, List<DesgloseAporte> aportes, Long modalidad, String usuario, String que) throws Throwable {
+        SolicitudRegistroCobro cobro = new SolicitudRegistroCobro();
+        cobro.setIdEntidad(d.getIdEntidad());
+        cobro.setTipoOperacion(tipoOperacion);
+        cobro.setIdCuentaBancaria(d.getIdCuentaBancaria());
+        cobro.setReferencia(d.getReferencia());
+        cobro.setRutaRespaldo(d.getRutaRespaldo());
+        cobro.setValor(deposito);
+        // La fecha de pago es la del DECESO (el préstamo queda al día a esa fecha); la contable, la de hoy (el mes del deceso puede estar cerrado).
+        cobro.setFecha(d.getFechaDeceso());
+        cobro.setFechaAfectacion(LocalDate.now());
+        cobro.setObservacion("Desgravamen por fallecimiento (registro " + d.getCodigo() + "), " + que + "; el saldo queda vivo a cargo del garante");
+        cobro.setUsuario(usuario);
+        DetalleRegistroCobroDTO linea = new DetalleRegistroCobroDTO();
+        linea.setIdPrestamo(d.getIdPrestamo());
+        linea.setValor(deposito);
+        if (aportes != null) {
+            linea.setAportes(aportes);
+        }
+        if (modalidad != null) {
+            linea.setModalidad(modalidad);
+        }
+        List<DetalleRegistroCobroDTO> detalles = new ArrayList<DetalleRegistroCobroDTO>();
+        detalles.add(linea);
+        cobro.setDetalles(detalles);
+        ResultadoRegistroCobro registrado = cobroCreditoService.registrarCobro(cobro);
+        cobroCreditoService.aprobarCobro(registrado.getIdCobro(), usuario);
+        ResultadoProcesoCobro proceso = cobroCreditoService.procesarCobro(registrado.getIdCobro(), usuario);
+        if (proceso == null || !proceso.isProcesado()) {
+            throw new IncomeException("COBRO_NO_PROCESADO: el cobro " + registrado.getIdCobro() + " (" + que + ") no se procesó"
+                + (proceso != null && proceso.getMensaje() != null ? " (" + proceso.getMensaje() + ")" : "") + "; no se aprobó el desgravamen.");
+        }
+        return registrado.getIdCobro();
     }
 
     // ------------------------------------------------------------------ bandeja de contabilidad
@@ -807,6 +920,19 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getTipoRegistro() != null && d.getTipoRegistro() == ReglaDesgravamenFallecimiento.TIPO_DESGRAVAMEN) {
             // La cuenta por cobrar a los herederos (si el registro la creó) se anula primero; con movimientos vigentes no se puede anular el registro.
             cuentaPorCobrarService.anularPorRegistro(d.getCodigo(), usuario, motivo.trim());
+        }
+        if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdCobroAbono() != null) {
+            // GARANTE_SALDO_VIVO: primero el abono (el último en aplicarse), luego el pago de lo exigible; la reanudación se quita (el período congelado no cambia).
+            cobroCreditoService.reversarProceso(d.getIdCobroAbono(), usuario, motivo.trim());
+            cobroCreditoService.anularCobro(d.getIdCobroAbono(), usuario, motivo.trim());
+        }
+        if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getTratamientoFaltante() != null
+                && ReglaDesgravamenFallecimiento.TRATAMIENTO_GARANTE.equalsIgnoreCase(d.getTratamientoFaltante()) && d.getIdPrestamo() != null) {
+            Prestamo reanudado = prestamoDaoService.find(new Prestamo(), d.getIdPrestamo());
+            if (reanudado != null && reanudado.getFechaReanudacion() != null) {
+                reanudado.setFechaReanudacion(null);
+                prestamoDaoService.save(reanudado, reanudado.getCodigo());
+            }
         }
         if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdCobroExceso() != null) {
             cobroCreditoService.reversarProceso(d.getIdCobroExceso(), usuario, motivo.trim());

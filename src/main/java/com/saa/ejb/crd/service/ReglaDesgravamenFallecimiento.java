@@ -177,7 +177,17 @@ public final class ReglaDesgravamenFallecimiento {
      * {@code FLUJO_NO_DISPONIBLE} hasta que se programen. {@code null} si el reparto se puede aprobar.
      */
     public static String errorDeFlujoNoDisponible(Reparto r, String destinoExceso) {
-        if (r.porCobrar > TOLERANCIA && !cuentaPorCobrarActiva()) {
+        return errorDeFlujoNoDisponible(r, destinoExceso, null);
+    }
+
+    /** Con el tratamiento GARANTE_SALDO_VIVO el faltante no va a la cuenta por cobrar: exige la reanudación (garanteSaldoVivo) en vez de la cuenta por cobrar. */
+    public static String errorDeFlujoNoDisponible(Reparto r, String destinoExceso, String tratamiento) {
+        boolean garante = TRATAMIENTO_GARANTE.equalsIgnoreCase(tratamiento == null ? "" : tratamiento.trim());
+        if (r.porCobrar > TOLERANCIA && garante && !ReglaCongelamientoFallecido.reanudacionActiva()) {
+            return CODIGO_FLUJO + ": el tratamiento " + TRATAMIENTO_GARANTE + " no está habilitado (" + ReglaCongelamientoFallecido.PROPIEDAD_REANUDACION
+                + ", que además exige " + ReglaCongelamientoFallecido.PROPIEDAD + " y " + ReglaFallecimiento.PROPIEDAD + ").";
+        }
+        if (r.porCobrar > TOLERANCIA && !garante && !cuentaPorCobrarActiva()) {
             return CODIGO_FLUJO + ": " + mensajeDelFaltante(r.porCobrar);
         }
         String d = destinoExceso == null ? "" : destinoExceso.trim();
@@ -235,5 +245,52 @@ public final class ReglaDesgravamenFallecimiento {
         }
         return CODIGO_DESACTUALIZADO + ": el valor a la fecha del deceso era " + dos(valorRegistrado) + " al registrar y ahora es " + dos(valorActual)
             + "; anule el registro y vuelva a registrarlo.";
+    }
+
+    public static final String CODIGO_MODALIDAD = "MODALIDAD_OBLIGATORIA";
+    public static final String CODIGO_SIN_GARANTE = "SIN_GARANTE";
+
+    /** Con GARANTE_SALDO_VIVO la modalidad del abono (1 reduce plazo, 2 reduce cuota) es OBLIGATORIA, sin valor por defecto. {@code null} si no aplica o es válida. */
+    public static String errorDeModalidad(double porCobrar, String tratamiento, Long modalidadAbono) {
+        if (porCobrar <= TOLERANCIA || !TRATAMIENTO_GARANTE.equalsIgnoreCase(tratamiento == null ? "" : tratamiento.trim())) {
+            return null;
+        }
+        if (modalidadAbono == null || (modalidadAbono != 1L && modalidadAbono != 2L)) {
+            return CODIGO_MODALIDAD + ": con " + TRATAMIENTO_GARANTE + " indique la modalidad del abono a capital: 1 (reduce plazo) o 2 (reduce cuota); no hay valor por defecto.";
+        }
+        return null;
+    }
+
+    /** El préstamo queda vivo a cargo del garante: tiene que tener uno activo. {@code null} si lo tiene o no aplica. */
+    public static String errorDeGarante(double porCobrar, String tratamiento, boolean hayGaranteActivo) {
+        if (porCobrar <= TOLERANCIA || !TRATAMIENTO_GARANTE.equalsIgnoreCase(tratamiento == null ? "" : tratamiento.trim()) || hayGaranteActivo) {
+            return null;
+        }
+        return CODIGO_SIN_GARANTE + ": el préstamo no tiene un garante activo; con " + TRATAMIENTO_GARANTE + " el saldo queda a cargo del garante.";
+    }
+
+    /**
+     * Lo exigible a la fecha del deceso se paga SOLO con el depósito (los aportes solo van en el abono). Si el depósito no lo cubre, el registro no se puede
+     * aprobar: no se deja la cuenta individual sin usar en silencio. {@code null} si lo cubre.
+     */
+    public static String errorDeDepositoNoCubreExigible(double deposito, double exigibleADeceso) {
+        if (deposito + TOLERANCIA >= exigibleADeceso) {
+            return null;
+        }
+        return CODIGO_FLUJO + ": el depósito no cubre lo exigible a la fecha del deceso: " + dos(exigibleADeceso) + " (el depósito es " + dos(deposito)
+            + "); este caso requiere pago con aportes, no disponible.";
+    }
+
+    /** Lo que queda del depósito para el abono a capital después de pagar lo exigible. */
+    public static double depositoParaAbono(double deposito, double exigibleADeceso) {
+        return redondear(Math.max(0.0, deposito - exigibleADeceso));
+    }
+
+    /** Con aportes por consumir en el abono tiene que quedar depósito > 0 (el abono por cobro lo exige). {@code null} si cabe. */
+    public static String errorDeAbonoSinDeposito(double depositoParaAbono, double aportes) {
+        if (aportes > TOLERANCIA && depositoParaAbono <= TOLERANCIA) {
+            return CODIGO_FLUJO + ": el depósito se agota en lo exigible a la fecha del deceso y no queda depósito para el abono con la cuenta individual (el abono por cobro exige depósito).";
+        }
+        return null;
     }
 }

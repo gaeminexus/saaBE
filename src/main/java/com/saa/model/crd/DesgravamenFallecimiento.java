@@ -150,6 +150,16 @@ public class DesgravamenFallecimiento implements Serializable {
     @Column(name = "DSFLCBCR")
     private Long idCobro;
 
+    /** GARANTE_SALDO_VIVO: cobro (CBCR) del abono a capital con lo recibido y la cuenta individual. */
+    @Basic
+    @Column(name = "DSFLCBAB")
+    private Long idCobroAbono;
+
+    /** GARANTE_SALDO_VIVO: modalidad del abono a capital, 1 = reduce plazo, 2 = reduce cuota. */
+    @Basic
+    @Column(name = "DSFLMDAB")
+    private Long modalidadAbono;
+
     /** Segundo cobro (CBCR) que aplica el exceso a otro préstamo del fallecido. */
     @Basic
     @Column(name = "DSFLCBEX")
@@ -303,6 +313,12 @@ public class DesgravamenFallecimiento implements Serializable {
 
     public Long getIdCobro() { return idCobro; }
     public void setIdCobro(Long idCobro) { this.idCobro = idCobro; }
+
+    public Long getIdCobroAbono() { return idCobroAbono; }
+    public void setIdCobroAbono(Long idCobroAbono) { this.idCobroAbono = idCobroAbono; }
+
+    public Long getModalidadAbono() { return modalidadAbono; }
+    public void setModalidadAbono(Long modalidadAbono) { this.modalidadAbono = modalidadAbono; }
 
     public Long getIdCobroExceso() { return idCobroExceso; }
     public void setIdCobroExceso(Long idCobroExceso) { this.idCobroExceso = idCobroExceso; }

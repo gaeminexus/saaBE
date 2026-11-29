@@ -55,4 +55,7 @@ public interface CuentaPorCobrarHerederosService {
 
     /** Bandeja de contabilidad: los movimientos REGISTRADO; con {@code idEmpresa}, solo los de esa empresa. */
     List<FilaPendienteMovimiento> pendientes(Long idEmpresa) throws Throwable;
+
+    /** La lista general de la pantalla: las cuentas VIGENTES con su partícipe, saldo, fecha de origen y tramo de antigüedad; con {@code idEmpresa}, solo esa empresa. */
+    List<com.saa.ejb.crd.service.dto.CuentaPorCobrarDtos.FilaVigente> vigentes(Long idEmpresa) throws Throwable;
 }

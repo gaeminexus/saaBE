@@ -93,4 +93,21 @@ public final class CuentaPorCobrarDtos {
         public java.time.LocalDateTime fechaRegistro;
         public Long idEmpresa;
     }
+
+    /** Una fila de la lista general de la pantalla (GET /cphd/vigentes): una cuenta VIGENTE con su partícipe y su antigüedad. */
+    public static class FilaVigente {
+        public Long id;
+        public Long idRegistro;
+        public Long idEntidad;
+        public String nombreParticipe;
+        public String cedulaParticipe;
+        public Long idPrestamo;
+        public Long idAsoprep;
+        public double valorOriginal;
+        public double saldo;
+        public java.time.LocalDate fechaOrigen;
+        public long antiguedadDias;
+        public String tramoAntiguedad;
+        public Long idEmpresa;
+    }
 }

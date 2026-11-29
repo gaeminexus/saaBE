@@ -68,6 +68,16 @@ public class CuentaPorCobrarHerederosPruebas {
             && "181-360".equals(ReglaCuentaPorCobrarHerederos.tramoDeAntiguedad(360)) && "MAS_DE_360".equals(ReglaCuentaPorCobrarHerederos.tramoDeAntiguedad(361)));
         verifica("hay cinco tramos", ReglaCuentaPorCobrarHerederos.TRAMOS.length == 5);
 
+        // ---- el documento de la decision del castigo
+        verifica("adjunto correcto: pasa", ReglaCuentaPorCobrarHerederos.errorDeAdjuntoDeDecision(true, true, true, "DECISION DE CASTIGO") == null
+            && ReglaCuentaPorCobrarHerederos.errorDeAdjuntoDeDecision(true, true, true, " decision de castigo ") == null);
+        verifica("no existe, inactivo, de otro partícipe o de otro tipo: ADJUNTO_DECISION_INVALIDO",
+            ReglaCuentaPorCobrarHerederos.errorDeAdjuntoDeDecision(false, false, false, null).startsWith("ADJUNTO_DECISION_INVALIDO")
+            && ReglaCuentaPorCobrarHerederos.errorDeAdjuntoDeDecision(true, false, true, "DECISION DE CASTIGO") != null
+            && ReglaCuentaPorCobrarHerederos.errorDeAdjuntoDeDecision(true, true, false, "DECISION DE CASTIGO") != null
+            && ReglaCuentaPorCobrarHerederos.errorDeAdjuntoDeDecision(true, true, true, "ACTA DE DEFUNCION") != null
+            && ReglaCuentaPorCobrarHerederos.errorDeAdjuntoDeDecision(true, true, true, null) != null);
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

@@ -143,4 +143,26 @@ public final class ReglaCuentaPorCobrarHerederos {
     private static String dos(double v) {
         return String.format(Locale.ROOT, "%.2f", v);
     }
+
+    public static final String CODIGO_ADJUNTO = "ADJUNTO_DECISION_INVALIDO";
+
+    /**
+     * El documento de la decisión del castigo: un adjunto que existe, está activo, es del partícipe fallecido y es de tipo «DECISION DE CASTIGO».
+     * {@code null} si sirve.
+     */
+    public static String errorDeAdjuntoDeDecision(boolean existe, boolean activo, boolean esDelParticipe, String nombreTipo) {
+        if (!existe) {
+            return CODIGO_ADJUNTO + ": el adjunto de la decisión no existe.";
+        }
+        if (!activo) {
+            return CODIGO_ADJUNTO + ": el adjunto de la decisión no está activo.";
+        }
+        if (!esDelParticipe) {
+            return CODIGO_ADJUNTO + ": el adjunto de la decisión no es del partícipe fallecido de la cuenta por cobrar.";
+        }
+        if (nombreTipo == null || !nombreTipo.trim().equalsIgnoreCase(ReglaFallecimiento.ADJUNTO_DECISION_CASTIGO)) {
+            return CODIGO_ADJUNTO + ": el adjunto de la decisión debe ser del tipo «" + ReglaFallecimiento.ADJUNTO_DECISION_CASTIGO + "».";
+        }
+        return null;
+    }
 }
