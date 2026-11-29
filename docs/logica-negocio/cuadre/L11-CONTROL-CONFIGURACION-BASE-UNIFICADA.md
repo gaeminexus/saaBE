@@ -22,13 +22,13 @@ La salida tiene que ser igual a la lista que firme el líder (auditoría L-11 (a
 |---|---|---|
 | `saa.cartera.anclaArranque` | `2025-05-31` | Hoy está en `2026-07-31` (la base vieja de producción). **Cambia con la base unificada** (D-188 (1)) |
 | `saa.cartera.inicioDevengoMora` | `2025-05-31` | |
-| `saa.cartera.devengoCompletoDesde` | la que firme el líder | En el re-proceso es `2025-10-31`; en producción hoy es `2026-11-30` |
-| `saa.cartera.topeProvisionMoraDesde` | la que firme el líder | Igual que la anterior |
+| `saa.cartera.devengoCompletoDesde` | `2025-10-31` | Plan de fusión del cuadre, 28-nov (en producción hoy es `2026-11-30`) |
+| `saa.cartera.topeProvisionMoraDesde` | `2025-10-31` | Plan de fusión del cuadre, 28-nov |
 | `saa.cartera.anticipadoBaseTransicion` | la que firme el líder | En producción hoy es `1:0;2:0;3:0;4:0;5:0` |
 | `saa.cartera.alCorte` / `saa.cartera.neteoPorPrestamo` | según D-188 | |
 | `saa.cierres.permitirFueraDeOrden` | **NO debe estar** | |
 | `saa.cartera.timerMoraSuspendido` | **NO debe estar** | |
-| `saa.cartera.moraNoCobradaHasta` | decisión del líder (N-15, C18) | |
+| `saa.cartera.moraNoCobradaHasta` | `2026-05-01` | Plan de fusión del cuadre, 28-nov (N-15, C18) |
 | `saa.cartera.ajusteUltimoRecurso`, `saa.cartera.bloqueoCierreProvision` | apagadas hasta L-8 | |
 | `saa.cierres.candadoCierre`, `saa.cartera.bloqueoCuotas7SinFecha`, `saa.cartera.bloqueoAportesSinAsiento` | apagadas hasta que pase la regresión (L-1) | |
 
