@@ -341,4 +341,96 @@ public final class ReglaSolicitud {
         boolean admite = estadoSolicitud != null && (estadoSolicitud == 1L || estadoSolicitud == 2L || estadoSolicitud == 3L);
         return usuarioEsComite && admite && evaluacionPasa != null && !evaluacionPasa && !hayExcepcion;
     }
+
+    // ------------------------------------------------------------------ datos del partícipe para el comité (solo presentación)
+
+    /** El estado del partícipe en texto (CRD.ESPR, rubro EstadoParticipeEntidad). */
+    public static String nombreEstadoParticipe(Long idEstado) {
+        if (idEstado == null) {
+            return null;
+        }
+        switch (idEstado.intValue()) {
+            case 1: return "ACTIVO";
+            case 2: return "CESANTE";
+            case 3: return "JUBILADO COMPLEMENTARIO";
+            case 4: return "CESANTE DESAFILIADO";
+            case 5: return "CESANTE FALLECIDO";
+            case 6: return "JUBILADO APORTANTE";
+            case 7: return "JUBILADO PASIVO";
+            case 8: return "ACTIVO EN MORA";
+            case 9: return "NUEVO";
+            default: return "ESTADO " + idEstado;
+        }
+    }
+
+    /** La condición en texto: ACTIVO (en servicio, incluye en mora y nuevo), JUBILADO, CESANTE, CESANTE DESAFILIADO o FALLECIDO. */
+    public static String condicionParticipe(Long idEstado) {
+        if (idEstado == null) {
+            return null;
+        }
+        switch (idEstado.intValue()) {
+            case 1:
+            case 8:
+            case 9: return "ACTIVO";
+            case 3:
+            case 6:
+            case 7: return "JUBILADO";
+            case 2: return "CESANTE";
+            case 4: return "CESANTE DESAFILIADO";
+            case 5: return "FALLECIDO";
+            default: return null;
+        }
+    }
+
+    /** Años cumplidos entre dos fechas; {@code null} si falta alguna o la primera es futura. */
+    public static Integer aniosCumplidos(LocalDate desde, LocalDate hasta) {
+        if (desde == null || hasta == null || desde.isAfter(hasta)) {
+            return null;
+        }
+        return java.time.Period.between(desde, hasta).getYears();
+    }
+
+    /** La fecha de nacimiento de CRD.ENTD (texto): admite yyyy-MM-dd, dd/MM/yyyy, yyyy/MM/dd y dd-MM-yyyy (con hora al final); {@code null} si no se entiende. */
+    public static LocalDate fechaNacimiento(String texto) {
+        if (texto == null || texto.trim().length() < 8) {
+            return null;
+        }
+        String t = texto.trim();
+        t = t.length() > 10 ? t.substring(0, 10) : t;
+        String[] formatos = {"uuuu-MM-dd", "dd/MM/uuuu", "uuuu/MM/dd", "dd-MM-uuuu"};
+        for (String f : formatos) {
+            try {
+                return LocalDate.parse(t, java.time.format.DateTimeFormatter.ofPattern(f).withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            } catch (java.time.format.DateTimeParseException e) {
+                // pruebo el siguiente
+            }
+        }
+        return null;
+    }
+
+    /** Un movimiento de aporte cuenta en el historial si es positivo y no es un ajuste manual, una devolución, un pago de préstamo ni un reverso. */
+    public static boolean cuentaComoAporte(Long tipoMovimiento, Double valor) {
+        if (valor == null || valor <= 0.0) {
+            return false;
+        }
+        return tipoMovimiento == null || !(tipoMovimiento == 2L || tipoMovimiento == 3L || tipoMovimiento == 4L || tipoMovimiento == 5L);
+    }
+
+    /** El mes (yyyy-MM) de un aporte: el del período de devengo si lo tiene; si no, el de la fecha de la transacción. */
+    public static String mesDeAporte(LocalDate periodoDevengo, java.time.LocalDateTime fechaTransaccion) {
+        if (periodoDevengo != null) {
+            return java.time.YearMonth.from(periodoDevengo).toString();
+        }
+        return fechaTransaccion != null ? java.time.YearMonth.from(fechaTransaccion).toString() : null;
+    }
+
+    /** ¿El mes (yyyy-MM) cae en los últimos {@code meses} meses terminando en el de {@code hoy}? */
+    public static boolean enUltimosMeses(String mes, LocalDate hoy, int meses) {
+        if (mes == null || hoy == null) {
+            return false;
+        }
+        java.time.YearMonth m = java.time.YearMonth.parse(mes);
+        java.time.YearMonth fin = java.time.YearMonth.from(hoy);
+        return !m.isAfter(fin) && m.isAfter(fin.minusMonths(meses));
+    }
 }

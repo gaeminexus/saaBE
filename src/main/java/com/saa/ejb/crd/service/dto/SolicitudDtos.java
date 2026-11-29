@@ -1,5 +1,6 @@
 package com.saa.ejb.crd.service.dto;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -137,6 +138,14 @@ public final class SolicitudDtos {
         public Double saldo;
     }
 
+    /** Un aporte del historial: el mes (yyyy-MM), el tipo y lo aportado en ese mes. */
+    public static class AporteMes {
+        public String mes;
+        public Long idTipoAporte;
+        public String tipo;
+        public double valor;
+    }
+
     public static class PrestamoResumen {
         public Long idPrestamo;
         public Long idAsoprep;
@@ -148,6 +157,11 @@ public final class SolicitudDtos {
         public Long cuotasEnMora;
         public Double valorCuota;
         public Long diasVencido;
+        /** Calificación de riesgo (A1, B, ...) de {@code CalificacionRiesgoService} con los días vencidos de hoy y la escala vigente del producto; {@code null} si el producto no tiene escala. */
+        public String calificacion;
+        public Double porcentajeProvision;
+        /** La fecha a la que se calificó (hoy): los días vencidos son los que dejó el último proceso de mora. */
+        public LocalDate calificacionFecha;
     }
 
     public static class AnteriorResumen {
@@ -182,7 +196,27 @@ public final class SolicitudDtos {
         public String correo;
         public Long idEstado;
         public Long idFilial;
+        /** El estado del partícipe en texto (ACTIVO, JUBILADO APORTANTE, ...). */
+        public String estadoNombre;
+        /** La condición: ACTIVO (en servicio), JUBILADO, CESANTE, CESANTE DESAFILIADO o FALLECIDO. */
+        public String condicion;
+        /** La filial (la empresa de la que es partícipe) en texto. */
+        public String nombreFilial;
+        /** Fecha de ingreso al fondo (PRTC.PRTCFCIF, de la última ficha); {@code null} si no la tiene. */
+        public LocalDate fechaIngresoFondo;
+        /** Años cumplidos de afiliación al fondo (desde {@code fechaIngresoFondo}); {@code null} si no hay fecha. */
+        public Integer antiguedadAnios;
+        /** Fecha de nacimiento (ENTD.ENTDFCNC, texto interpretado); {@code null} si no existe o no se entiende. */
+        public LocalDate fechaNacimiento;
+        /** Años cumplidos; {@code null} si no hay fecha de nacimiento. */
+        public Integer edad;
         public Double remuneracion;
+        /** El porcentaje de la remuneración que fija la capacidad de pago (ParametroOtorgamiento), p. ej. 0.5: el FE no debe cablearlo. */
+        public double porcentajeCapacidadPago;
+        /** El porcentaje de la cuenta individual que fija el cupo (ParametroOtorgamiento), p. ej. 1.0. */
+        public double porcentajeCupoCuentaIndividual;
+        /** Aportes de los últimos 12 meses (el actual incluido), por mes y tipo; positivos, sin ajustes manuales, devoluciones, pagos de préstamo ni reversos. */
+        public List<AporteMes> aportesUltimos12Meses = new ArrayList<AporteMes>();
         public List<AporteResumen> aportes = new ArrayList<AporteResumen>();
         public double totalAportes;
         public List<PrestamoResumen> prestamosVigentes = new ArrayList<PrestamoResumen>();

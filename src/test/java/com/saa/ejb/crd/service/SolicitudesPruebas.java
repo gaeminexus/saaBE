@@ -199,6 +199,29 @@ public class SolicitudesPruebas {
         verifica("aprobada, rechazada o desistida: no admite excepcion", !ReglaSolicitud.puedeExcepcion(true, 4L, false, false) && !ReglaSolicitud.puedeExcepcion(true, 5L, false, false)
             && !ReglaSolicitud.puedeExcepcion(true, 6L, false, false) && !ReglaSolicitud.puedeExcepcion(true, null, false, false));
 
+        // ---- los datos del participe para el comite
+        verifica("estado en texto", "ACTIVO".equals(ReglaSolicitud.nombreEstadoParticipe(1L)) && "JUBILADO APORTANTE".equals(ReglaSolicitud.nombreEstadoParticipe(6L))
+            && "CESANTE FALLECIDO".equals(ReglaSolicitud.nombreEstadoParticipe(5L)) && "ACTIVO EN MORA".equals(ReglaSolicitud.nombreEstadoParticipe(8L)) && ReglaSolicitud.nombreEstadoParticipe(null) == null);
+        verifica("condicion: activo, jubilado, cesante, fallecido", "ACTIVO".equals(ReglaSolicitud.condicionParticipe(1L)) && "ACTIVO".equals(ReglaSolicitud.condicionParticipe(8L))
+            && "JUBILADO".equals(ReglaSolicitud.condicionParticipe(3L)) && "JUBILADO".equals(ReglaSolicitud.condicionParticipe(7L)) && "CESANTE".equals(ReglaSolicitud.condicionParticipe(2L))
+            && "FALLECIDO".equals(ReglaSolicitud.condicionParticipe(5L)) && ReglaSolicitud.condicionParticipe(99L) == null);
+        LocalDate hoyP = LocalDate.of(2026, 11, 29);
+        verifica("anios cumplidos", ReglaSolicitud.aniosCumplidos(LocalDate.of(2000, 11, 30), hoyP) == 25 && ReglaSolicitud.aniosCumplidos(LocalDate.of(2000, 11, 29), hoyP) == 26
+            && ReglaSolicitud.aniosCumplidos(null, hoyP) == null && ReglaSolicitud.aniosCumplidos(hoyP.plusDays(1), hoyP) == null);
+        verifica("fecha de nacimiento: cuatro formatos y con hora", LocalDate.of(1980, 5, 17).equals(ReglaSolicitud.fechaNacimiento("1980-05-17")) && LocalDate.of(1980, 5, 17).equals(ReglaSolicitud.fechaNacimiento("17/05/1980"))
+            && LocalDate.of(1980, 5, 17).equals(ReglaSolicitud.fechaNacimiento("1980/05/17")) && LocalDate.of(1980, 5, 17).equals(ReglaSolicitud.fechaNacimiento("17-05-1980"))
+            && LocalDate.of(1980, 5, 17).equals(ReglaSolicitud.fechaNacimiento(" 1980-05-17 00:00:00")));
+        verifica("fecha de nacimiento ilegible o vacia: null", ReglaSolicitud.fechaNacimiento(null) == null && ReglaSolicitud.fechaNacimiento("") == null && ReglaSolicitud.fechaNacimiento("sin dato") == null
+            && ReglaSolicitud.fechaNacimiento("31/02/1980") == null);
+        verifica("que movimientos cuentan como aporte", ReglaSolicitud.cuentaComoAporte(1L, 50.0) && ReglaSolicitud.cuentaComoAporte(8L, 10.0) && ReglaSolicitud.cuentaComoAporte(null, 10.0)
+            && !ReglaSolicitud.cuentaComoAporte(2L, 10.0) && !ReglaSolicitud.cuentaComoAporte(3L, 10.0) && !ReglaSolicitud.cuentaComoAporte(4L, 10.0) && !ReglaSolicitud.cuentaComoAporte(5L, 10.0)
+            && !ReglaSolicitud.cuentaComoAporte(1L, -5.0) && !ReglaSolicitud.cuentaComoAporte(1L, null));
+        verifica("mes del aporte: el devengo si lo hay", "2026-09".equals(ReglaSolicitud.mesDeAporte(LocalDate.of(2026, 9, 1), java.time.LocalDateTime.of(2026, 10, 3, 0, 0)))
+            && "2026-10".equals(ReglaSolicitud.mesDeAporte(null, java.time.LocalDateTime.of(2026, 10, 3, 0, 0))) && ReglaSolicitud.mesDeAporte(null, null) == null);
+        verifica("ventana de 12 meses: de diciembre 2025 a noviembre 2026", ReglaSolicitud.enUltimosMeses("2026-11", hoyP, 12) && ReglaSolicitud.enUltimosMeses("2025-12", hoyP, 12)
+            && !ReglaSolicitud.enUltimosMeses("2025-11", hoyP, 12) && !ReglaSolicitud.enUltimosMeses("2026-12", hoyP, 12) && !ReglaSolicitud.enUltimosMeses(null, hoyP, 12));
+        verifica("el limite de capacidad es el 50 % de la remuneracion (ParametroOtorgamiento)", com.saa.rubros.ParametroOtorgamiento.PORCENTAJE_CAPACIDAD_PAGO == 0.50);
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

@@ -99,6 +99,9 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
     private EntityManager em;
 
     @EJB
+    private com.saa.ejb.crd.service.CalificacionRiesgoService calificacionRiesgoService;
+
+    @EJB
     private SolicitudPrestamoDaoService solicitudDao;
 
     @EJB
@@ -1175,6 +1178,14 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             p.correo = e.getCorreoPersonal() != null ? e.getCorreoPersonal() : e.getCorreoInstitucional();
             p.idEstado = e.getIdEstado();
             p.idFilial = e.getFilial() != null ? e.getFilial().getCodigo() : null;
+            p.nombreFilial = e.getFilial() != null ? e.getFilial().getNombre() : null;
+            p.estadoNombre = ReglaSolicitud.nombreEstadoParticipe(e.getIdEstado());
+            p.condicion = ReglaSolicitud.condicionParticipe(e.getIdEstado());
+            p.fechaNacimiento = ReglaSolicitud.fechaNacimiento(e.getFechaNacimiento());
+            p.edad = ReglaSolicitud.aniosCumplidos(p.fechaNacimiento, LocalDate.now());
+            p.porcentajeCapacidadPago = ParametroOtorgamiento.PORCENTAJE_CAPACIDAD_PAGO;
+            p.porcentajeCupoCuentaIndividual = ParametroOtorgamiento.PORCENTAJE_CUPO_CUENTA_INDIVIDUAL;
+            p.aportesUltimos12Meses = aportesUltimos12Meses(e.getCodigo());
             Participe ultimo = null;
             for (Participe x : participeDaoService.selectByEntidad(e.getCodigo())) {
                 if (ultimo == null || (x.getCodigo() != null && ultimo.getCodigo() != null && x.getCodigo() > ultimo.getCodigo())) {
@@ -1182,6 +1193,8 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
                 }
             }
             p.remuneracion = ultimo != null ? ultimo.getRemuneracionUnificada() : null;
+            p.fechaIngresoFondo = ultimo != null && ultimo.getFechaIngresoFondo() != null ? ultimo.getFechaIngresoFondo().toLocalDate() : null;
+            p.antiguedadAnios = ReglaSolicitud.aniosCumplidos(p.fechaIngresoFondo, LocalDate.now());
             for (SaldoTipoAporte sa : saldoAporteService.saldosPorEntidad(e.getCodigo())) {
                 AporteResumen a = new AporteResumen();
                 a.idTipoAporte = sa.getIdTipoAporte();
@@ -1209,6 +1222,37 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             }
         }
         return p;
+    }
+
+    /** El historial de aportes de los últimos 12 meses por mes y tipo (suma de los aportes positivos de cada mes; ver {@code ReglaSolicitud.cuentaComoAporte}). */
+    private List<com.saa.ejb.crd.service.dto.SolicitudDtos.AporteMes> aportesUltimos12Meses(Long idEntidad) {
+        LocalDate hoy = LocalDate.now();
+        @SuppressWarnings("unchecked")
+        List<com.saa.model.crd.Aporte> filas = em.createQuery("select a from Aporte a where a.entidad.codigo = :e and a.valor > 0 and (a.fechaTransaccion >= :desde or a.periodoDevengo >= :desdeP)"
+            + " order by a.fechaTransaccion").setParameter("e", idEntidad)
+            .setParameter("desde", hoy.minusMonths(14).withDayOfMonth(1).atStartOfDay()).setParameter("desdeP", hoy.minusMonths(14).withDayOfMonth(1)).getResultList();
+        java.util.Map<String, com.saa.ejb.crd.service.dto.SolicitudDtos.AporteMes> porClave = new java.util.TreeMap<String, com.saa.ejb.crd.service.dto.SolicitudDtos.AporteMes>();
+        for (com.saa.model.crd.Aporte a : filas) {
+            if (!ReglaSolicitud.cuentaComoAporte(a.getTipoMovimiento(), a.getValor())) {
+                continue;
+            }
+            String mes = ReglaSolicitud.mesDeAporte(a.getPeriodoDevengo(), a.getFechaTransaccion());
+            if (!ReglaSolicitud.enUltimosMeses(mes, hoy, 12)) {
+                continue;
+            }
+            Long idTipo = a.getTipoAporte() != null ? a.getTipoAporte().getCodigo() : null;
+            String clave = mes + "|" + idTipo;
+            com.saa.ejb.crd.service.dto.SolicitudDtos.AporteMes m = porClave.get(clave);
+            if (m == null) {
+                m = new com.saa.ejb.crd.service.dto.SolicitudDtos.AporteMes();
+                m.mes = mes;
+                m.idTipoAporte = idTipo;
+                m.tipo = a.getTipoAporte() != null ? a.getTipoAporte().getNombre() : null;
+                porClave.put(clave, m);
+            }
+            m.valor = redondear(m.valor + a.getValor());
+        }
+        return new ArrayList<com.saa.ejb.crd.service.dto.SolicitudDtos.AporteMes>(porClave.values());
     }
 
     private List<PrestamoResumen> prestamosDe(Long idEntidad, boolean vigentes) throws Throwable {
@@ -1242,6 +1286,18 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             r.monto = p.getMontoSolicitado();
             r.valorCuota = p.getValorCuota();
             r.diasVencido = p.getDiasVencido();
+            // La calificación de riesgo del préstamo: el mismo servicio y la misma escala del G48, con los días vencidos de hoy (sin escala: sin calificación, no es un error).
+            if (p.getProducto() != null && vigentes) {
+                try {
+                    com.saa.ejb.crd.service.dto.ResultadoCalificacionRiesgo cal = calificacionRiesgoService.calificar(p.getProducto().getCodigo(), null,
+                        p.getDiasVencido() != null ? p.getDiasVencido() : Long.valueOf(0L), LocalDate.now());
+                    r.calificacion = cal.getCalificacion();
+                    r.porcentajeProvision = cal.getPorcentajeProvision();
+                    r.calificacionFecha = LocalDate.now();
+                } catch (Throwable ex) {
+                    r.calificacion = null;
+                }
+            }
             SaldoPrestamoResumen sr = saldos.get(p.getCodigo());
             if (sr != null) {
                 r.saldoCapital = sr.getSaldoCapital();
