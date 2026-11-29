@@ -138,10 +138,27 @@ public final class ReglaDescuentoIndebidoPetro {
         return null;
     }
 
-    /** ¿La fila es candidata a listarse? Sin préstamo asociado o con novedades de carga/financieras, y con algo descontado. */
-    public static boolean esCandidata(boolean tienePrestamo, Long novedadesCarga, Long novedadesFinancieras, Double totalDescontado) {
+    /**
+     * ¿La fila es candidata a listarse? Con algo descontado y (algo sin aplicar, o novedades de carga / financieras). No depende de
+     * CRD.PXCA.PRSTCDGO (vacío en la base real salvo en filas ARCH): el sin aplicar sale de lo que la aplicación realmente hizo con
+     * la carga (PGPR, APRT y DSSB del partícipe y producto de la fila).
+     */
+    public static boolean esCandidata(Double totalDescontado, double sinAplicar, Long novedadesCarga, Long novedadesFinancieras) {
         boolean descontada = totalDescontado != null && totalDescontado > 0.005;
         boolean conNovedad = (novedadesCarga != null && novedadesCarga > 0L) || (novedadesFinancieras != null && novedadesFinancieras > 0L);
-        return descontada && (!tienePrestamo || conNovedad);
+        return descontada && (sinAplicar > 0.005 || conNovedad);
+    }
+
+    /**
+     * ¿Un pago de préstamo de la carga es de esta fila? La aplicación enlaza la fila con sus pagos por (partícipe, producto), no por
+     * PXCA.PRSTCDGO: busca los préstamos del partícipe del producto de la fila. Si la fila SÍ trae préstamo (filas ARCH), solo cuenta ese.
+     */
+    public static boolean pagoEsDeLaFila(Long idEntidadPago, Long idProductoPago, Long idPrestamoPago, Long idEntidadFila,
+            java.util.Set<Long> idsProductoFila, Long idPrestamoFila) {
+        if (idPrestamoFila != null) {
+            return idPrestamoFila.equals(idPrestamoPago);
+        }
+        return idEntidadFila != null && idEntidadFila.equals(idEntidadPago) && idProductoPago != null
+            && idsProductoFila != null && idsProductoFila.contains(idProductoPago);
     }
 }

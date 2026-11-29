@@ -117,6 +117,8 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
     @EJB
     private com.saa.ejb.cxp.dao.PagoProgramadoDaoService pagoProgramadoDaoService;
     @EJB
+    private com.saa.ejb.crd.dao.ProductoDaoService productoDaoService;
+    @EJB
     private TipoAporteDelParticipeService tipoAporteDelParticipeService;
 
     @Override
@@ -131,8 +133,8 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
         if (detalles == null) {
             return filas;
         }
-        List<PagoPrestamo> pagosCarga = null;
-        List<Aporte> aportesCarga = null;
+        ContextoCarga ctx = new ContextoCarga(idCarga, pagoPrestamoDaoService.selectVigentesByCargaArchivo(idCarga),
+            aporteDaoService.selectByCarga(idCarga));
         for (DetalleCargaArchivo detalle : detalles) {
             List<ParticipeXCargaArchivo> participes = participeXCargaArchivoDaoService.selectByDetalleCargaArchivo(detalle.getCodigo());
             if (participes == null) {
@@ -140,15 +142,13 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
             }
             for (ParticipeXCargaArchivo p : participes) {
                 boolean marcada = p.getDestinoDescuento() != null;
-                boolean candidata = ReglaDescuentoIndebidoPetro.esCandidata(p.getPrestamo() != null, p.getNovedadesCarga(),
-                    p.getNovedadesFinancieras(), p.getTotalDescontado());
                 boolean descontada = p.getTotalDescontado() != null && p.getTotalDescontado() > 0.005;
+                // El sin aplicar sale de los pagos / aportes / destinos reales de la carga, no de PXCA.PRSTCDGO (vacío en la base real).
+                double sinAplicar = marcada || !descontada ? 0.0 : sinAplicar(p, detalle.getCodigoPetroProducto(), ctx);
+                boolean candidata = ReglaDescuentoIndebidoPetro.esCandidata(p.getTotalDescontado(), sinAplicar, p.getNovedadesCarga(),
+                    p.getNovedadesFinancieras());
                 if (marcada || candidata || (todas && descontada)) {
-                    if (pagosCarga == null) {
-                        pagosCarga = pagoPrestamoDaoService.selectVigentesByCargaArchivo(idCarga);
-                        aportesCarga = aporteDaoService.selectByCarga(idCarga);
-                    }
-                    filas.add(aFila(p, detalle.getCodigoPetroProducto(), idCarga, pagosCarga, aportesCarga));
+                    filas.add(aFila(p, detalle.getCodigoPetroProducto(), ctx));
                 }
             }
         }
@@ -176,8 +176,8 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
         String forma = ReglaDescuentoIndebidoPetro.formaEfectiva(solicitud.getForma());
         String producto = detalle.getCodigoPetroProducto();
 
-        double sinAplicar = sinAplicar(fila, producto, carga.getCodigo(), pagoPrestamoDaoService.selectVigentesByCargaArchivo(carga.getCodigo()),
-            aporteDaoService.selectByCarga(carga.getCodigo()));
+        double sinAplicar = sinAplicar(fila, producto, new ContextoCarga(carga.getCodigo(),
+            pagoPrestamoDaoService.selectVigentesByCargaArchivo(carga.getCodigo()), aporteDaoService.selectByCarga(carga.getCodigo())));
         double valor = solicitud.getValor() != null ? solicitud.getValor() : sinAplicar;
         valor = Math.round(valor * 100.0) / 100.0;
         String error = ReglaDescuentoIndebidoPetro.errorDeMarca(causa, forma, valor, sinAplicar, solicitud.getMotivo(), usuario,
@@ -284,7 +284,7 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
             fila.setOrdenPagoDestinoDescuento(idOrden);
             participeXCargaArchivoDaoService.save(fila, fila.getCodigo());
         }
-        return aFila(fila, producto, carga.getCodigo(), null, null);
+        return aFila(fila, producto, null);
     }
 
     @Override
@@ -309,7 +309,7 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
         }
         liberar(fila, usuarioValido, motivo.trim());
         DetalleCargaArchivo detalle = fila.getDetalleCargaArchivo();
-        return aFila(fila, detalle != null ? detalle.getCodigoPetroProducto() : null, null, null, null);
+        return aFila(fila, detalle != null ? detalle.getCodigoPetroProducto() : null, null);
     }
 
     @Override
@@ -473,39 +473,68 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
         }
         return elegido;
     }
+    /**
+     * Datos de la carga que se leen UNA vez y se comparten entre las filas: sus pagos de préstamo y aportes vigentes, y cachés por
+     * partícipe (rol de Petro), por destino del sobrante y por código de producto de Petro.
+     */
+    private static final class ContextoCarga {
+        final Long idCarga;
+        final List<PagoPrestamo> pagos;
+        final List<Aporte> aportes;
+        final java.util.Map<Long, Entidad> entidadPorRol = new java.util.HashMap<Long, Entidad>();
+        final java.util.Map<Long, DestinoSobrante> destinoPorEntidad = new java.util.HashMap<Long, DestinoSobrante>();
+        final java.util.Map<String, java.util.Set<Long>> productosPorCodigoPetro = new java.util.HashMap<String, java.util.Set<Long>>();
+
+        ContextoCarga(Long idCarga, List<PagoPrestamo> pagos, List<Aporte> aportes) {
+            this.idCarga = idCarga;
+            this.pagos = pagos != null ? pagos : new ArrayList<PagoPrestamo>();
+            this.aportes = aportes != null ? aportes : new ArrayList<Aporte>();
+        }
+    }
 
     /**
-     * Lo que quedó sin aplicar en la fila: lo descontado menos lo aplicado. Aplicado = PGPR vigentes de la carga sobre el préstamo
-     * de la fila (filas de préstamo) o APRT vigentes de la carga del partícipe (filas AH), más lo que el destino del sobrante
-     * (DSSB) llevó fuera de eso (devolución; aporte desde una fila de préstamo; siguiente cuota desde una fila AH). Aproximación
-     * por (carga, préstamo) y (carga, partícipe): la fila no tiene vínculo directo con sus pagos.
+     * Lo que quedó sin aplicar en la fila: lo descontado menos lo aplicado. La aplicación de la carga NO enlaza la fila con sus pagos
+     * por CRD.PXCA.PRSTCDGO (vacío en la base real salvo en filas ARCH): busca al partícipe por su rol de Petro y sus préstamos por
+     * (partícipe, producto de Petro de la fila). Aquí se hace igual:
+     * <ul>
+     * <li>Fila de aportes (AH): APRT vigentes de la carga del partícipe.</li>
+     * <li>Fila de préstamo: PGPR vigentes de la carga de los préstamos del partícipe cuyo producto es el de la fila (si la fila SÍ trae
+     * préstamo, como las ARCH, solo ese).</li>
+     * <li>Más lo que el destino del sobrante (DSSB) llevó fuera de eso: devolución; aporte desde una fila de préstamo; siguiente
+     * cuota desde una fila AH.</li>
+     * </ul>
+     * Sin partícipe resoluble no hay nada aplicado (todo lo descontado queda sin aplicar).
      */
-    private double sinAplicar(ParticipeXCargaArchivo fila, String producto, Long idCarga, List<PagoPrestamo> pagosCarga, List<Aporte> aportesCarga)
-            throws Throwable {
+    private double sinAplicar(ParticipeXCargaArchivo fila, String producto, ContextoCarga ctx) throws Throwable {
         boolean aporte = ReglaDescuentoIndebidoPetro.esAporte(producto);
         double aplicadoPrestamos = 0.0;
         double aplicadoAportes = 0.0;
         double devuelto = 0.0;
-        List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(fila.getCodigoPetro());
-        Entidad entidad = entidades != null && !entidades.isEmpty() ? entidades.get(0) : null;
-        if (aporte) {
-            if (aportesCarga != null && entidad != null) {
-                for (Aporte a : aportesCarga) {
+        Entidad entidad = entidadDeLaFila(fila, ctx);
+        if (entidad != null) {
+            if (aporte) {
+                for (Aporte a : ctx.aportes) {
                     boolean inactivo = a.getEstado() != null && a.getEstado().intValue() == com.saa.rubros.Estado.INACTIVO;
                     if (!inactivo && a.getEntidad() != null && entidad.getCodigo().equals(a.getEntidad().getCodigo())) {
                         aplicadoAportes += a.getValor() != null ? a.getValor() : 0.0;
                     }
                 }
-            }
-        } else if (pagosCarga != null && fila.getPrestamo() != null) {
-            for (PagoPrestamo p : pagosCarga) {
-                if (p.getPrestamo() != null && fila.getPrestamo().getCodigo().equals(p.getPrestamo().getCodigo())) {
-                    aplicadoPrestamos += p.getValor() != null ? p.getValor() : 0.0;
+            } else {
+                java.util.Set<Long> productos = productosDeCodigoPetro(producto, ctx);
+                Long idPrestamoFila = fila.getPrestamo() != null ? fila.getPrestamo().getCodigo() : null;
+                for (PagoPrestamo p : ctx.pagos) {
+                    Prestamo prestamo = p.getPrestamo();
+                    if (prestamo == null) {
+                        continue;
+                    }
+                    if (ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(prestamo.getEntidad() != null ? prestamo.getEntidad().getCodigo() : null,
+                            prestamo.getProducto() != null ? prestamo.getProducto().getCodigo() : null, prestamo.getCodigo(),
+                            entidad.getCodigo(), productos, idPrestamoFila)) {
+                        aplicadoPrestamos += p.getValor() != null ? p.getValor() : 0.0;
+                    }
                 }
             }
-        }
-        if (entidad != null) {
-            DestinoSobrante destino = destinoSobranteDaoService.selectActivoByCargaYEntidad(idCarga, entidad.getCodigo());
+            DestinoSobrante destino = destinoDeLaEntidad(entidad, ctx);
             if (destino != null && destino.getTipoDestino() != null) {
                 double delLado = aporte ? (destino.getValorAplicadoAportes() != null ? destino.getValorAplicadoAportes() : 0.0)
                     : (destino.getValorAplicadoPrestamos() != null ? destino.getValorAplicadoPrestamos() : 0.0);
@@ -521,6 +550,42 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
         return ReglaDescuentoIndebidoPetro.saldoSinAplicar(fila.getTotalDescontado(), aplicadoPrestamos, aplicadoAportes, devuelto);
     }
 
+    private Entidad entidadDeLaFila(ParticipeXCargaArchivo fila, ContextoCarga ctx) throws Throwable {
+        Long rol = fila.getCodigoPetro();
+        if (rol == null) {
+            return null;
+        }
+        if (!ctx.entidadPorRol.containsKey(rol)) {
+            List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(rol);
+            ctx.entidadPorRol.put(rol, entidades != null && !entidades.isEmpty() ? entidades.get(0) : null);
+        }
+        return ctx.entidadPorRol.get(rol);
+    }
+
+    private DestinoSobrante destinoDeLaEntidad(Entidad entidad, ContextoCarga ctx) throws Throwable {
+        if (!ctx.destinoPorEntidad.containsKey(entidad.getCodigo())) {
+            ctx.destinoPorEntidad.put(entidad.getCodigo(), destinoSobranteDaoService.selectActivoByCargaYEntidad(ctx.idCarga, entidad.getCodigo()));
+        }
+        return ctx.destinoPorEntidad.get(entidad.getCodigo());
+    }
+
+    /** Códigos de los productos de crédito que Petro llama con ese código (mismo mapeo que usa la aplicación). */
+    private java.util.Set<Long> productosDeCodigoPetro(String codigoPetro, ContextoCarga ctx) throws Throwable {
+        String clave = codigoPetro != null ? codigoPetro.trim() : "";
+        java.util.Set<Long> ids = ctx.productosPorCodigoPetro.get(clave);
+        if (ids == null) {
+            ids = new java.util.HashSet<Long>();
+            List<com.saa.model.crd.Producto> productos = productoDaoService.selectAllByCodigoPetro(clave);
+            if (productos != null) {
+                for (com.saa.model.crd.Producto producto : productos) {
+                    ids.add(producto.getCodigo());
+                }
+            }
+            ctx.productosPorCodigoPetro.put(clave, ids);
+        }
+        return ids;
+    }
+
     private DetalleAsiento linea(PlanCuenta cuenta, String descripcion, double valor, boolean alDebe) {
         DetalleAsiento l = new DetalleAsiento();
         l.setPlanCuenta(cuenta);
@@ -532,8 +597,7 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
         return l;
     }
 
-    private DescuentoIndebidoFila aFila(ParticipeXCargaArchivo p, String producto, Long idCarga, List<PagoPrestamo> pagosCarga,
-            List<Aporte> aportesCarga) throws Throwable {
+    private DescuentoIndebidoFila aFila(ParticipeXCargaArchivo p, String producto, ContextoCarga ctx) throws Throwable {
         DescuentoIndebidoFila f = new DescuentoIndebidoFila();
         f.setIdFila(p.getCodigo());
         f.setCodigoPetro(p.getCodigoPetro());
@@ -553,8 +617,8 @@ public class DescuentoIndebidoPetroServiceImpl implements DescuentoIndebidoPetro
         f.setFechaDestino(p.getFechaDestinoDescuento() != null ? p.getFechaDestinoDescuento().toString() : null);
         f.setAsiento(p.getAsientoDestinoDescuento());
         f.setMotivo(p.getMotivoDestinoDescuento());
-        if (idCarga != null && pagosCarga != null) {
-            f.setSinAplicar(p.getDestinoDescuento() == null ? sinAplicar(p, producto, idCarga, pagosCarga, aportesCarga) : 0.0);
+        if (ctx != null) {
+            f.setSinAplicar(p.getDestinoDescuento() == null ? sinAplicar(p, producto, ctx) : 0.0);
         }
         if (p.getDestinoDescuento() != null) {
             boolean pagada = ordenPagada(p.getOrdenPagoDestinoDescuento());

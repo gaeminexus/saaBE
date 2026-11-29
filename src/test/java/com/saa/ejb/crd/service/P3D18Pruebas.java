@@ -57,10 +57,18 @@ public class P3D18Pruebas {
         verifica("anulable: devolucion sin pagar", ReglaDescuentoIndebidoPetro.esAnulable("DEVOLUCION", false) && ReglaDescuentoIndebidoPetro.esAnulable(null, false));
         verifica("no anulable: devolucion pagada", !ReglaDescuentoIndebidoPetro.esAnulable("DEVOLUCION", true));
         verifica("no anulable: siguiente cuota / aporte", !ReglaDescuentoIndebidoPetro.esAnulable("SIGUIENTE_CUOTA", false) && !ReglaDescuentoIndebidoPetro.esAnulable("APORTE", false));
-        verifica("candidata: sin prestamo y descontada", ReglaDescuentoIndebidoPetro.esCandidata(false, 0L, 0L, 50.0));
-        verifica("candidata: con prestamo y novedad", ReglaDescuentoIndebidoPetro.esCandidata(true, 3L, 0L, 50.0));
-        verifica("no candidata: con prestamo y sin novedad", !ReglaDescuentoIndebidoPetro.esCandidata(true, 0L, null, 50.0));
-        verifica("no candidata: nada descontado", !ReglaDescuentoIndebidoPetro.esCandidata(false, 1L, 1L, 0.0));
+        // Caso real: CRD.PXCA.PRSTCDGO vacío en todas las filas. La candidata depende de lo sin aplicar, no del préstamo de la fila.
+        verifica("candidata: descontado 100, aplicado 100 (sin aplicar 0) y sin novedades: NO", !ReglaDescuentoIndebidoPetro.esCandidata(100.0, 0.0, 0L, 0L));
+        verifica("candidata: descontado 100, aplicado 70 (sin aplicar 30)", ReglaDescuentoIndebidoPetro.esCandidata(100.0, 30.0, 0L, null));
+        verifica("candidata: aplicado todo pero con novedad de carga", ReglaDescuentoIndebidoPetro.esCandidata(100.0, 0.0, 2L, 0L));
+        verifica("candidata: aplicado todo pero con novedad financiera", ReglaDescuentoIndebidoPetro.esCandidata(100.0, 0.0, null, 1L));
+        verifica("no candidata: nada descontado aunque haya novedades", !ReglaDescuentoIndebidoPetro.esCandidata(0.0, 0.0, 1L, 1L) && !ReglaDescuentoIndebidoPetro.esCandidata(null, 0.0, 1L, 1L));
+        java.util.Set<Long> productoPh = new java.util.HashSet<Long>(java.util.Arrays.asList(7L));
+        verifica("pago con prestamo de fila nulo: es de la fila por (participe, producto)", ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(5L, 7L, 900L, 5L, productoPh, null));
+        verifica("pago de otro participe no es de la fila", !ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(6L, 7L, 900L, 5L, productoPh, null));
+        verifica("pago de otro producto no es de la fila", !ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(5L, 8L, 901L, 5L, productoPh, null));
+        verifica("pago sin producto no es de la fila", !ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(5L, null, 901L, 5L, productoPh, null));
+        verifica("fila ARCH con prestamo: solo cuenta ese prestamo", ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(5L, 7L, 900L, 5L, productoPh, 900L) && !ReglaDescuentoIndebidoPetro.pagoEsDeLaFila(5L, 7L, 901L, 5L, productoPh, 900L));
 
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
