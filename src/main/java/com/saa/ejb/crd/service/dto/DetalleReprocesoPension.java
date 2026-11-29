@@ -36,6 +36,16 @@ public class DetalleReprocesoPension {
     private Long idAsientoPago;
     private String mensaje;
     private List<String> novedades = new ArrayList<>();
+    /** F06: parte del neto que el fondo no cubrio (el banco la pago de mas). 0 si el neto se pago completo. */
+    private double fondoNoPagado;
+
+    public double getFondoNoPagado() {
+        return fondoNoPagado;
+    }
+
+    public void setFondoNoPagado(double fondoNoPagado) {
+        this.fondoNoPagado = fondoNoPagado;
+    }
     private List<String> reaperturaAlCorte = new ArrayList<>();
 
     public Long getIdEntidad() {

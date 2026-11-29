@@ -84,6 +84,7 @@ import com.saa.rubros.EstadoParticipeEntidad;
 import com.saa.rubros.EstadoPrestamo;
 import com.saa.rubros.ModuloSistema;
 import com.saa.rubros.OrigenPagoExterno;
+import com.saa.rubros.PlantillasContabilidad;
 import com.saa.rubros.PlantillasCredito;
 import com.saa.rubros.TipoAsientos;
 import com.saa.rubros.TipoComandosBusqueda;
@@ -245,6 +246,14 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
 
     @EJB
     private DetallePlantillaDaoService detallePlantillaDaoService;
+
+    /** F04: novedad C25 automatica del contra-movimiento registrado en otro mes (detras de saa.novedades.c25Automatica; nunca lanza). */
+    @EJB
+    private com.saa.ejb.cnt.service.NovedadAutomaticaService novedadAutomaticaService;
+
+    /** F06: la cuenta contable de la cuenta bancaria del pago, para asentar la diferencia con el banco. */
+    @EJB
+    private com.saa.ejb.tsr.dao.CuentaBancariaDaoService cuentaBancariaDaoService;
 
     /**
      * Auditoría de distribución en bandas (CRD.DSBN, origen PAGO_PENSION) — API-AUDITORIA-BANDAS.md.
@@ -3135,6 +3144,203 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
     /** C32: PGPC ya debitado y devengado (anterior a C32) sin cuenta certificada: no se genera la orden. */
     private static final String ESTADO_PAGO_SIN_CUENTA_CERTIFICADA = "SIN_CUENTA_CERTIFICADA";
 
+    // ------------------------------------------------------------------------------------------------------------
+    // P3-e2 pensiones: F05 (pago del banco antes del devengo), F04 (fecha del contra-movimiento) y F06 (fondo agotado en el re-proceso).
+    // Cada uno detras de su propiedad de sistema, apagada por defecto: apagadas, todo queda como antes.
+    // ------------------------------------------------------------------------------------------------------------
+
+    /** F05 (D-114): encendida, el re-proceso acepta un pago del banco del MISMO mes del periodo (lo lleva a fin de mes) y rechaza solo uno de un mes anterior. */
+    public static final String PROPIEDAD_PAGO_ANTES_DEVENGO = "saa.pensiones.reproceso.pagoAntesDelDevengo";
+
+    /** F04 (DS-16): encendida, el contra-movimiento tipo 23 se fecha con la fecha del hecho de respaldo (la del mes del devengo) y exige el mes abierto en contabilidad y cartera. */
+    public static final String PROPIEDAD_CONTRA_MOVIMIENTO_FECHA_HECHO = "saa.pensiones.contraMovimientoFechaHecho";
+
+    /** F06 (C20): encendida, el neto y el seguro del re-proceso se topan al saldo libre del aporte 23. */
+    public static final String PROPIEDAD_TOPE_FONDO = "saa.pensiones.reproceso.topeFondo";
+
+    static boolean propiedadActiva(String nombre) {
+        return Boolean.parseBoolean(System.getProperty(nombre, "false").trim());
+    }
+
+    static boolean pagoAntesDelDevengoActivo() {
+        return propiedadActiva(PROPIEDAD_PAGO_ANTES_DEVENGO);
+    }
+
+    static boolean contraMovimientoFechaHechoActivo() {
+        return propiedadActiva(PROPIEDAD_CONTRA_MOVIMIENTO_FECHA_HECHO);
+    }
+
+    static boolean topeFondoActivo() {
+        return propiedadActiva(PROPIEDAD_TOPE_FONDO);
+    }
+
+    /** F05: que hacer con la fecha del pago del banco de una fila. */
+    static final int FECHA_BANCO_RECHAZAR = -1;
+    static final int FECHA_BANCO_TAL_CUAL = 0;
+    static final int FECHA_BANCO_LLEVAR_A_FIN_DE_MES = 1;
+
+    /**
+     * F05 (D-114): clasifica la fecha del pago del banco contra el devengo ({@code fechaPeriodo}, el fin de mes). Sin la propiedad, como siempre:
+     * antes del devengo se rechaza. Con ella, solo se rechaza la de un MES ANTERIOR al periodo; la del mismo mes (anterior al fin de mes) se acepta
+     * y se lleva a fin de mes. Una fecha del devengo en adelante va tal cual.
+     */
+    static int clasificaFechaPagoBanco(LocalDate fechaPagoBanco, LocalDate fechaPeriodo, YearMonth periodo, boolean propiedadActiva) {
+        if (!fechaPagoBanco.isBefore(fechaPeriodo)) {
+            return FECHA_BANCO_TAL_CUAL;
+        }
+        if (propiedadActiva && !fechaPagoBanco.isBefore(periodo.atDay(1))) {
+            return FECHA_BANCO_LLEVAR_A_FIN_DE_MES;
+        }
+        return FECHA_BANCO_RECHAZAR;
+    }
+
+    /** F05: la novedad de una fecha de banco llevada a fin de mes. */
+    static String novedadPagoAntesDelDevengo(LocalDate fechaBancoOriginal) {
+        return "PAGO_BANCO_ANTES_DEL_DEVENGO: banco " + fechaBancoOriginal.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+            + ", registrado a fin de mes";
+    }
+
+    /**
+     * F04 (DS-16): la fecha del hecho del contra-movimiento. Una {@code fechaReverso} FUTURA se rechaza; si no hay reverso, la respuesta del banco, y
+     * si tampoco, la fecha programada de la orden (la del devengo: el positivo cae en el mismo mes que el negativo que anula). Sin ninguna, se
+     * rechaza con FECHA_HECHO_OBLIGATORIA.
+     */
+    static LocalDate resolverFechaHecho(LocalDate fechaReverso, LocalDate fechaRespuesta, LocalDate fechaProgramada, LocalDate hoy) {
+        if (fechaReverso != null && fechaReverso.isAfter(hoy)) {
+            throw new IncomeException("FECHA_REVERSO_FUTURA: la fecha del reverso (" + fechaReverso + ") es posterior a hoy (" + hoy
+                + "); no se genera el contra-movimiento con una fecha futura.");
+        }
+        LocalDate fecha = fechaReverso != null ? fechaReverso : (fechaRespuesta != null ? fechaRespuesta : fechaProgramada);
+        if (fecha == null) {
+            throw new IncomeException("FECHA_HECHO_OBLIGATORIA: no hay fecha del reverso, ni respuesta del banco, ni fecha programada de la orden"
+                + " para fechar el contra-movimiento. Indique fechaReverso en la reversión de CXP.");
+        }
+        return fecha;
+    }
+
+    /** F04: «mm/aaaa». */
+    static String mesAnio(LocalDate fecha) {
+        return String.format("%02d/%d", fecha.getMonthValue(), fecha.getYear());
+    }
+
+    /**
+     * F04 (segunda tanda): el primer mes ABIERTO posterior al mes de {@code fechaHecho}, hasta el mes en curso ({@code hoy}); su primer dia. Un mes es
+     * «cerrado» segun {@code cerrado} (contabilidad O cartera). Lanza SIN_MES_ABIERTO si no hay ninguno.
+     */
+    static LocalDate primerDiaDelPrimerMesAbierto(LocalDate fechaHecho, LocalDate hoy, java.util.function.Predicate<LocalDate> cerrado) {
+        YearMonth m = YearMonth.from(fechaHecho).plusMonths(1);
+        YearMonth limite = YearMonth.from(hoy);
+        while (!m.isAfter(limite)) {
+            LocalDate dia = m.atDay(1);
+            if (!cerrado.test(dia)) {
+                return dia;
+            }
+            m = m.plusMonths(1);
+        }
+        throw new IncomeException("SIN_MES_ABIERTO: el mes " + mesAnio(fechaHecho) + " del devengo está cerrado y no hay ningún mes abierto posterior en"
+            + " contabilidad y cartera donde registrar el contra-movimiento.");
+    }
+
+    /** F04: la glosa del contra-movimiento de un mes cerrado, que dice a que mes y a que devengo corresponde. */
+    static String glosaContraMovimientoMesCerrado(Long anioDevengo, Long mesDevengo, Long idPgpc, LocalDate fechaRegistro) {
+        return "Contra-movimiento del devengo " + String.format("%02d/%d", mesDevengo.intValue(), anioDevengo.intValue()) + " (PGPC " + idPgpc
+            + "); mes cerrado, registrado en " + mesAnio(fechaRegistro);
+    }
+
+    /** F04: la clave idempotente de la novedad C25 del contra-movimiento de un mes cerrado. */
+    static String claveNovedadContraMovimiento(Long idPgpc) {
+        return "F04:pgpc:" + idPgpc;
+    }
+
+    /** F04: la fecha con que se registra el contra-movimiento y si hubo que pasarla al primer mes abierto. */
+    static final class FechaContraMovimiento {
+        final LocalDate fecha;
+        final boolean mesCerrado;
+        final LocalDate fechaDelHecho;
+
+        FechaContraMovimiento(LocalDate fecha, boolean mesCerrado, LocalDate fechaDelHecho) {
+            this.fecha = fecha;
+            this.mesCerrado = mesCerrado;
+            this.fechaDelHecho = fechaDelHecho;
+        }
+    }
+
+    /**
+     * F06: el tope al fondo. {@code saldoLibre = max(0, saldo23 - seguro por debitar - retenidas reservadas)}; el seguro tambien se topa (como
+     * generarSeguroIndividual: al saldo que queda tras reservar las retenidas) y el neto es {@code min(neto, saldoLibre)}.
+     *
+     * @return {netoTopado, seguroEfectivo, saldoLibre}
+     */
+    static double[] topeAlFondo(double neto, double saldo23, double seguroPorDebitar, double retenidasReservadas) {
+        double libreParaSeguro = Math.max(0.0, saldo23 - retenidasReservadas);
+        double seguroEfectivo = Math.max(0.0, Math.min(seguroPorDebitar, libreParaSeguro));
+        double saldoLibre = Math.max(0.0, saldo23 - seguroEfectivo - retenidasReservadas);
+        double netoTopado = Math.max(0.0, Math.min(neto, saldoLibre));
+        return new double[] { Math.round(netoTopado * 100.0) / 100.0, Math.round(seguroEfectivo * 100.0) / 100.0, Math.round(saldoLibre * 100.0) / 100.0 };
+    }
+
+    /**
+     * F06 (D-105): decide si la diferencia con el banco se asienta a PEN y por cuanto. Se asienta SOLO si el pago quedo CONFIRMADO, o si no habia
+     * nada que ordenar (SIN_PAGO: el fondo no dejo neto y el banco pago todo); un pago con ERROR, PENDIENTE o de otro estado no la asienta (un asiento
+     * PEN sin pago confirmado que lo sostenga no puede quedar). Monto = lo que pago el banco (el neto completo = neto del devengo + lo que el fondo no
+     * cubrio) menos el neto de la orden confirmada; por construccion es igual a {@code fondoNoPagado}.
+     *
+     * @return {Boolean asentar, Double monto}
+     */
+    static Object[] decisionDiferenciaPen(String estadoPago, double fondoNoPagado, double netoDevengo, Double netoOrdenConfirmada) {
+        boolean sostenida = "CONFIRMADO".equals(estadoPago) || "SIN_PAGO".equals(estadoPago);
+        double pagadoPorElBanco = netoDevengo + fondoNoPagado;
+        double enLaOrden = netoOrdenConfirmada != null ? netoOrdenConfirmada : netoDevengo;
+        double monto = Math.round((pagadoPorElBanco - enLaOrden) * 100.0) / 100.0;
+        return new Object[] { Boolean.valueOf(sostenida && monto > TOLERANCIA), Double.valueOf(monto) };
+    }
+
+    /** F06: la novedad cuando el fondo no alcanza. */
+    static String novedadFondoAgotado(double netoCompleto, double saldoLibre, double noPagado) {
+        return "FONDO_AGOTADO: neto $" + netoCompleto + ", fondo $" + saldoLibre + ", no pagado $" + noPagado;
+    }
+
+    /**
+     * Valida las filas del re-proceso antes de tocar nada (una fila por jubilado, fecha del banco con su cuenta) y clasifica la fecha del pago del
+     * banco contra el devengo (F05). Una fecha del mismo mes llevada a fin de mes queda en {@code fechasBancoOriginales} (por entidad) y se
+     * reescribe en la fila. Devuelve las fechas de pago a verificar contra los periodos abiertos.
+     */
+    java.util.Set<LocalDate> validaFilasReproceso(com.saa.ejb.crd.service.dto.SolicitudReprocesoPensionPeriodo solicitud,
+            List<com.saa.ejb.crd.service.dto.FilaReprocesoPension> filas, LocalDate fechaPeriodo, YearMonth periodo,
+            Map<Long, LocalDate> fechasBancoOriginales) {
+        java.util.Set<Long> entidadesVistas = new java.util.HashSet<>();
+        java.util.Set<LocalDate> fechasPago = new java.util.TreeSet<>();
+        for (com.saa.ejb.crd.service.dto.FilaReprocesoPension fila : filas) {
+            if (fila == null || fila.getIdEntidad() == null) {
+                throw new IncomeException("PARAMETRO_INVALIDO: hay una fila sin idEntidad");
+            }
+            if (!entidadesVistas.add(fila.getIdEntidad())) {
+                throw new IncomeException("PARAMETRO_INVALIDO: la entidad " + fila.getIdEntidad()
+                    + " está repetida en las filas; una fila por jubilado y período");
+            }
+            Long cuentaFila = fila.getIdCuentaBancariaPago() != null ? fila.getIdCuentaBancariaPago()
+                : solicitud.getIdCuentaBancariaPago();
+            if (fila.getFechaPagoBanco() != null) {
+                if (cuentaFila == null) {
+                    throw new IncomeException("PARAMETRO_INVALIDO: la entidad " + fila.getIdEntidad() + " trae fechaPagoBanco "
+                        + fila.getFechaPagoBanco() + " sin cuenta bancaria (idCuentaBancariaPago en la fila o en la solicitud)");
+                }
+                int clase = clasificaFechaPagoBanco(fila.getFechaPagoBanco(), fechaPeriodo, periodo, pagoAntesDelDevengoActivo());
+                if (clase == FECHA_BANCO_RECHAZAR) {
+                    throw new IncomeException("PARAMETRO_INVALIDO: la entidad " + fila.getIdEntidad() + " trae fechaPagoBanco "
+                        + fila.getFechaPagoBanco() + " anterior al devengo (" + fechaPeriodo + ")");
+                }
+                if (clase == FECHA_BANCO_LLEVAR_A_FIN_DE_MES) {
+                    // F05 (D-114): el pago del mismo mes se registra con la fecha de fin de mes; la fecha del banco queda en la novedad.
+                    fechasBancoOriginales.put(fila.getIdEntidad(), fila.getFechaPagoBanco());
+                    fila.setFechaPagoBanco(fechaPeriodo);
+                }
+                fechasPago.add(fila.getFechaPagoBanco());
+            }
+        }
+        return fechasPago;
+    }
+
     @Override
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public com.saa.ejb.crd.service.dto.ResultadoReprocesoPensionPeriodo reprocesarPeriodo(
@@ -3190,30 +3396,8 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
             resumen.setOrigenUniverso("ROL");
         }
 
-        java.util.Set<Long> entidadesVistas = new java.util.HashSet<>();
-        java.util.Set<LocalDate> fechasPago = new java.util.TreeSet<>();
-        for (com.saa.ejb.crd.service.dto.FilaReprocesoPension fila : filas) {
-            if (fila == null || fila.getIdEntidad() == null) {
-                throw new IncomeException("PARAMETRO_INVALIDO: hay una fila sin idEntidad");
-            }
-            if (!entidadesVistas.add(fila.getIdEntidad())) {
-                throw new IncomeException("PARAMETRO_INVALIDO: la entidad " + fila.getIdEntidad()
-                    + " está repetida en las filas; una fila por jubilado y período");
-            }
-            Long cuentaFila = fila.getIdCuentaBancariaPago() != null ? fila.getIdCuentaBancariaPago()
-                : solicitud.getIdCuentaBancariaPago();
-            if (fila.getFechaPagoBanco() != null) {
-                if (cuentaFila == null) {
-                    throw new IncomeException("PARAMETRO_INVALIDO: la entidad " + fila.getIdEntidad() + " trae fechaPagoBanco "
-                        + fila.getFechaPagoBanco() + " sin cuenta bancaria (idCuentaBancariaPago en la fila o en la solicitud)");
-                }
-                if (fila.getFechaPagoBanco().isBefore(fechaPeriodo)) {
-                    throw new IncomeException("PARAMETRO_INVALIDO: la entidad " + fila.getIdEntidad() + " trae fechaPagoBanco "
-                        + fila.getFechaPagoBanco() + " anterior al devengo (" + fechaPeriodo + ")");
-                }
-                fechasPago.add(fila.getFechaPagoBanco());
-            }
-        }
+        Map<Long, LocalDate> fechasBancoOriginales = new java.util.HashMap<>();
+        java.util.Set<LocalDate> fechasPago = validaFilasReproceso(solicitud, filas, fechaPeriodo, periodo, fechasBancoOriginales);
         for (LocalDate fechaPago : fechasPago) {
             verificarPeriodoAbiertoReproceso(idEmpresa, fechaPago, "pago del banco del " + fechaPago);
         }
@@ -3233,6 +3417,9 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
                 resumen.getDetalle().add(detalle);
                 System.out.println("  ⛔ Entidad " + fila.getIdEntidad() + " - devengo con error: " + e.getMessage());
                 continue;
+            }
+            if (fechasBancoOriginales.containsKey(fila.getIdEntidad())) {
+                detalle.getNovedades().add(novedadPagoAntesDelDevengo(fechasBancoOriginales.get(fila.getIdEntidad())));
             }
             if ("YA_EXISTIA".equals(detalle.getEstado())) {
                 resumen.setYaExistian(resumen.getYaExistian() + 1);
@@ -3257,6 +3444,7 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
             }
 
             // El PAGO es un movimiento aparte, en su propia transacción: si falla, el devengo queda.
+            Double netoOrdenConfirmada = null;
             if (detalle.getIdPago() != null) {
                 Long cuentaFila = fila.getIdCuentaBancariaPago() != null ? fila.getIdCuentaBancariaPago()
                     : solicitud.getIdCuentaBancariaPago();
@@ -3266,6 +3454,7 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
                     com.saa.ejb.crd.service.dto.DetalleReprocesoPension pago = self.reprocesarPagoJubilado(
                         detalle.getIdPago(), idEmpresa, idUsuario,
                         fila.getFechaPagoBanco() != null ? cuentaFila : null, fila.getFechaPagoBanco(), referencia);
+                    netoOrdenConfirmada = pago.getNeto();
                     detalle.setIdPagoProgramado(pago.getIdPagoProgramado());
                     detalle.setEstadoPago(pago.getEstadoPago());
                     detalle.setFechaPago(pago.getFechaPago());
@@ -3283,6 +3472,36 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
                     resumen.getErrores().add("Entidad " + fila.getIdEntidad() + " (pago, PGPC " + detalle.getIdPago()
                         + "): " + e.getMessage());
                     System.out.println("  ⛔ Entidad " + fila.getIdEntidad() + " - pago con error: " + e.getMessage());
+                }
+            }
+            // F06 (D-105): con fecha del banco, el banco pago la pension COMPLETA; la orden va por el neto topado al fondo y la diferencia se asienta
+            // contra PEN (la cuenta sale de la plantilla; sin la linea no se asienta y queda la novedad con el aviso).
+            if (detalle.getFondoNoPagado() > TOLERANCIA && fila.getFechaPagoBanco() != null && detalle.getIdPago() != null) {
+                Long cuentaDif = fila.getIdCuentaBancariaPago() != null ? fila.getIdCuentaBancariaPago() : solicitud.getIdCuentaBancariaPago();
+                // SOLO si el pago quedo confirmado (o no habia nada que ordenar porque el fondo no dejo neto): un asiento PEN sin pago que lo sostenga
+                // no puede quedar. El monto es lo que pago el banco (neto completo) menos lo de la orden confirmada.
+                Object[] decision = decisionDiferenciaPen(detalle.getEstadoPago(), detalle.getFondoNoPagado(), detalle.getNeto(), netoOrdenConfirmada);
+                double montoDif = (Double) decision[1];
+                try {
+                    if (!(Boolean) decision[0]) {
+                        detalle.getNovedades().add("DIFERENCIA_BANCO_PENDIENTE: el pago no se confirmó; la diferencia de $" + detalle.getFondoNoPagado()
+                            + " a PEN no se asentó");
+                    } else {
+                    Long idAsientoDif = self.generarAsientoDiferenciaPen(idEmpresa, detalle.getIdPago(), cuentaDif, fila.getFechaPagoBanco(),
+                        montoDif, usuario);
+                    if (idAsientoDif == null) {
+                        detalle.getNovedades().add("DIFERENCIA_BANCO_SIN_LINEA: falta la línea " + PlantillasContabilidad.CONTRA_PASIVO_DEUDOR
+                            + " (contrapartida de pasivo deudor) en la plantilla alterno " + PlantillasContabilidad.REGULARIZACION_SALDOS
+                            + ": la diferencia de $" + montoDif + " que pagó el banco no se asentó");
+                    } else {
+                        detalle.getNovedades().add("DIFERENCIA_BANCO_A_PEN: $" + montoDif + " pagados por el banco sobre el fondo, asiento "
+                            + idAsientoDif);
+                    }
+                    }
+                } catch (Throwable e) {
+                    detalle.getNovedades().add("DIFERENCIA_BANCO_ERROR: " + e.getMessage());
+                    resumen.getErrores().add("Entidad " + fila.getIdEntidad() + " (diferencia del banco a PEN, PGPC " + detalle.getIdPago() + "): "
+                        + e.getMessage());
                 }
             }
             resumen.getDetalle().add(detalle);
@@ -3492,6 +3711,35 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
                 + fila.getNetoRol() + ", sin cruzar $" + excedente + " — revisar el rol de esta entidad");
         }
 
+        // F06 (C20): tope al fondo. La corrida normal paga min(pension, saldo libre) y no aborta; el re-proceso no consultaba el saldo y, con un neto
+        // mayor que el fondo, crearMovimientoNegativo lanzaba ERR_SALDO_INSUFICIENTE y el jubilado fallaba entero (se deshacian tambien los cruces).
+        // Detras de la propiedad: despues de los cruces, saldoLibre = max(0, saldo23 - seguro por debitar - retenidas reservadas); el neto se topa al
+        // saldo libre y el seguro tambien (como generarSeguroIndividual). Sin lanzar. valorPension del PGPC sigue con la pension COMPLETA.
+        double seguroPorDebitar = redondear(valorSeguro - seguroDebitado);
+        double valorSeguroGrabado = valorSeguro;
+        if (topeFondoActivo()) {
+            double saldo23 = saldoAporteService.saldoPorEntidadYTipo(idEntidad, TIPO_APORTE_PENSION_COMPLEMENTARIA);
+            double retenidoReservado = 0.0;
+            for (PagoPensionComplementaria retenido : retenidosPendientes(idEntidad)) {
+                if (existente != null && existente.getCodigo() != null && existente.getCodigo().equals(retenido.getCodigo())) {
+                    continue;
+                }
+                retenidoReservado = redondear(retenidoReservado + nvl(retenido.getValorRetenido()));
+            }
+            double[] tope = topeAlFondo(neto, saldo23, Math.max(0.0, seguroPorDebitar), retenidoReservado);
+            if (Math.max(0.0, seguroPorDebitar) - tope[1] > TOLERANCIA) {
+                detalle.getNovedades().add("SEGURO_TOPADO: seguro por debitar $" + redondear(seguroPorDebitar) + ", fondo libre para el seguro $" + tope[1]);
+                seguroPorDebitar = tope[1];
+                valorSeguroGrabado = redondear(seguroDebitado + tope[1]);
+            }
+            if (neto - tope[0] > TOLERANCIA) {
+                double noPagado = redondear(neto - tope[0]);
+                detalle.getNovedades().add(novedadFondoAgotado(neto, tope[2], noPagado));
+                detalle.setFondoNoPagado(noPagado);
+                neto = tope[0];
+            }
+        }
+
         // C32 (D-113, DISENO-PENSION-RETENIDA-SIN-CUENTA.md §3.5): misma regla que la corrida normal
         // (registrarPgpcDelMes). Si la fila NO trae la fecha de pago del banco (no hay prueba de que el
         // pago salió) y el jubilado no tiene salida (resolverCuentaSalida: una sola cuenta activa con
@@ -3516,7 +3764,6 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
         // que el seguro de un mes retenido en la corrida normal; sin seguro ni cruce el mes no deja negativo
         // y su PGPC completo es lo que evita que se vuelva a generar).
         String glosa = "PAGO PENSION COMPLEMENTARIA " + mes + "/" + anio + " - Entidad " + idEntidad + " (REPROCESO C20)";
-        double seguroPorDebitar = redondear(valorSeguro - seguroDebitado);
         Aporte aporteSeguro = seguroPorDebitar > TOLERANCIA
             ? crearMovimientoNegativo(entidad, seguroPorDebitar, glosa + SUFIJO_GLOSA_SEGURO, fechaHecho, usuario)
             : aporteSeguroPrevio;
@@ -3530,7 +3777,7 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
         pago.setAnio(anio.longValue());
         pago.setMes(mes.longValue());
         pago.setValorPension(redondear(valorTotal - valorSeguro));
-        pago.setValorSeguro(valorSeguro);
+        pago.setValorSeguro(valorSeguroGrabado);
         pago.setValor(valorTotal);
         pago.setFecha(fecha);
         Aporte aporteReferencia = aportePension != null ? aportePension : aporteSeguro;
@@ -3560,7 +3807,7 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
         detalle.setEstado("GENERADO");
         detalle.setIdPago(pago.getCodigo());
         detalle.setPension(valorTotal);
-        detalle.setSeguro(valorSeguro);
+        detalle.setSeguro(valorSeguroGrabado);
         detalle.setCruzado(cruzado);
         detalle.setNeto(netoAPagar);
         detalle.setRetenido(netoRetenido);
@@ -3704,6 +3951,45 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
         return detalle;
     }
 
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public Long generarAsientoDiferenciaPen(Long idEmpresa, Long idPgpc, Long idCuentaBancaria, LocalDate fechaPago, double diferencia,
+            String usuario) throws Throwable {
+        // La cuenta PEN sale de la plantilla (nunca escrita aqui): linea de la plantilla CONTRA_PASIVO_DEUDOR, papel 3, la contrapartida de pasivo
+        // deudor (1.4.90.90.05 en la semilla cnt/sql/415). Sin plantilla o sin linea: no se asienta (devuelve null).
+        Long idPlantilla = plantillaService.codigoByAlterno(PlantillasContabilidad.REGULARIZACION_SALDOS, idEmpresa);
+        DetallePlantilla pen = idPlantilla == null || idPlantilla.longValue() == 0L ? null
+            : detallePlantillaDaoService.selectByPlantillaYAuxiliares(idPlantilla, PlantillasContabilidad.CONTRA_PASIVO_DEUDOR, 0);
+        if (pen == null || pen.getPlanCuenta() == null) {
+            return null;
+        }
+        com.saa.model.tsr.CuentaBancaria cuentaBancaria = idCuentaBancaria != null
+            ? cuentaBancariaDaoService.find(new com.saa.model.tsr.CuentaBancaria(), idCuentaBancaria) : null;
+        if (cuentaBancaria == null || cuentaBancaria.getPlanCuenta() == null) {
+            throw new IncomeException("La cuenta bancaria " + idCuentaBancaria + " del pago no existe o no tiene cuenta contable: no se puede asentar la"
+                + " diferencia con el banco del PGPC " + idPgpc + ".");
+        }
+        double valor = redondear(diferencia);
+        String glosa = "Diferencia del pago del banco sobre el fondo de la pensión (PGPC " + idPgpc + ", D-105)";
+        List<DetalleAsiento> lineas = new ArrayList<>();
+        lineas.add(lineaAsiento(pen.getPlanCuenta(), valor, 0.0, glosa));
+        lineas.add(lineaAsiento(cuentaBancaria.getPlanCuenta(), 0.0, valor, glosa));
+        Asiento asiento = asientoContableService.generarAsiento(idEmpresa, TipoAsientos.CREDITOS, fechaPago, glosa, usuario, lineas,
+            Long.valueOf(ModuloSistema.CUENTAS_POR_COBRAR));
+        return asiento.getCodigo();
+    }
+
+    private DetalleAsiento lineaAsiento(PlanCuenta cuenta, double debe, double haber, String descripcion) {
+        DetalleAsiento d = new DetalleAsiento();
+        d.setPlanCuenta(cuenta);
+        d.setNumeroCuenta(cuenta.getCuentaContable());
+        d.setNombreCuenta(cuenta.getNombre());
+        d.setDescripcion(descripcion);
+        d.setValorDebe(debe);
+        d.setValorHaber(haber);
+        return d;
+    }
+
     /**
      * Neto pagado al jubilado según el PGPC: el valor del movimiento negativo de PENSIÓN que
      * referencia ({@code PGPCIDAP}); si referencia el del seguro, o ninguno, el neto es 0.
@@ -3738,6 +4024,68 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
             }
         }
         return activas == 1 ? unica : null;
+    }
+
+    /**
+     * F04: la fecha con que se registra el contra-movimiento. Si el mes del hecho esta abierto en contabilidad Y en cartera, esa misma fecha; si esta
+     * cerrado en cualquiera de las dos, el PRIMER DIA del primer mes abierto posterior (abierto en las dos), hasta el mes en curso; sin ninguno, se
+     * rechaza (SIN_MES_ABIERTO). Usa los predicados que no lanzan ({@code contableCerrado}, {@code carteraCerrada}): un {@code IncomeException} de un
+     * EJB marcaria la transaccion como rollback-only aunque se atrapara. Sin empresa no se puede verificar: queda la fecha del hecho y un log.
+     */
+    FechaContraMovimiento resolverFechaContraMovimiento(Long idEmpresa, LocalDate fechaHecho) throws Throwable {
+        if (idEmpresa == null) {
+            System.out.println("  F04: la orden no trae empresa: no se verifica el mes abierto de " + fechaHecho);
+            return new FechaContraMovimiento(fechaHecho, false, fechaHecho);
+        }
+        if (!mesCerradoParaContraMovimiento(idEmpresa, fechaHecho)) {
+            return new FechaContraMovimiento(fechaHecho, false, fechaHecho);
+        }
+        LocalDate dia = primerDiaDelPrimerMesAbierto(fechaHecho, LocalDate.now(), d -> mesCerradoParaContraMovimiento(idEmpresa, d));
+        System.out.println("  F04: el mes " + mesAnio(fechaHecho) + " esta cerrado: el contra-movimiento se registra el " + dia);
+        return new FechaContraMovimiento(dia, true, fechaHecho);
+    }
+
+    private boolean mesCerradoParaContraMovimiento(Long idEmpresa, LocalDate fecha) {
+        try {
+            return estadoCierreService.contableCerrado(idEmpresa, fecha) || estadoCierreService.carteraCerrada(idEmpresa, fecha);
+        } catch (Throwable e) {
+            throw new IncomeException("No se pudo verificar si el mes " + mesAnio(fecha) + " está abierto: " + e.getMessage());
+        }
+    }
+
+    /**
+     * F04: novedad C25 automatica de un contra-movimiento registrado en otro mes por estar cerrado el del devengo. Clave idempotente
+     * «F04:pgpc:&lt;id&gt;». El servicio nunca lanza y crea en una transaccion nueva; aqui tampoco se deja subir nada.
+     */
+    private void novedadContraMovimientoMesCerrado(PagoPensionComplementaria pago, Long idEmpresa, FechaContraMovimiento cm, String usuario) {
+        if (cm == null || !cm.mesCerrado) {
+            return;
+        }
+        try {
+            com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica sol = new com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica();
+            sol.setIdEmpresa(idEmpresa);
+            sol.setAnio(cm.fecha.getYear());
+            sol.setMes(cm.fecha.getMonthValue());
+            sol.setModulo("CREDITO");
+            sol.setTipo("CONFIRMACION");
+            sol.setArea("CONTABILIDAD");
+            String glosa = glosaContraMovimientoMesCerrado(pago.getAnio(), pago.getMes(), pago.getCodigo(), cm.fecha);
+            sol.setTitulo("Contra-movimiento de pensión en un mes distinto al del devengo (PGPC " + pago.getCodigo() + ")");
+            sol.setTexto(glosa + ". El pago se rechazó o se reversó después del cierre del mes del devengo; el contra-movimiento (aporte 23) se registró el "
+                + cm.fecha + ", fecha del hecho " + cm.fechaDelHecho + ".");
+            sol.setPrefijoCodigo("F04");
+            sol.setClaveIdempotencia(claveNovedadContraMovimiento(pago.getCodigo()));
+            sol.setReferenciaManual("PGPC " + pago.getCodigo());
+            sol.setTipoReferencia("OTRO");
+            sol.setReferencia("PGPC " + pago.getCodigo());
+            sol.setUsuario(usuario != null ? usuario : pago.getUsuarioRegistro());
+            com.saa.ejb.cnt.service.dto.ResultadoNovedadAutomatica r = novedadAutomaticaService.crear(sol);
+            if (r != null && r.getMensaje() != null && !r.getMensaje().isEmpty()) {
+                System.out.println("  F04: " + r.getMensaje());
+            }
+        } catch (Throwable e) {
+            System.out.println("  F04: la novedad C25 no se pidió (el contra-movimiento sigue): " + e);
+        }
     }
 
     private void verificarPeriodoAbiertoReproceso(Long idEmpresa, LocalDate fecha, String para) throws Throwable {
@@ -3892,7 +4240,19 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
 
         } else if (estadoPago == EstadoPagoProgramado.RECHAZADO || estadoPago == EstadoPagoProgramado.ANULADO) {
             // C45: el contra-movimiento se fecha con la respuesta del banco (el hecho), no con hoy.
-            dejarPendientePorPagoNoRecibido(pago, "RECHAZADO", pagoProgramado.getFechaRespuesta(), null);
+            LocalDate fechaHecho = pagoProgramado.getFechaRespuesta();
+            FechaContraMovimiento cm = null;
+            Long idEmpresaOrden = pagoProgramado.getEmpresa() != null ? pagoProgramado.getEmpresa().getCodigo() : null;
+            if (contraMovimientoFechaHechoActivo()) {
+                // F04: una orden anulada sin respuesta (anularPago no escribe fechaRespuesta) usa la fecha programada, la del devengo. Si el mes esta
+                // cerrado (contabilidad o cartera) va al primer dia del primer mes abierto posterior, con su observacion y una novedad C25. Solo se
+                // rechaza sin ninguna fecha o sin ningun mes abierto; el rechazo sale de este REQUIRES_NEW y sincronizarPagos lo cuenta en conError.
+                cm = resolverFechaContraMovimiento(idEmpresaOrden,
+                    resolverFechaHecho(null, pagoProgramado.getFechaRespuesta(), pagoProgramado.getFechaProgramada(), LocalDate.now()));
+                fechaHecho = cm.fecha;
+            }
+            dejarPendientePorPagoNoRecibido(pago, "RECHAZADO", fechaHecho, null, cm);
+            novedadContraMovimientoMesCerrado(pago, idEmpresaOrden, cm, null);
             pagoPensionDaoService.save(pago, pago.getCodigo());
             parcial.setMarcadasRechazadas(1);
 
@@ -4212,8 +4572,9 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
      * No guarda la fila: lo hace el llamador.
      */
     private void dejarPendientePorPagoNoRecibido(PagoPensionComplementaria pago, String causa,
-            LocalDate fechaNegocio, String usuario) throws Throwable {
-        double devuelto = generarContraMovimiento(pago, fechaNegocio);
+            LocalDate fechaNegocio, String usuario, FechaContraMovimiento cm) throws Throwable {
+        double devuelto = generarContraMovimiento(pago, fechaNegocio,
+            cm != null && cm.mesCerrado ? glosaContraMovimientoMesCerrado(pago.getAnio(), pago.getMes(), pago.getCodigo(), cm.fecha) : null);
         if (devuelto > TOLERANCIA) {
             // N-7 (a): con saa.pensiones.reversoDevengoAlRechazar el devengo se reversa (D3-A) y la pensión devenga otra vez al pagarse;
             // si no se puede reversar sin ambigüedad, o la propiedad está apagada (por defecto), queda como hoy: PGPCDVRT = 1.
@@ -4420,11 +4781,23 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
         }
         // C45: fecha de negocio del contra-movimiento = la del reverso; si no llega, la respuesta del banco de la orden.
         LocalDate fechaNegocio = fechaReverso;
-        if (fechaNegocio == null) {
+        FechaContraMovimiento cm = null;
+        Long idEmpresaOrden = null;
+        if (contraMovimientoFechaHechoActivo()) {
+            // F04: fechaReverso, luego la respuesta del banco y luego la fecha programada; una fechaReverso futura se rechaza. Mes cerrado: primer dia del
+            // primer mes abierto posterior, con su observacion y una novedad C25. Este metodo es REQUIRED y lo llama CXP por el proxy: un rechazo (sin
+            // fecha o sin mes abierto) deshace TODA la reversion (aceptado).
+            PagoProgramado ordenF04 = pagoProgramadoDaoService.find(new PagoProgramado(), idOrden);
+            idEmpresaOrden = ordenF04 != null && ordenF04.getEmpresa() != null ? ordenF04.getEmpresa().getCodigo() : null;
+            cm = resolverFechaContraMovimiento(idEmpresaOrden, resolverFechaHecho(fechaReverso, ordenF04 != null ? ordenF04.getFechaRespuesta() : null,
+                ordenF04 != null ? ordenF04.getFechaProgramada() : null, LocalDate.now()));
+            fechaNegocio = cm.fecha;
+        } else if (fechaNegocio == null) {
             PagoProgramado orden = pagoProgramadoDaoService.find(new PagoProgramado(), idOrden);
             fechaNegocio = orden != null ? orden.getFechaRespuesta() : null;
         }
-        dejarPendientePorPagoNoRecibido(pago, "REVERSADO en CXP", fechaNegocio, usuario);
+        dejarPendientePorPagoNoRecibido(pago, "REVERSADO en CXP", fechaNegocio, usuario, cm);
+        novedadContraMovimientoMesCerrado(pago, idEmpresaOrden, cm, usuario);
         pagoPensionDaoService.save(pago, pago.getCodigo());
         return true;
     }
@@ -4661,7 +5034,7 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
      * fila negativa (CRD.APRT es append-only). Mismo patrón que
      * {@code DevolucionAporteServiceImpl#generarContraMovimientos}.
      */
-    private double generarContraMovimiento(PagoPensionComplementaria pago, LocalDate fechaNegocio) throws Throwable {
+    private double generarContraMovimiento(PagoPensionComplementaria pago, LocalDate fechaNegocio, String glosaMesCerrado) throws Throwable {
         if (pago.getIdAporte() == null) {
             return 0.0;
         }
@@ -4691,7 +5064,7 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
         reverso.setFechaTransaccion(fechaHecho);
         reverso.setPeriodoDevengo(null);
         reverso.setTipoMovimiento((long) CrdTipoMovimientoAporte.REVERSO);
-        reverso.setGlosa("REVERSO PAGO PENSION COMPLEMENTARIA " + pago.getMes() + "/" + pago.getAnio()
+        reverso.setGlosa(glosaMesCerrado != null ? glosaMesCerrado : "REVERSO PAGO PENSION COMPLEMENTARIA " + pago.getMes() + "/" + pago.getAnio()
             + " - PGPC " + pago.getCodigo() + " - Pago rechazado");
         reverso.setUsuarioRegistro(pago.getUsuarioRegistro());
         reverso.setFechaRegistro(ahora);
