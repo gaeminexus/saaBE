@@ -1156,6 +1156,13 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public ResultadoDevolucionAporte anularDevolucion(Long idDevolucion, String motivo,
             String usuario) throws Throwable {
+        return anularDevolucion(idDevolucion, motivo, usuario, null);
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public ResultadoDevolucionAporte anularDevolucion(Long idDevolucion, String motivo,
+            String usuario, LocalDate fechaContable) throws Throwable {
 
         System.out.println("DevolucionAporteService.anularDevolucion - Devolucion: " + idDevolucion
             + " - Usuario: " + usuario);
@@ -1248,7 +1255,10 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
         }
 
         // Contra-movimientos: el saldo del partícipe vuelve a su valor previo.
-        generarContraMovimientos(devolucion, "Devolución anulada", usuario);
+        // A16 (b) (P3-e1): con saa.devolucionAporte.fechaContableAnulacion (apagada) el contra-movimiento lleva la fecha contable (la del cuerpo o la de la devolucion), nunca hoy.
+        LocalDateTime fechaAplicacion = com.saa.ejb.crd.service.ReglaFechaAnulacionDevolucion.fechaAplicacion(
+            com.saa.ejb.crd.service.ReglaFechaAnulacionDevolucion.activa(), fechaContable, devolucion.getFecha(), LocalDate.now());
+        generarContraMovimientos(devolucion, "Devolución anulada", usuario, fechaAplicacion);
 
         devolucion.setEstado(Long.valueOf(EstadoDevolucionAporte.ANULADA));
         devolucion.setUsuarioAnulacion(usuario.trim());
@@ -1821,7 +1831,7 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
      * @param usuario    : Quien dispara el reverso — el usuario que anula la devolución
      * @throws Throwable : Excepcion
      */
-    private void generarContraMovimientos(DevolucionAporte devolucion, String causa, String usuario)
+    private void generarContraMovimientos(DevolucionAporte devolucion, String causa, String usuario, LocalDateTime fechaAplicacion)
             throws Throwable {
 
         List<DetalleDevolucionAporte> detalles =
@@ -1870,7 +1880,7 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
             reverso.setSaldo(0.0);
             reverso.setEstado((long) EstadoCuotaPrestamo.PAGADA);
             reverso.setIdAsoprep(null);
-            reverso.setFechaTransaccion(ahora);
+            reverso.setFechaTransaccion(fechaAplicacion != null ? fechaAplicacion : ahora);
             reverso.setPeriodoDevengo(periodoReverso);
             reverso.setTipoMovimiento((long) CrdTipoMovimientoAporte.REVERSO);
             reverso.setGlosa(glosa);

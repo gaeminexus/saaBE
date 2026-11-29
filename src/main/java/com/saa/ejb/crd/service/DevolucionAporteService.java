@@ -204,6 +204,13 @@ public interface DevolucionAporteService extends EntityService<DevolucionAporte>
             throws Throwable;
 
     /**
+     * A16 (b): como {@link #anularDevolucion(Long, String, String)} con la fecha contable de los contra-movimientos. Con {@code saa.devolucionAporte.fechaContableAnulacion}
+     * (apagada): {@code fechaContable} o, si es nula, la fecha de la devolucion original, nunca hoy. Apagada, la fecha del sistema de siempre.
+     */
+    ResultadoDevolucionAporte anularDevolucion(Long idDevolucion, String motivo, String usuario, java.time.LocalDate fechaContable)
+            throws Throwable;
+
+    /**
      * Reemite el pago de una devolución cuya transferencia rebotó: anula (o reconoce ya
      * anulada/rechazada) la orden de pago vigente y genera una orden nueva con la cuenta
      * bancaria correcta, SIN tocar el aporte negativo ni el asiento de reclasificación.
