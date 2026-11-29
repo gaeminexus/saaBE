@@ -61,6 +61,11 @@ public class P3ConcPruebas {
         });
     }
 
+    @SuppressWarnings("unchecked")
+    static <E extends Throwable> void lanza(Throwable e) throws E {
+        throw (E) e;
+    }
+
     static void poner(Object o, String campo, Object valor) throws Exception {
         Field f = ConciliacionContableMatchServiceImpl.class.getDeclaredField(campo);
         f.setAccessible(true);
@@ -69,7 +74,7 @@ public class P3ConcPruebas {
 
     // ------------------------------------------------------------------ el mundo
 
-    /** El servicio con sus pendientes fijos y un EntityManager falso que cuenta las consultas y devuelve los origenes configurados. */
+    /** El servicio con sus pendientes fijos y un EntityManager falso cuyo doWork da una conexion JDBC falsa que cuenta las consultas y devuelve los origenes. */
     static class Mundo extends ConciliacionContableMatchServiceImpl {
         final List<DetalleExtractoBancario> extractos = new ArrayList<>();
         final List<DetalleAsiento> asientos = new ArrayList<>();
@@ -81,34 +86,69 @@ public class P3ConcPruebas {
         int consultasOrden = 0;
         boolean origenFalla = false;
 
+        /** Las marcas «?» de cada consulta y los ids que se les pusieron, en orden. */
+        final List<Integer> marcasPorConsulta = new ArrayList<>();
+        final List<String> sqls = new ArrayList<>();
+        /** Si el trabajo JDBC dejo escapar una excepcion hacia Hibernate (eso marcaria rollback-only). */
+        boolean trabajoLanzo = false;
+        int doWorks = 0;
+        int createQuery = 0;
+
         Mundo() throws Exception {
             poner(this, "em", falso(jakarta.persistence.EntityManager.class, (n, a) -> {
-                if (!n.equals("createQuery")) return null;
-                String jpql = (String) a[0];
-                boolean esOrigen = jpql.contains("PagoProgramado");
-                if (esOrigen) consultasOrigen++; else consultasOrden++;
-                if (esOrigen && origenFalla) throw new IllegalStateException("ORA-00942");
-                List<Object> ids = new ArrayList<>();
-                jakarta.persistence.Query[] self = new jakarta.persistence.Query[1];
-                self[0] = falso(jakarta.persistence.Query.class, (n2, a2) -> {
-                    if (n2.equals("setParameter")) { ids.addAll((List<?>) a2[1]); return self[0]; }
-                    if (n2.equals("getResultList")) {
-                        List<Object[]> r = new ArrayList<>();
-                        for (Object id : ids) {
-                            if (esOrigen) {
-                                Object[] o = origenPorAsiento.get(id);
-                                if (o != null) r.add(new Object[] { id, o[0], o[1] });
-                            } else {
-                                Long orden = ordenPorDrpg.get(id);
-                                if (orden != null) r.add(new Object[] { id, orden });
-                            }
+                if (n.equals("createQuery") || n.equals("createNativeQuery")) { createQuery++; throw new AssertionError("no debe usar consultas de JPA"); }
+                if (!n.equals("unwrap")) return null;
+                return falso(org.hibernate.Session.class, (n2, a2) -> {
+                    if (n2.equals("doWork")) {
+                        doWorks++;
+                        try {
+                            ((org.hibernate.jdbc.Work) a2[0]).execute(conexion());
+                        } catch (Throwable e) {
+                            trabajoLanzo = true;
+                            throw new RuntimeException(e);
                         }
-                        return r;
                     }
                     return null;
                 });
-                return self[0];
             }));
+        }
+
+        java.sql.Connection conexion() {
+            return falso(java.sql.Connection.class, (n, a) -> {
+                if (!n.equals("prepareStatement")) return null;
+                String sql = (String) a[0];
+                boolean esOrigen = sql.contains("PGS.PGTR");
+                if (esOrigen) consultasOrigen++; else consultasOrden++;
+                sqls.add(sql);
+                List<Long> ids = new ArrayList<>();
+                return falso(java.sql.PreparedStatement.class, (n2, a2) -> {
+                    if (n2.equals("setLong")) { ids.add((Long) a2[1]); return null; }
+                    if (n2.equals("executeQuery")) {
+                        marcasPorConsulta.add(sql.length() - sql.replace("?", "").length());
+                        if (esOrigen && origenFalla) lanza(new java.sql.SQLException("ORA-00942"));
+                        List<Object[]> filas = new ArrayList<>();
+                        for (Long id : ids) {
+                            if (esOrigen) {
+                                Object[] o = origenPorAsiento.get(id);
+                                if (o != null) filas.add(new Object[] { id, o[0], o[1] });
+                            } else {
+                                Long orden = ordenPorDrpg.get(id);
+                                if (orden != null) filas.add(new Object[] { id, orden });
+                            }
+                        }
+                        int[] pos = { -1 };
+                        return falso(java.sql.ResultSet.class, (n3, a3) -> {
+                            if (n3.equals("next")) { pos[0]++; return pos[0] < filas.size(); }
+                            Object[] f = pos[0] >= 0 && pos[0] < filas.size() ? filas.get(pos[0]) : null;
+                            if (n3.equals("getLong")) return ((Number) f[((Integer) a3[0]) - 1]).longValue();
+                            if (n3.equals("getString")) return String.valueOf(f[((Integer) a3[0]) - 1]);
+                            if (n3.equals("wasNull")) return false;
+                            return null;
+                        });
+                    }
+                    return null;
+                });
+            });
         }
 
         @Override
@@ -385,11 +425,116 @@ public class P3ConcPruebas {
         System.clearProperty(P);
     }
 
+    static void ajuste() throws Throwable {
+        System.out.println("(e) el anticipo con CUALQUIER otra linea se rechaza en conciliarGrupo");
+        for (boolean encendida : new boolean[] { true, false }) {
+            if (encendida) System.setProperty(P, "true"); else System.clearProperty(P);
+            String et = encendida ? "encendida" : "apagada";
+            for (String caso : new String[] { "anticipo + individual", "anticipo + linea sin origen", "anticipo solo" }) {
+                Mundo m = new Mundo();
+                DetalleExtractoBancario ex1 = m.extracto(1, dia(10), caso.equals("anticipo solo") ? 100.0 : 200.0);
+                List<DetalleAsiento> lineas = new ArrayList<>();
+                lineas.add(m.linea(1, dia(10), 100.0, ANT, 11L, null));
+                if (caso.equals("anticipo + individual")) lineas.add(m.linea(2, dia(10), 100.0, IND, 21L, 7L));
+                if (caso.equals("anticipo + linea sin origen")) lineas.add(m.linea(2, dia(10), 100.0, null, null, null));
+                int[] grabados = { 0 };
+                configuraGrupo(m, ex1, lineas, grabados);
+                Throwable err = null;
+                try {
+                    m.conciliarGrupo(1L, 1L, List.of(1L), lineas.stream().map(DetalleAsiento::getCodigo).collect(java.util.stream.Collectors.toList()), "maria");
+                } catch (Throwable e) {
+                    err = e;
+                }
+                boolean rechazado = err instanceof IncomeException && !(err.getMessage() != null && err.getMessage().contains("fin de la prueba"));
+                if (encendida && !caso.equals("anticipo solo")) {
+                    verifica(et + " / " + caso + ": se RECHAZA («solo se concilia uno a uno») y no se graba", rechazado && grabados[0] == 0 && err.getMessage().contains("uno a uno"));
+                } else {
+                    verifica(et + " / " + caso + ": pasa la validacion y llega a grabar", grabados[0] == 1 && !rechazado);
+                }
+            }
+        }
+        System.clearProperty(P);
+
+        System.out.println("(f) la carga de origenes va por JDBC, en lote y sin marcar la transaccion");
+        System.setProperty(P, "true");
+        Mundo g = new Mundo();
+        g.extracto(1, dia(10), 1.0);
+        for (int i = 1; i <= 1000; i++) g.linea(i, dia(10), 10.0, i <= 900 ? LOTE : IND, 100L + i, 7L);
+        Map<Long, com.saa.ejb.tsr.util.ReglasD054.OrigenLinea> o = g.cargarOrigenes(g.asientos);
+        verifica("no uso createQuery de JPA: solo doWork (JDBC)", g.createQuery == 0 && g.doWorks == 1);
+        verifica("los «?» de cada consulta: 900 y 100 ids en las dos tandas de origenes, 100 en la de ordenes", g.marcasPorConsulta.equals(List.of(900, 100, 100)));
+        verifica("una consulta por tanda (2 de origenes, 1 de ordenes), no una por linea", g.consultasOrigen == 2 && g.consultasOrden == 1);
+        verifica("el SQL usa IN con «?» (sin :nombres de JPA) y las tablas de PGS/RHH", g.sqls.get(0).contains("from PGS.PGTR where PGTRASNT in (?, ?")
+                && g.sqls.get(2).contains("from RHH.DRPG where DRPGCDGO in (?, ?"));
+        verifica("el resultado con datos buenos: 1000 origenes", o.size() == 1000);
+        verifica("los 100 individuales traen su orden (7) y los 900 lotes son lotes", o.get(1950L).esNominaIndividual() && o.get(1950L).getIdOrdenNomina() == 7L
+                && o.get(1010L).esLote());
+
+        // la carga falla: no hay rollback-only (el trabajo no deja escapar la excepcion) y no se valida
+        Mundo f = new Mundo();
+        f.origenFalla = true;
+        f.extracto(1, dia(10), 200.0);
+        List<DetalleAsiento> lineasF = new ArrayList<>();
+        lineasF.add(f.linea(1, dia(10), 100.0, ANT, 11L, null));
+        lineasF.add(f.linea(2, dia(10), 100.0, LOTE, 5L, null));
+        Throwable falla = null;
+        try {
+            f.cargarOrigenes(f.asientos);
+        } catch (Throwable e) {
+            falla = e;
+        }
+        verifica("con la carga fallando: el servicio lo avisa como una excepcion normal y el trabajo JDBC NO lanzo hacia Hibernate (nada de rollback-only)",
+                falla instanceof IllegalStateException && falla.getMessage().contains("ORA-00942") && !f.trabajoLanzo);
+        int[] grabados = { 0 };
+        configuraGrupo(f, f.extractos.get(0), lineasF, grabados);
+        Throwable err = null;
+        try {
+            f.conciliarGrupo(1L, 1L, List.of(1L), List.of(1L, 2L), "maria");
+        } catch (Throwable e) {
+            err = e;
+        }
+        verifica("conciliarGrupo con la carga fallando: no valida (un grupo que se rechazaria igual pasa) y llega a grabar", grabados[0] == 1 && !f.trabajoLanzo
+                && !(err instanceof IncomeException && !err.getMessage().contains("fin de la prueba")));
+        System.clearProperty(P);
+    }
+
+    /** Configura los servicios de conciliarGrupo con fakes; el saveSingle del grupo corta la prueba y cuenta que se llego a grabar. */
+    static void configuraGrupo(Mundo m, DetalleExtractoBancario ex1, List<DetalleAsiento> lineas, int[] grabados) throws Exception {
+        poner(m, "usuarioValidacionService", falso(com.saa.basico.ejb.UsuarioValidacionService.class, (n, a) -> n.equals("validar") ? a[0] : null));
+        poner(m, "conciliacionContableService", falso(com.saa.ejb.tsr.service.ConciliacionContableService.class, (n, a) -> {
+            if (!n.equals("obtenerOCrear")) return null;
+            ConciliacionContable c = new ConciliacionContable();
+            Periodo p = new Periodo();
+            Empresa e = new Empresa();
+            e.setCodigo(1L);
+            p.setEmpresa(e);
+            p.setNombre("2026-10");
+            c.setPeriodo(p);
+            return c;
+        }));
+        poner(m, "detalleExtractoBancarioService", falso(com.saa.ejb.tsr.service.DetalleExtractoBancarioService.class, (n, a) -> n.equals("selectById") ? ex1 : null));
+        poner(m, "detalleAsientoService", falso(com.saa.ejb.cnt.service.DetalleAsientoService.class, (n, a) -> {
+            if (!n.equals("selectById")) return null;
+            return lineas.stream().filter(l -> l.getCodigo().equals(a[0])).findFirst().orElse(null);
+        }));
+        poner(m, "grupoConciliacionContableService", falso(com.saa.ejb.tsr.service.GrupoConciliacionContableService.class, (n, a) -> {
+            if (n.equals("saveSingle")) { grabados[0]++; throw new IllegalStateException("fin de la prueba: el grupo paso la validacion"); }
+            return null;
+        }));
+        for (Field f : ConciliacionContableMatchServiceImpl.class.getDeclaredFields()) {
+            if (!f.isAnnotationPresent(jakarta.ejb.EJB.class) || !f.getType().isInterface()) continue;
+            f.setAccessible(true);
+            if (f.get(m) != null) continue;
+            f.set(m, falso(f.getType(), (n, a) -> null));
+        }
+    }
+
     public static void main(String[] args) throws Throwable {
         try {
             sugerencias();
             grupo();
             cargaEnLote();
+            ajuste();
         } finally {
             System.clearProperty(P);
         }

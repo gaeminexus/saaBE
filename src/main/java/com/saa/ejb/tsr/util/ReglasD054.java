@@ -103,8 +103,8 @@ public final class ReglasD054 {
     }
 
     /**
-     * La conciliacion manual (conciliarGrupo): rechaza un grupo que mezcla una linea de anticipo o de nomina individual con lineas de un lote, o lineas
-     * de nomina individual de ordenes distintas. Devuelve el mensaje, o {@code null} si el grupo es valido.
+     * La conciliacion manual (conciliarGrupo): rechaza un grupo que mezcla una linea de anticipo o de nomina individual con lineas de un lote, lineas
+     * de nomina individual de ordenes distintas, o un anticipo junto a CUALQUIER otra linea contable (el anticipo solo va 1:1). Devuelve el mensaje, o {@code null} si el grupo es valido.
      */
     public static String motivoDeRechazoDelGrupo(List<OrigenLinea> origenes) {
         boolean anticipo = false;
@@ -127,6 +127,16 @@ public final class ReglasD054 {
         if (lote && (anticipo || individual)) {
             return "El grupo mezcla " + (anticipo ? "un anticipo de empleado" : "un pago individual de nómina") + " con líneas de un lote de nómina: una transferencia a nombre "
                 + "de un empleado no entra en el lote (D-054). Concilie el pago individual por separado, uno a uno, y el lote en otro grupo. No se grabó el grupo.";
+        }
+        int lineas = 0;
+        for (OrigenLinea o : origenes) {
+            if (o != null) {
+                lineas++;
+            }
+        }
+        if (anticipo && lineas > 1) {
+            return "El grupo junta un anticipo de empleado con otras líneas contables: un anticipo solo se concilia uno a uno (1:1), igual que en las sugerencias. "
+                + "Concilie el anticipo por separado. No se grabó el grupo.";
         }
         if (ordenes.size() > 1) {
             return "El grupo junta pagos individuales de nómina de órdenes distintas (" + ordenes + "): solo se pueden agrupar pagos de la misma orden de nómina. "

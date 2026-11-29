@@ -560,7 +560,7 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
     /**
      * P3-e2 G09/H04 (D-054): el origen de cada linea contable, por el pago de cuentas por pagar que genero su asiento ({@code PagoProgramado.asiento}):
      * {@code origenExterno} e {@code idOrigen}. Se carga EN LOTE: una consulta por los ids de los asientos (en tandas de 900) y, si hay pagos de nomina
-     * individual (RHH_NOMINA_EMPLEADO, idOrigen = DRPG), otra por los ids de los DRPG para su orden (RDPG). Nunca una consulta por linea. Los anticipos
+     * individual (RHH_NOMINA_EMPLEADO, idOrigen = DRPG), otra por los ids de los DRPG para su orden (RDPG). Nunca una consulta por linea. Va por JDBC puro (doWork), no por consultas de JPA. Los anticipos
      * de RRHH tambien tienen PagoProgramado (RHH_ANTICIPO_EMPLEADO, idOrigen = RHH.ANTE), por eso se reconocen igual.
      *
      * @return asiento (codigo) -> origen; un asiento sin pago de origen externo no esta en el mapa
@@ -576,34 +576,61 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
         if (idsAsiento.isEmpty()) {
             return origenes;
         }
-        Map<Long, String> origenPorAsiento = new HashMap<>();
-        Map<Long, Long> idOrigenPorAsiento = new HashMap<>();
-        for (List<Long> tanda : tandas(new ArrayList<>(idsAsiento))) {
-            @SuppressWarnings("unchecked")
-            List<Object[]> filas = em.createQuery(" select p.asiento.codigo, p.origenExterno, p.idOrigen from PagoProgramado p "
-                    + " where p.asiento.codigo in :ids and p.origenExterno is not null order by p.id").setParameter("ids", tanda).getResultList();
-            for (Object[] f : filas) {
-                Long idAsiento = ((Number) f[0]).longValue();
-                if (!origenPorAsiento.containsKey(idAsiento)) {
-                    origenPorAsiento.put(idAsiento, String.valueOf(f[1]));
-                    idOrigenPorAsiento.put(idAsiento, f[2] != null ? Long.valueOf(((Number) f[2]).longValue()) : null);
+        final Map<Long, String> origenPorAsiento = new HashMap<>();
+        final Map<Long, Long> idOrigenPorAsiento = new HashMap<>();
+        final Map<Long, Long> ordenPorDrpg = new HashMap<>();
+        final List<List<Long>> tandasAsiento = tandas(new ArrayList<>(idsAsiento));
+        final java.sql.SQLException[] fallo = new java.sql.SQLException[1];
+        // JDBC puro (doWork): un fallo de la base NO marca la transaccion como rollback-only (una consulta de JPA que falla si lo hace). El SQLException se
+        // atrapa DENTRO del trabajo, para que Hibernate ni siquiera lo vea, y se relanza afuera como una excepcion normal que los llamadores atrapan.
+        em.unwrap(org.hibernate.Session.class).doWork(conexion -> {
+            try {
+                for (List<Long> tanda : tandasAsiento) {
+                    try (java.sql.PreparedStatement ps = conexion.prepareStatement(
+                            "select PGTRASNT, PGTRORGN, PGTRIDOR from PGS.PGTR where PGTRASNT in (" + marcas(tanda.size()) + ") and PGTRORGN is not null order by PGTRCDGO")) {
+                        int i = 1;
+                        for (Long id : tanda) {
+                            ps.setLong(i++, id.longValue());
+                        }
+                        try (java.sql.ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                Long idAsiento = Long.valueOf(rs.getLong(1));
+                                if (!origenPorAsiento.containsKey(idAsiento)) {
+                                    origenPorAsiento.put(idAsiento, rs.getString(2));
+                                    long idOrigen = rs.getLong(3);
+                                    idOrigenPorAsiento.put(idAsiento, rs.wasNull() ? null : Long.valueOf(idOrigen));
+                                }
+                            }
+                        }
+                    }
                 }
+                Set<Long> idsDrpg = new LinkedHashSet<>();
+                for (Map.Entry<Long, String> e : origenPorAsiento.entrySet()) {
+                    if (com.saa.rubros.OrigenPagoExterno.RHH_NOMINA_EMPLEADO.equals(e.getValue()) && idOrigenPorAsiento.get(e.getKey()) != null) {
+                        idsDrpg.add(idOrigenPorAsiento.get(e.getKey()));
+                    }
+                }
+                for (List<Long> tanda : tandas(new ArrayList<>(idsDrpg))) {
+                    try (java.sql.PreparedStatement ps = conexion.prepareStatement(
+                            "select DRPGCDGO, RDPGCDGO from RHH.DRPG where DRPGCDGO in (" + marcas(tanda.size()) + ")")) {
+                        int i = 1;
+                        for (Long id : tanda) {
+                            ps.setLong(i++, id.longValue());
+                        }
+                        try (java.sql.ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                long orden = rs.getLong(2);
+                                ordenPorDrpg.put(Long.valueOf(rs.getLong(1)), rs.wasNull() ? null : Long.valueOf(orden));
+                            }
+                        }
+                    }
+                }
+            } catch (java.sql.SQLException e) {
+                fallo[0] = e;
             }
-        }
-        Set<Long> idsDrpg = new LinkedHashSet<>();
-        for (Map.Entry<Long, String> e : origenPorAsiento.entrySet()) {
-            if (com.saa.rubros.OrigenPagoExterno.RHH_NOMINA_EMPLEADO.equals(e.getValue()) && idOrigenPorAsiento.get(e.getKey()) != null) {
-                idsDrpg.add(idOrigenPorAsiento.get(e.getKey()));
-            }
-        }
-        Map<Long, Long> ordenPorDrpg = new HashMap<>();
-        for (List<Long> tanda : tandas(new ArrayList<>(idsDrpg))) {
-            @SuppressWarnings("unchecked")
-            List<Object[]> filas = em.createQuery(" select d.codigo, d.ordenPagoNomina.codigo from DetalleOrdenPagoNomina d where d.codigo in :ids")
-                    .setParameter("ids", tanda).getResultList();
-            for (Object[] f : filas) {
-                ordenPorDrpg.put(((Number) f[0]).longValue(), f[1] != null ? Long.valueOf(((Number) f[1]).longValue()) : null);
-            }
+        });
+        if (fallo[0] != null) {
+            throw new IllegalStateException("no se pudo cargar el origen de las lineas contables: " + fallo[0].getMessage());
         }
         for (Map.Entry<Long, String> e : origenPorAsiento.entrySet()) {
             Long idOrigen = idOrigenPorAsiento.get(e.getKey());
@@ -612,6 +639,14 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
             origenes.put(e.getKey(), new OrigenLinea(e.getValue(), orden));
         }
         return origenes;
+    }
+
+    private static String marcas(int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            sb.append(i == 0 ? "?" : ", ?");
+        }
+        return sb.toString();
     }
 
     private static List<List<Long>> tandas(List<Long> ids) {
