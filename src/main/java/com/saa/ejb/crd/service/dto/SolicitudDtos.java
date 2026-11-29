@@ -158,6 +158,21 @@ public final class SolicitudDtos {
         public LocalDateTime fecha;
     }
 
+    /** Cuotas vencidas en una ventana de meses, según la fecha de los PAGOS (no la de la cuota: ver ReglaComportamientoPago). */
+    public static class ComportamientoPago {
+        public int ventanaMeses;
+        public int diasGracia;
+        public long cuotasEnVentana;
+        public long aTiempo;
+        public long atrasadasPagadas;
+        public long vencidasImpagas;
+        /** Pagadas sin ningún pago registrado: no se pueden juzgar y no entran al porcentaje. */
+        public long sinFechaDePago;
+        public Double porcentajeATiempo;
+        public double diasPromedioDeAtraso;
+        public long maximoDiasDeAtraso;
+    }
+
     public static class ParticipeComite {
         public Long idEntidad;
         public String nombre;
@@ -173,6 +188,8 @@ public final class SolicitudDtos {
         public List<PrestamoResumen> prestamosVigentes = new ArrayList<PrestamoResumen>();
         public List<PrestamoResumen> prestamosCancelados = new ArrayList<PrestamoResumen>();
         public List<AnteriorResumen> solicitudesAnteriores = new ArrayList<AnteriorResumen>();
+        public ComportamientoPago comportamientoPago12;
+        public ComportamientoPago comportamientoPago24;
     }
 
     public static class OperacionQueSeCancela {

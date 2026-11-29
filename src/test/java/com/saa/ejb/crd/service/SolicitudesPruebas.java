@@ -151,12 +151,33 @@ public class SolicitudesPruebas {
         verifica("capacidad insuficiente con excepcion del comite: avanza", ReglaSolicitud.errorDeCapacidad(noPasa, false, true) == null);
         verifica("sin remuneracion y sin excepcion: bloquea", ReglaSolicitud.errorDeCapacidad(new ArrayList<String>(), true, false) != null);
         verifica("capacidad suficiente: avanza sin excepcion", ReglaSolicitud.errorDeCapacidad(new ArrayList<String>(), false, false) == null);
-        verifica("excepcion hecha por un nivel que no es comite: rechazada",
-            ReglaSolicitud.errorDeExcepcion(ReglaSolicitud.esNivelComite("Jefatura de crédito"), "motivo").startsWith("EXCEPCION_NO_PERMITIDA"));
-        verifica("excepcion hecha por el nivel Comite: pasa", ReglaSolicitud.errorDeExcepcion(ReglaSolicitud.esNivelComite("Comité de Crédito"), "motivo") == null);
+        verifica("excepcion hecha por un nivel sin la marca de comite: rechazada",
+            ReglaSolicitud.errorDeExcepcion(ReglaSolicitud.esNivelComite(0L), "motivo").startsWith("EXCEPCION_NO_PERMITIDA"));
+        verifica("un nivel sin marca (nula) tampoco es comite", !ReglaSolicitud.esNivelComite(null));
+        verifica("excepcion hecha por el nivel con NVAPCMTE = 1: pasa", ReglaSolicitud.errorDeExcepcion(ReglaSolicitud.esNivelComite(1L), "motivo") == null);
+        verifica("el nombre ya no decide: un nivel llamado Comite sin marca no es comite", !ReglaSolicitud.esNivelComite(0L));
         verifica("excepcion del comite sin motivo: error", ReglaSolicitud.errorDeExcepcion(true, " ") != null);
-        verifica("el nivel Comite se reconoce sin tildes ni mayusculas", ReglaSolicitud.esNivelComite("COMITE DE CREDITO") && ReglaSolicitud.esNivelComite("comité"));
-        verifica("otros niveles no son comite", !ReglaSolicitud.esNivelComite("Gerencia") && !ReglaSolicitud.esNivelComite(null));
+
+        // ---- comportamiento de pago 12/24 meses (la fecha sale de los pagos, no de DTPRFCPG)
+        LocalDate venc = LocalDate.of(2026, 9, 30);
+        verifica("pagada el dia del vencimiento: a tiempo", ReglaComportamientoPago.A_TIEMPO.equals(ReglaComportamientoPago.clasifica(venc, true, venc, HOY, 5)));
+        verifica("pagada dentro de la gracia (5 dias): a tiempo", ReglaComportamientoPago.A_TIEMPO.equals(ReglaComportamientoPago.clasifica(venc, true, venc.plusDays(5), HOY, 5)));
+        verifica("pagada un dia despues de la gracia: atrasada", ReglaComportamientoPago.ATRASADA_PAGADA.equals(ReglaComportamientoPago.clasifica(venc, true, venc.plusDays(6), HOY, 5)));
+        verifica("pagada antes del vencimiento: a tiempo", ReglaComportamientoPago.A_TIEMPO.equals(ReglaComportamientoPago.clasifica(venc, true, venc.minusDays(10), HOY, 0)));
+        verifica("pagada sin ningun pago registrado: sin fecha, no se juzga", ReglaComportamientoPago.SIN_FECHA_DE_PAGO.equals(ReglaComportamientoPago.clasifica(venc, true, null, HOY, 5)));
+        verifica("impaga y vencida: impaga", ReglaComportamientoPago.VENCIDA_IMPAGA.equals(ReglaComportamientoPago.clasifica(venc, false, null, HOY, 5)));
+        verifica("impaga pero dentro de la gracia: todavia no cuenta", ReglaComportamientoPago.clasifica(HOY.minusDays(3), false, null, HOY, 5) == null);
+        verifica("cuota que aun no vence: no cuenta", ReglaComportamientoPago.clasifica(HOY.plusDays(20), false, null, HOY, 5) == null);
+        verifica("sin vencimiento: no cuenta", ReglaComportamientoPago.clasifica(null, true, venc, HOY, 5) == null);
+        verifica("dias de atraso de una pagada tarde", ReglaComportamientoPago.diasDeAtraso(ReglaComportamientoPago.ATRASADA_PAGADA, venc, venc.plusDays(12), HOY) == 12L);
+        verifica("dias de atraso de una impaga: hasta hoy", ReglaComportamientoPago.diasDeAtraso(ReglaComportamientoPago.VENCIDA_IMPAGA, venc, null, HOY) == 60L);
+        verifica("a tiempo: 0 dias", ReglaComportamientoPago.diasDeAtraso(ReglaComportamientoPago.A_TIEMPO, venc, venc, HOY) == 0L);
+        verifica("ventana de 12 meses: incluye hace 11 meses", ReglaComportamientoPago.enVentana(HOY.minusMonths(11), HOY, 12));
+        verifica("ventana de 12 meses: no incluye hace 13", !ReglaComportamientoPago.enVentana(HOY.minusMonths(13), HOY, 12));
+        verifica("ventana de 24 meses: incluye hace 13", ReglaComportamientoPago.enVentana(HOY.minusMonths(13), HOY, 24));
+        verifica("ventana: el futuro no cuenta", !ReglaComportamientoPago.enVentana(HOY.plusDays(1), HOY, 12));
+        verifica("porcentaje: 9 de 12 = 75", ReglaComportamientoPago.porcentajeATiempo(9, 2, 1) == 75.0);
+        verifica("porcentaje sin cuotas juzgadas: nulo", ReglaComportamientoPago.porcentajeATiempo(0, 0, 0) == null);
 
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {

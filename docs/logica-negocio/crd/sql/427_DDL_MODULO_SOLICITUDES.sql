@@ -14,6 +14,7 @@
 --   3. Hace anulable PRSTCDGO en esas siete (solo donde hoy es NOT NULL). NO asume que existen FK hacia PRST: PREC, ADJN y CMNT no
 --      las tienen en la base (429); el script solo toca la nulabilidad de la columna.
 --   4. Agrega a APPR el numero y la fecha del acta (APPRNMAC, APPRFCAC).
+--   5. Agrega a NVAP la marca NVAPCMTE (1 = el nivel es el «Comite»): la regla de la excepcion de capacidad la lee a ella, no el nombre.
 --
 -- Correr bloque por bloque, en orden. El reverso esta al final, comentado. El COMMIT va a mano (el DDL de Oracle hace
 -- commit implicito, pero no los UPDATE: este script no tiene ninguno).
@@ -34,6 +35,9 @@ SELECT TABLE_NAME FROM ALL_TABLES WHERE OWNER = 'CRD' AND TABLE_NAME IN ('GRPR',
 -- 0.5 nulabilidad actual de PRSTCDGO en las hijas (N = NOT NULL: el bloque 3 la quita)
 SELECT TABLE_NAME, NULLABLE FROM ALL_TAB_COLUMNS
  WHERE OWNER = 'CRD' AND COLUMN_NAME = 'PRSTCDGO' AND TABLE_NAME IN ('GRPR','APPR','PREC','ADJN','RQPR','DTSP','CMNT') ORDER BY 1;
+
+-- 0.6 la marca NVAPCMTE no existe todavia en NVAP. ESPERADO: 0 filas.
+SELECT TABLE_NAME, COLUMN_NAME FROM ALL_TAB_COLUMNS WHERE OWNER = 'CRD' AND TABLE_NAME = 'NVAP' AND COLUMN_NAME = 'NVAPCMTE';
 
 -- BLOQUE 1 - CRD.SLPR (cabecera de la solicitud)
 CREATE TABLE CRD.SLPR (
@@ -253,6 +257,11 @@ BEGIN
 END;
 /
 
+-- La marca de «nivel Comite» (0 en todos los niveles que ya existen; el lider marca el del Comite por la pantalla de niveles).
+ALTER TABLE CRD.NVAP ADD (NVAPCMTE NUMBER(1) DEFAULT 0 NOT NULL);
+ALTER TABLE CRD.NVAP ADD CONSTRAINT CK_NVAP_COMITE CHECK (NVAPCMTE IN (0, 1));
+COMMENT ON COLUMN CRD.NVAP.NVAPCMTE IS '1 = nivel Comite (puede registrar la excepcion de capacidad de una solicitud); 0 = los demas (sql/427)';
+
 -- BLOQUE 4 - CONTROL DESPUES
 -- 4.1 las tres tablas, con sus columnas (SLPR 48, SLDT 11, SLEV 9 con la PK)
 SELECT TABLE_NAME, COUNT(*) COLUMNAS FROM ALL_TAB_COLUMNS WHERE OWNER = 'CRD' AND TABLE_NAME IN ('SLPR','SLDT','SLEV') GROUP BY TABLE_NAME ORDER BY 1;
@@ -268,12 +277,17 @@ SELECT TABLE_NAME, NULLABLE FROM ALL_TAB_COLUMNS
 -- 4.5 restricciones nuevas habilitadas
 SELECT TABLE_NAME, CONSTRAINT_NAME, CONSTRAINT_TYPE, STATUS FROM ALL_CONSTRAINTS
  WHERE OWNER = 'CRD' AND CONSTRAINT_NAME NOT LIKE 'SYS_%' AND (TABLE_NAME IN ('SLPR','SLDT','SLEV') OR CONSTRAINT_NAME LIKE 'FK%_SLPR') ORDER BY 1, 2;
+-- 4.5b la marca en NVAP: 1 fila, NUMBER, NOT NULL, y todos los niveles en 0. ESPERADO: (NVAPCMTE, NUMBER, N) y 0 niveles marcados.
+SELECT COLUMN_NAME, DATA_TYPE, NULLABLE FROM ALL_TAB_COLUMNS WHERE OWNER = 'CRD' AND TABLE_NAME = 'NVAP' AND COLUMN_NAME = 'NVAPCMTE';
+SELECT COUNT(*) NIVELES_MARCADOS FROM CRD.NVAP WHERE NVAPCMTE <> 0;
 -- 4.6 las tres tablas vacias y la cartera intacta: ESPERADO 0, 0, 0
 SELECT (SELECT COUNT(*) FROM CRD.SLPR) SLPR, (SELECT COUNT(*) FROM CRD.SLDT) SLDT, (SELECT COUNT(*) FROM CRD.SLEV) SLEV FROM DUAL;
 -- Si todo cuadra: COMMIT;  (a mano)
 
 -- REVERSO (comentado; solo con un EAR que no mapee SLPR ni la columna SLPRCDGO). Revisa antes que las hijas no tengan filas
 -- con PRSTCDGO nulo: si la migracion 428 ya corrio, volver a NOT NULL NO es posible sin su reverso.
+-- ALTER TABLE CRD.NVAP DROP CONSTRAINT CK_NVAP_COMITE;
+-- ALTER TABLE CRD.NVAP DROP COLUMN NVAPCMTE;
 -- DROP INDEX CRD.UX_GRPR_SOLICITUD;
 -- ALTER TABLE CRD.GRPR DROP COLUMN SLPRCDGO;
 -- ALTER TABLE CRD.APPR DROP COLUMN SLPRCDGO;

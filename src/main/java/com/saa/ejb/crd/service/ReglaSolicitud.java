@@ -139,9 +139,9 @@ public final class ReglaSolicitud {
 
     // ------------------------------------------------------------------ niveles
 
-    /** Un nivel es «Comité» si su nombre lo dice (sin tildes ni mayúsculas). */
-    public static boolean esNivelComite(String nombreNivel) {
-        return normalizar(nombreNivel).contains("COMITE");
+    /** Un nivel es «Comité» si lleva la marca {@code NVAPCMTE = 1} (no se deduce del nombre, que es frágil). */
+    public static boolean esNivelComite(Long marcaNvapCmte) {
+        return marcaNvapCmte != null && marcaNvapCmte == 1L;
     }
 
     /** Mensaje si quien registra la excepción no es de un nivel Comité o falta el motivo; {@code null} si puede. */

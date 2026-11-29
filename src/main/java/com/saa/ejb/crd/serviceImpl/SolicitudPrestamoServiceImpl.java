@@ -27,6 +27,7 @@ import com.saa.ejb.crd.service.EvaluacionOtorgamientoService;
 import com.saa.ejb.crd.service.NivelAprobacionService;
 import com.saa.ejb.crd.service.PrestamoService;
 import com.saa.ejb.crd.service.ReglaAvaluoHipotecario;
+import com.saa.ejb.crd.service.ReglaComportamientoPago;
 import com.saa.ejb.crd.service.ReglaSolicitud;
 import com.saa.ejb.crd.service.SaldoAporteService;
 import com.saa.ejb.crd.service.SolicitudPrestamoService;
@@ -43,6 +44,7 @@ import com.saa.ejb.crd.service.dto.SolicitudDtos.Alerta;
 import com.saa.ejb.crd.service.dto.SolicitudDtos.AnteriorResumen;
 import com.saa.ejb.crd.service.dto.SolicitudDtos.AporteResumen;
 import com.saa.ejb.crd.service.dto.SolicitudDtos.CifraEstado;
+import com.saa.ejb.crd.service.dto.SolicitudDtos.ComportamientoPago;
 import com.saa.ejb.crd.service.dto.SolicitudDtos.ComiteSolicitud;
 import com.saa.ejb.crd.service.dto.SolicitudDtos.EvaluacionGarante;
 import com.saa.ejb.crd.service.dto.SolicitudDtos.EvaluacionSolicitud;
@@ -113,6 +115,9 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
 
     @EJB
     private DetallePrestamoDaoService detallePrestamoDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.PagoPrestamoDaoService pagoPrestamoDaoService;
 
     @EJB
     private EntidadDaoService entidadDaoService;
@@ -1129,6 +1134,8 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             p.totalAportes = redondear(p.totalAportes);
             p.prestamosVigentes = prestamosDe(e.getCodigo(), true);
             p.prestamosCancelados = prestamosDe(e.getCodigo(), false);
+            p.comportamientoPago12 = comportamientoPago(e.getCodigo(), 12);
+            p.comportamientoPago24 = comportamientoPago(e.getCodigo(), 24);
             for (SolicitudPrestamo previa : solicitudDao.selectByEntidad(e.getCodigo())) {
                 if (previa.getCodigo().equals(s.getCodigo())) {
                     continue;
@@ -1185,6 +1192,82 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             lista.add(r);
         }
         return lista;
+    }
+
+    /** Días después del vencimiento que aún cuentan «a tiempo»: Petro descuenta a fin de mes. Propiedad {@code saa.crd.comportamientoPago.diasGracia} (por defecto 5). */
+    private static int diasGracia() {
+        try {
+            return Integer.parseInt(System.getProperty("saa.crd.comportamientoPago.diasGracia", "5").trim());
+        } catch (NumberFormatException e) {
+            return 5;
+        }
+    }
+
+    /**
+     * Cuántas de las cuotas que vencieron en los últimos {@code meses} meses (de todos sus préstamos desembolsados) se pagaron a
+     * tiempo, con atraso o siguen impagas. La fecha de pago es la del último pago vigente (PGPR) de la cuota.
+     */
+    private ComportamientoPago comportamientoPago(Long idEntidad, int meses) throws Throwable {
+        ComportamientoPago c = new ComportamientoPago();
+        c.ventanaMeses = meses;
+        c.diasGracia = diasGracia();
+        LocalDate hoy = LocalDate.now();
+        long sumaAtraso = 0L;
+        long conAtraso = 0L;
+        List<Prestamo> prestamos = prestamoDaoService.selectByEntidad(idEntidad);
+        if (prestamos != null) {
+            for (Prestamo p : prestamos) {
+                if (p.getIdEstado() == null || EstadoPrestamo.esNoDesembolsado(p.getIdEstado())) {
+                    continue;
+                }
+                for (DetallePrestamo cuota : detallePrestamoDaoService.selectByPrestamo(p.getCodigo())) {
+                    if (cuota.getNumeroCuota() == null || cuota.getNumeroCuota() < 1.0 || cuota.getFechaVencimiento() == null) {
+                        continue;
+                    }
+                    LocalDate vencimiento = cuota.getFechaVencimiento().toLocalDate();
+                    if (!ReglaComportamientoPago.enVentana(vencimiento, hoy, meses)) {
+                        continue;
+                    }
+                    Long estado = cuota.getEstado();
+                    boolean pagada = estado != null && (estado == com.saa.rubros.EstadoCuotaPrestamo.PAGADA
+                        || estado == com.saa.rubros.EstadoCuotaPrestamo.CANCELADA_ANTICIPADA);
+                    LocalDate ultimoPago = null;
+                    if (pagada) {
+                        List<com.saa.model.crd.PagoPrestamo> pagos = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
+                        if (pagos != null) {
+                            for (com.saa.model.crd.PagoPrestamo pago : pagos) {
+                                if (pago.getFecha() != null && (ultimoPago == null || pago.getFecha().toLocalDate().isAfter(ultimoPago))) {
+                                    ultimoPago = pago.getFecha().toLocalDate();
+                                }
+                            }
+                        }
+                    }
+                    String clase = ReglaComportamientoPago.clasifica(vencimiento, pagada, ultimoPago, hoy, c.diasGracia);
+                    if (clase == null) {
+                        continue;
+                    }
+                    c.cuotasEnVentana++;
+                    if (ReglaComportamientoPago.A_TIEMPO.equals(clase)) {
+                        c.aTiempo++;
+                    } else if (ReglaComportamientoPago.ATRASADA_PAGADA.equals(clase)) {
+                        c.atrasadasPagadas++;
+                    } else if (ReglaComportamientoPago.VENCIDA_IMPAGA.equals(clase)) {
+                        c.vencidasImpagas++;
+                    } else {
+                        c.sinFechaDePago++;
+                    }
+                    long dias = ReglaComportamientoPago.diasDeAtraso(clase, vencimiento, ultimoPago, hoy);
+                    if (dias > 0) {
+                        sumaAtraso += dias;
+                        conAtraso++;
+                        c.maximoDiasDeAtraso = Math.max(c.maximoDiasDeAtraso, dias);
+                    }
+                }
+            }
+        }
+        c.porcentajeATiempo = ReglaComportamientoPago.porcentajeATiempo(c.aTiempo, c.atrasadasPagadas, c.vencidasImpagas);
+        c.diasPromedioDeAtraso = conAtraso == 0 ? 0.0 : Math.round(sumaAtraso * 100.0 / conAtraso) / 100.0;
+        return c;
     }
 
     /** Cuántos préstamos vivos tienen a este partícipe como garante activo (de las solicitudes aprobadas y de los préstamos). */

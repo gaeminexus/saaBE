@@ -432,6 +432,7 @@ public class NivelAprobacionServiceImpl implements NivelAprobacionService {
             fila.setCodigo(nivel.getCodigo());
             fila.setOrden(nivel.getOrden());
             fila.setNombre(nivel.getNombre());
+            fila.setComite(com.saa.ejb.crd.service.ReglaSolicitud.esNivelComite(nivel.getEsComite()));
             for (UsuarioNivelAprobacion habilitado : usuarioNivelDao.selectActivosByNivel(nivel.getCodigo())) {
                 ReglaAprobacionCompleta.UsuarioNivel usuario = new ReglaAprobacionCompleta.UsuarioNivel();
                 usuario.setCodigo(habilitado.getCodigo());
@@ -698,7 +699,7 @@ public class NivelAprobacionServiceImpl implements NivelAprobacionService {
             return false;
         }
         for (ReglaAprobacionCompleta.Nivel nivel : armar(resolucion.regla).getNiveles()) {
-            if (com.saa.ejb.crd.service.ReglaSolicitud.esNivelComite(nivel.getNombre())) {
+            if (nivel.isComite()) {
                 for (ReglaAprobacionCompleta.UsuarioNivel habilitado : nivel.getUsuarios()) {
                     if (habilitado.getIdUsuario().equals(idUsuario)) {
                         return true;
