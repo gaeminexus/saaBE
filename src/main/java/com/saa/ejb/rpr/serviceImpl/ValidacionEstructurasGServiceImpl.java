@@ -94,7 +94,10 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
             regla(obs, d, "G46", "CG46", ObservacionValidacionG.ERROR,
                     "Sujeto que no consta en la G45 (ni en esta ni en una G45 presentada antes): la Super la rechaza con «Identificación no reportada en G45»",
                     "not (" + enG45 + " exists (select 1 from RPR.SG45 s where s.SG45IDSJ = x.CG46IDSJ and (s.SG45ORGN in ('HM45', 'CONFIRMADO')"
-                            + " or (s.SG45ORGN in ('EJECUCION', 'PENDIENTE') and s.SG45PRDO < " + periodo + "))))",
+                            // N-11 (d): con saa.rpr.g45PendienteRequiereAcuse solo cuentan HM45 y CONFIRMADO (igual que SujetoReportadoG45).
+                            + (com.saa.model.rpr.SujetoReportadoG45.pendienteRequiereAcuse() ? ""
+                                    : " or (s.SG45ORGN in ('EJECUCION', 'PENDIENTE') and s.SG45PRDO < " + periodo + ")")
+                            + "))",
                     "x.CG46NMOP");
         }
         // ---- G47 ----
@@ -171,6 +174,8 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
         }
         // ---- L-3 (28-nov-2026): reglas (a)–(e), todas en ERROR: la validación bloquea la presentación ----
         reglasL3(obs, d, dAnt);
+        // ---- N-11 (28-nov-2026): reglas (b), (c) y (e), todas en ERROR ----
+        reglasN11(obs, d, dAnt, periodo);
         // ---- G51 ----
         if (d.containsKey("G46")) {
             String enG51 = d.containsKey("G51") ? "exists (select 1 from RPR.CG51 w where w.CG51EJRD = " + d.get("G51") + " and w.CG51NMOP = x.CG46NMOP)" : "1 = 0";
@@ -398,6 +403,75 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
             regla(obs, d, "G46", "CG46", ObservacionValidacionG.ERROR, "Alta de la G46 que no está en la G48 de este mes",
                     "not exists (select 1 from RPR.CG48 g where g.CG48EJRD = " + d.get("G48") + " and g.CG48NMOP = x.CG46NMOP)" + enG49,
                     "x.CG46NMOP");
+        }
+    }
+
+    /**
+     * N-11: (b) sujeto que salió de la G42 sin pasar a la G43 ni a la G44; (c) G49 contra las G49 ya presentadas; (e) caracteres fuera de
+     * ASCII en las columnas de texto. Controles, no cambian lo que se genera: van en ERROR y sin propiedad.
+     */
+    @SuppressWarnings("unchecked")
+    private void reglasN11(List<ObservacionValidacionG> obs, Map<String, Long> d, Map<String, Long> dAnt, long periodo) {
+        System.out.println("Ingresa al metodo reglasN11 con estructuras: " + d.keySet());
+        // (b) G44 <-> G42: estaba en la G42 del mes anterior y ya no esta en la G42, la G43 ni la G44 de este mes.
+        if (d.containsKey("G42") && dAnt.containsKey("G42")) {
+            String enG43 = d.containsKey("G43")
+                    ? " and not exists (select 1 from RPR.CG43 c where c.CG43EJRD = " + d.get("G43") + " and c.CG43IDPR = a.CG42IDPR)" : "";
+            String enG44 = d.containsKey("G44")
+                    ? " and not exists (select 1 from RPR.CG44 j where j.CG44EJRD = " + d.get("G44") + " and j.CG44IDJB = a.CG42IDPR)" : "";
+            reglaDesde(obs, "G42", ObservacionValidacionG.ERROR,
+                    "Sujeto que salió de la G42 (estaba en la del mes anterior) y no está en la G43 ni en la G44 de este mes",
+                    " from RPR.CG42 a where a.CG42EJRD = " + dAnt.get("G42")
+                            + " and not exists (select 1 from RPR.CG42 b where b.CG42EJRD = " + d.get("G42") + " and b.CG42IDPR = a.CG42IDPR)"
+                            + enG43 + enG44,
+                    "(select min(e.ENTDCDGO) from CRD.ENTD e where e.ENTDNMID = a.CG42IDPR)");
+        }
+        // (c) la G49 de esta ejecucion no repite una cancelacion ya presentada: en el historico HM49 (G49 presentadas) o en la
+        // CG49 de una ejecucion COMPLETA (estado 3) de un periodo anterior.
+        if (d.containsKey("G49")) {
+            regla(obs, d, "G49", "CG49", ObservacionValidacionG.ERROR,
+                    "Operación cancelada que ya se canceló en una G49 presentada antes",
+                    "(exists (select 1 from RPR.HM49 h where trim(h.HM49NMOP) = trim(x.CG49NMOP))"
+                            + " or exists (select 1 from RPR.CG49 p join RPR.EJRD pj on pj.EJRDCDGO = p.CG49EJRD"
+                            + " join RPR.EJRC pc on pc.EJRCCDGO = pj.EJRCCDGO"
+                            + " where trim(p.CG49NMOP) = trim(x.CG49NMOP) and pc.EJRCESTD = 3"
+                            + " and pc.EJRCANOO * 100 + pc.EJRCMESS < " + periodo + "))",
+                    "x.CG49NMOP");
+        }
+        // (e) formato: cualquier caracter fuera del ASCII imprimible (incluido el tabulador) rompe el TXT. Una observacion por estructura y columna.
+        for (String g : ESTRUCTURAS_NUMERICAS) {
+            if (!d.containsKey(g)) continue;
+            String tabla = "C" + g;
+            List<Object[]> cols = em.createNativeQuery("select COLUMN_NAME, DATA_TYPE from ALL_TAB_COLUMNS"
+                    + " where OWNER = 'RPR' and TABLE_NAME = :t order by COLUMN_ID").setParameter("t", tabla).getResultList();
+            boolean tieneNmop = false;
+            for (Object[] c : cols) if ((tabla + "NMOP").equals(String.valueOf(c[0]))) tieneNmop = true;
+            String ejemplo = ejemploDe(g, tabla, tieneNmop);
+            for (Object[] c : cols) {
+                String col = String.valueOf(c[0]);
+                String tipo = String.valueOf(c[1]);
+                if (!("VARCHAR2".equals(tipo) || "CHAR".equals(tipo)) || !col.matches("[A-Z0-9_]+")) continue;
+                String condicion = "REGEXP_LIKE(x." + col + ", '[^ -~]')";
+                if (ejemplo != null) {
+                    regla(obs, d, g, tabla, ObservacionValidacionG.ERROR, "Carácter fuera de ASCII en " + col, condicion, ejemplo);
+                } else {
+                    reglaSinEjemplos(obs, g, ObservacionValidacionG.ERROR, "Carácter fuera de ASCII en " + col,
+                            " from RPR." + tabla + " x where x." + tabla + "EJRD = " + d.get(g) + " and " + condicion);
+                }
+            }
+        }
+    }
+
+    /** Ejemplo (operacion o codigo de entidad) de las filas de una estructura, o null si no hay una columna de identificacion. */
+    private static String ejemploDe(String g, String tabla, boolean tieneNmop) {
+        if (tieneNmop) return "x." + tabla + "NMOP";
+        switch (g) {
+            case "G41": return ENTIDAD_41;
+            case "G45": return ENTIDAD_45;
+            case "G42": return "(select min(e.ENTDCDGO) from CRD.ENTD e where e.ENTDNMID = x.CG42IDPR)";
+            case "G43": return "(select min(e.ENTDCDGO) from CRD.ENTD e where e.ENTDNMID = x.CG43IDPR)";
+            case "G44": return "(select min(e.ENTDCDGO) from CRD.ENTD e where e.ENTDNMID = x.CG44IDJB)";
+            default: return null;
         }
     }
 
