@@ -1,6 +1,6 @@
 # Módulo de solicitudes de préstamo: separar la solicitud del préstamo
 
-**omen-saa-1-arb · 2026-11-29 · estado: DISEÑO, pendiente de aprobación del líder.**
+**omen-saa-1-arb · 2026-11-29 · estado: APROBADO por el líder el 2026-11-29 (§10 y §11 completos).**
 
 Sale a producción **después de la fusión de bases**. Mientras dure el cuadre, todo lo del cuadre va primero:
 este frente se pausa cada vez que el cuadre pida algo.
@@ -236,7 +236,7 @@ idéntico al centavo.
 **La rama:** `omen1-solicitudes`, que sale de `origin/ear/siguiente` y **no entra en ningún EAR del cuadre**. Se
 rebasa sobre lo que corra producción después de la fusión.
 
-## 10. Lo que necesita el visto bueno del líder
+## 10. Visto bueno del líder — APROBADO 2026-11-29, los tres puntos como se recomiendan
 
 1. **Autorizar las tablas `CRD.SLPR`, `CRD.SLDT` y `CRD.SLEV`**, más la columna `SLPRCDGO` en los hijos. Hoy
    están solo reservadas.
@@ -269,3 +269,45 @@ Transitorio PRO-CRE-001. **Crédito recomienda que toda reestructuración vaya a
 El literal g (capacidad del deudor y del garante) vale para **toda novación**, así que la foto de la evaluación
 del deudor y de los garantes se exige en las operaciones 2 y 3. La regla de que «toda excepción va al Comité»
 (PRO-CRE-001) se aplica a cualquier solicitud, no solo a las reestructuraciones.
+
+## 12. La pantalla del comité: requisito del líder (2026-11-29)
+
+> «La pantalla de revisión del comité debe mostrar, de forma fácil, amigable, intuitiva y muy moderna, **toda** la
+> información que el sistema ya tenga y que se requiera para decidir: la solicitud, la información del partícipe,
+> los documentos, etc.»
+
+Es la pantalla más importante del módulo, porque es la que se proyecta en la sesión. Es de solo lectura y no tiene
+botones de decisión: la decisión la registra el usuario designado desde la bandeja (§11.1).
+
+### 12.1 Qué tiene que mostrar (todo lo que ya existe en el sistema)
+
+| Bloque | Contenido | De dónde sale |
+|---|---|---|
+| Encabezado fijo | Número de solicitud, operación (nueva / novación / reestructuración, con un distintivo de color), producto, monto, plazo, tasa, cuota, estado, nivel en el que está, días en trámite, y un **semáforo de alertas** (capacidad que no alcanza, requisito faltante, excepción pedida, informe legal pendiente) | `SLPR`, `SLEV`, la evaluación |
+| Partícipe | Ficha: antigüedad, estado, filial o empresa, edad, condición (activo/jubilado), contacto. **Aportes**: saldo por tipo e historial. **Préstamos**: los vigentes y los cancelados, con su saldo, cuota, días de mora y calificación. **Comportamiento de pago**: cuotas pagadas a tiempo contra atrasadas en los últimos 12/24 meses. **Solicitudes anteriores** y su resultado | `ENTD`, `APRT`, `PRST`/`DTPR` vivos, `SLPR` |
+| Capacidad de pago y cupo | Ingresos, descuentos, endeudamiento, cuota nueva, la relación cuota/ingreso contra el límite, y el cupo por aportes, en **gráficos simples** (barra de capacidad usada, medidor). Si es novación o reestructuración: cómo queda la deuda **antes y después** | La foto de `evaluarOtorgamiento` guardada en la solicitud |
+| Operación que se cancela | Para novación o reestructuración: la operación original, el saldo de capital, los intereses y la mora pendientes, y la forma de pago de los intereses (§11.1) | `PRST`/`DTPR` de la operación original |
+| Garantes | Por garante: ficha resumida, su propia capacidad de pago (literal g), sus préstamos vigentes y de cuántas otras operaciones ya es garante | `GRPR`, la evaluación del garante |
+| Garantía real | Para prendario o hipotecario: el bien, el valor de avalúo, el valor asegurado, la cobertura sobre el monto y el **informe legal** (vigente / cubre el monto) | `PRST`/`SLPR`, `ADJN` |
+| Tabla simulada | Tabla de amortización con un resumen arriba (total de intereses, de seguro y fecha de la última cuota), plegable | `SLDT` |
+| Documentos | Requisitos con una marca de cumplido / faltante, y **visor de documentos dentro de la misma pantalla** (PDF e imagen) sin descargar | `RQPR`, `ADJN` |
+| Seguimiento | Línea de tiempo: ingreso, envíos, devoluciones, decisión de cada nivel con usuario, fecha, acta y comentario | `SLEV`, `APPR` |
+| Perfil económico | Lo que ya registra `PREC`, presentado legible | `PREC` |
+
+Si el sistema tiene un dato que sirve para decidir y no está en esta lista, **va igual**. Esta tabla es el mínimo.
+El FE y el BE la completan al medir.
+
+### 12.2 Cómo tiene que verse
+
+- **Moderna:** tarjetas con jerarquía clara, cifras grandes para lo que decide (monto, cuota, capacidad usada),
+  gráficos simples, íconos y colores con significado (verde cumple, ámbar a revisar, rojo bloquea). Sin tablas
+  densas de entrada: el detalle se despliega a pedido.
+- **Pensada para proyectar:** se lee a distancia (letra grande, buen contraste), tiene **modo presentación** a
+  pantalla completa y respeta el tema claro y oscuro.
+- **Navegación de la sesión:** la lista de solicitudes de la agenda del día a un costado, con anterior y siguiente
+  (teclado), y la posición («3 de 8»).
+- **Rápida:** un solo endpoint agregado (`GET /slpr/comite/{id}`) devuelve todo. Los documentos se cargan a
+  pedido.
+- **Seguridad:** es solo lectura, para los usuarios de los niveles de aprobación y del comité, y no muestra la
+  cédula completa en el modo presentación.
+- **Con el FE:** el agente propone primero un boceto (captura o maqueta) y el líder lo aprueba antes de construirla.

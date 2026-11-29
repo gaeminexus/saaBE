@@ -619,9 +619,9 @@ su DDL. La columna **Estado** lo dice; **`reservada` no es `autorizada`**.
 | `MVIC` | Libro de movimientos por cuota: provision, devengo y clasificacion del cierre, y sus reversos por cobro | CRD (`omen-saa-1`) | **autorizada por el usuario 2026-10-05**; DDL `crd/sql/309` |
 | `DVPR` | Devolución de saldo de anticipos de un proveedor (cabecera = el depósito) | PGS (`omen-saa-2`) | **autorizada por el usuario 2026-10-01**; DDL en `cxp/sql/e2-78`, sin correr. Verificada libre en `model/` (`DVAP` estaba ocupada) |
 | `DDPR` | Detalle de la devolución: cuánto devuelve cada anticipo (`PGS.ANTP`) | PGS (`omen-saa-2`) | **autorizada por el usuario 2026-10-01**; DDL en `cxp/sql/e2-78`, sin correr |
-| `SLPR` | Solicitud de préstamo (cabecera; la solicitud deja de vivir en `PRST`) | CRD (`omen-saa-1`) | **reservada 2026-11-29**, NO autorizada todavía; diseño `crd/DISENO-MODULO-SOLICITUDES.md`, DDL futuro `crd/sql/427` |
-| `SLDT` | Tabla de amortización simulada de la solicitud (no es cartera) | CRD (`omen-saa-1`) | **reservada 2026-11-29**, NO autorizada; `crd/sql/427` |
-| `SLEV` | Seguimiento de la solicitud (cambios de estado y decisiones, con usuario y fecha) | CRD (`omen-saa-1`) | **reservada 2026-11-29**, NO autorizada; `crd/sql/427` |
+| `SLPR` | Solicitud de préstamo (cabecera; la solicitud deja de vivir en `PRST`) | CRD (`omen-saa-1`) | **autorizada por el usuario 2026-11-29**; diseño `crd/DISENO-MODULO-SOLICITUDES.md`, DDL futuro `crd/sql/427` |
+| `SLDT` | Tabla de amortización simulada de la solicitud (no es cartera) | CRD (`omen-saa-1`) | **autorizada por el usuario 2026-11-29**; `crd/sql/427` |
+| `SLEV` | Seguimiento de la solicitud (cambios de estado y decisiones, con usuario y fecha) | CRD (`omen-saa-1`) | **autorizada por el usuario 2026-11-29**; `crd/sql/427` |
 
 ### Propuestos para los frentes nuevos — **verificar antes de usar**
 
