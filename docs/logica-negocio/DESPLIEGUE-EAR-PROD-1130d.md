@@ -107,3 +107,23 @@ Todas nacen **apagadas** (o sin valor) y se encienden una por una, después de l
    - vista previa al anular y al abonar (D11/D16);
    - acuerdo con aportes del garante (D15);
    - Q01 y el paquete .zip (I30).
+
+## 6. prod-1130e: prod-1130d + destino elegible del pago de más
+
+- **saaBE:** `ear/prod-1130e` = `b5184757` (= `ear/siguiente`). **saaFE:** `main` = `400358c`.
+- **Carpeta:** `F:\ears\asoprep\prod-1130e\`. SHA-256: EAR `E424F1D2…47760F7`, saaBE.war `6117573B…16DFE90BF`, SaaFE.war `EF511EE8…51657D398`.
+- **Verificado:** `mvn -q compile` y 54 suites en verde; `ng build --configuration production` sin errores. Nada contra Oracle.
+
+**Qué agrega** (pedido del líder del 29-nov): cuando un partícipe paga de más, Crédito elige si se **devuelve** (pasivo 2.3.01.15.04, línea 61 de la plantilla 21, con orden de pago a Tesorería), se aplica a la **siguiente cuota** (motor) o va a **aportes** (cesantía o jubilación, sin devengo, solo de un tipo que el partícipe tenga).
+- **Parte 1, cobros CBCR** (`saa.cobros.destinoExcedente`): línea DEVOLUCION y aporte sin devengo; diálogo con las tres opciones cuando el monto supera lo exigible; el reverso anula la orden si no está pagada y se rechaza si ya se pagó. Origen de pago `CRD_DEVOLUCION_COBRO`.
+- **Parte 2, carga Petro** (`saa.petro.destinoAntesDeCascada`): con destino devolver o aportes, el motor recibe solo lo exigible del mes y el resto va al destino; novedad bloqueante si el destino no aplica nada.
+- **Parte 3, D18** (`saa.petro.descuentoIndebido.tresDestinos`): las dos marcas con las tres formas; el pago de más ya no es cuenta por cobrar (líneas 62 y 63 retiradas); valor contra lo sin aplicar; anular la marca y reproceso. Origen de pago `CRD_DEVOL_DESCUENTO_FILA`.
+
+**Scripts nuevos o cambiados** (`scripts\LEEME.txt`):
+- **Obligatorios antes del WAR:** `05b_424` (CRD.DCBC) y `05c_425` (CRD.PXCA, después del `05_422`).
+- **`17_423` cambió:** ahora es solo de lectura. Si en la regresión de prod-1130d se corrió la versión vieja, las líneas 62 y 63 quedan sin uso.
+- **Solo lectura:** `24_426` (Petro y D18) y `25_e2-124` (CBCR): comparar apagado contra encendido.
+
+**Prueba adicional del cuadre:** los casos sintéticos del pedido (cuota de 120 = 100 + 20; depósito de 200 con devolución, siguiente cuota y aporte; Petro PH 230 con exigible 120 en los tres destinos; AH 70 con esperado 50; D18 de 30,00 y de 30,01) y, con las tres propiedades apagadas, un cobro y una carga de referencia idénticos al centavo.
+
+**Fuera de alcance:** el excedente devuelto D-010 del reproceso, la re-aplicación del DSSB en el reproceso, y una fila de devolución en el comprobante del cobro.
