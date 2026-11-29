@@ -119,6 +119,15 @@ public interface ProcesoLoteCxpService {
     void registrarLote(Long idCargaTxt, Long idEmpresa, Long idUsuario);
 
     /**
+     * N-8 (b2): igual que {@link #registrarLote(Long, Long, Long)}, con un centro de costo que se aplica a TODOS los documentos del lote
+     * (un documento con otro centro se registra solo). {@code null} = sin centro: con la propiedad {@code saa.cxp.centroCostoObligatorio}
+     * encendida, los documentos cuyas lineas lo necesitan quedan con error.
+     *
+     * @param idCentroCosto : Centro de costo (activo y de movimiento), o null
+     */
+    void registrarLote(Long idCargaTxt, Long idEmpresa, Long idUsuario, Long idCentroCosto);
+
+    /**
      * Estado de la carga para la pantalla (§6.3). Sirve a los dos lotes: el tipo
      * lo dice {@code tipoLote}, y es null cuando no hay ninguno corriendo.
      *

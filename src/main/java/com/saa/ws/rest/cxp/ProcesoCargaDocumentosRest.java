@@ -50,6 +50,8 @@ public class ProcesoCargaDocumentosRest {
 
     @EJB private ProcesoCargaDocumentosService procesoCargaDocumentosService;
     @EJB private ProcesoLoteCxpService         procesoLoteCxpService;
+    /** N-8 (b): valida el centro de costo elegido (activo y de movimiento). */
+    @EJB private com.saa.ejb.cnt.service.CentroCostoService centroCostoService;
     @EJB private ClasificacionProductosLoteService clasificacionProductosLoteService;
     @EJB private GrupoProductoPagoDaoService   grupoProductoPagoDaoService;
     @EJB private FileService                   fileService;
@@ -398,10 +400,21 @@ public class ProcesoCargaDocumentosRest {
                         : ("1".equals(v.toString()) || "true".equalsIgnoreCase(v.toString()));
             }
 
-            Map<String, Object> resultado = procesoCargaDocumentosService
-                    .registrarDocumentoBD(idDocumentoCxp, idEmpresa, idUsuario,
-                            esIntermediario, idProductoIntermediario, observacionAdicional,
-                            esSeguro, null);
+            // N-8 (b2): centro de costo del documento. Siempre se fija el contexto (aunque sea nulo): con la propiedad encendida el
+            // asiento rechaza si una linea que maneja centro queda sin el.
+            Long idCentroCosto = (params.get("idCentroCosto") != null && !params.get("idCentroCosto").toString().trim().isEmpty())
+                    ? Long.valueOf(params.get("idCentroCosto").toString()) : null;
+            centroCostoService.validarSeleccionable(idCentroCosto);
+            Map<String, Object> resultado;
+            com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto);
+            try {
+                resultado = procesoCargaDocumentosService
+                        .registrarDocumentoBD(idDocumentoCxp, idEmpresa, idUsuario,
+                                esIntermediario, idProductoIntermediario, observacionAdicional,
+                                esSeguro, null);
+            } finally {
+                com.saa.ejb.cnt.util.ContextoCentroCosto.limpiar();
+            }
 
             // Bloqueantes (productos sin clasificar, tipo asiento no configurado, etc.)
             if (Boolean.TRUE.equals(resultado.get("pendienteClasificacion"))) {
@@ -416,6 +429,10 @@ public class ProcesoCargaDocumentosRest {
         			.entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
         			.type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            if (com.saa.ejb.cnt.util.CentroCostoException.esDe(e)) {
+                // N-8 (b): centro de costo obligatorio o invalido -> 400 con el texto tal cual.
+                return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            }
             java.util.Map<String, Object> error = new java.util.HashMap<>();
             error.put("error", e.getMessage());
             error.put("tipo", "ERROR_REGISTRO");
@@ -757,8 +774,18 @@ public class ProcesoCargaDocumentosRest {
                         .entity(errorMap("El campo 'productosConGrupo' es obligatorio y no puede estar vacío"))
                         .type(MediaType.APPLICATION_JSON).build();
 
-            Map<String, Object> resultado = procesoCargaDocumentosService
-                    .crearProductosYRegistrar(idDocumentoCxp, idEmpresa, idUsuario, productosConGrupo);
+            // N-8 (b2): igual que registrarBD (contabiliza el mismo asiento).
+            Long idCentroCosto = (params.get("idCentroCosto") != null && !params.get("idCentroCosto").toString().trim().isEmpty())
+                    ? Long.valueOf(params.get("idCentroCosto").toString()) : null;
+            centroCostoService.validarSeleccionable(idCentroCosto);
+            Map<String, Object> resultado;
+            com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto);
+            try {
+                resultado = procesoCargaDocumentosService
+                        .crearProductosYRegistrar(idDocumentoCxp, idEmpresa, idUsuario, productosConGrupo);
+            } finally {
+                com.saa.ejb.cnt.util.ContextoCentroCosto.limpiar();
+            }
 
             return Response.status(Response.Status.OK)
                     .entity(resultado).type(MediaType.APPLICATION_JSON).build();
@@ -768,6 +795,9 @@ public class ProcesoCargaDocumentosRest {
         			.entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
         			.type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            if (com.saa.ejb.cnt.util.CentroCostoException.esDe(e)) {
+                return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                     .entity(errorMap("Error al crear productos y registrar: " + e.getMessage()))
                     .type(MediaType.APPLICATION_JSON).build();
@@ -977,6 +1007,10 @@ public class ProcesoCargaDocumentosRest {
             Long idUsuario = Long.valueOf(params.get("idUsuario").toString());
             // U-3: el lote corre en un hilo aparte; el usuario se valida ANTES de lanzarlo (si no, el fallo se perdería en el hilo).
             usuarioValidacionService.validarPorId(idUsuario);
+            // N-8 (b2): un solo centro para TODOS los documentos del lote; se valida antes de lanzar el hilo.
+            Long idCentroCosto = (params.get("idCentroCosto") != null && !params.get("idCentroCosto").toString().trim().isEmpty())
+                    ? Long.valueOf(params.get("idCentroCosto").toString()) : null;
+            centroCostoService.validarSeleccionable(idCentroCosto);
 
             Map<String, Object> arranque = procesoLoteCxpService.reservarRegistroLote(idCargaTxt);
             if (Boolean.TRUE.equals(arranque.get("conflicto")))
@@ -988,7 +1022,7 @@ public class ProcesoCargaDocumentosRest {
             // Por el proxy del EJB, que es lo que hace que corra de verdad en
             // segundo plano. Un this.registrarLote(...) sería síncrono y la
             // petición se quedaría colgada los minutos que tarde el lote.
-            procesoLoteCxpService.registrarLote(idCargaTxt, idEmpresa, idUsuario);
+            procesoLoteCxpService.registrarLote(idCargaTxt, idEmpresa, idUsuario, idCentroCosto);
 
             return Response.status(Response.Status.ACCEPTED)
                     .entity(arranque).type(MediaType.APPLICATION_JSON).build();
@@ -1002,6 +1036,9 @@ public class ProcesoCargaDocumentosRest {
             // Si ya se había reservado hay que soltar la carga, o queda trabada:
             // el lote que la liberaría no llegó a arrancar.
             if (reservado) procesoLoteCxpService.liberarLote(idCargaTxt);
+            if (com.saa.ejb.cnt.util.CentroCostoException.esDe(e)) {
+                return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                     .entity(errorMap("Error al iniciar el registro del lote: " + e.getMessage()))
                     .type(MediaType.APPLICATION_JSON).build();

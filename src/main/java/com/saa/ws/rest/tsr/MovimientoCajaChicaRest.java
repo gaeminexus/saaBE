@@ -45,6 +45,10 @@ public class MovimientoCajaChicaRest {
     @EJB
     private MovimientoCajaChicaService movimientoCajaChicaService;
 
+    /** N-8 (b): valida el centro de costo elegido (activo y de movimiento). */
+    @EJB
+    private com.saa.ejb.cnt.service.CentroCostoService centroCostoService;
+
     @Context
     private UriInfo context;
 
@@ -180,9 +184,18 @@ public class MovimientoCajaChicaRest {
                 }
             }
 
-            MovimientoCajaChica resultado = movimientoCajaChicaService.registrarGasto(idCaja, fecha, valor,
-                    descripcion, observacion, idProducto, idTitular, numeroDocumento, idUsuario,
-                    idFacturaCompra, idLiquidacionCompra);
+            // N-8 (b2): centro de costo del gasto; siempre se fija el contexto (aunque sea nulo).
+            Long idCentroCosto = toLong(datos.get("idCentroCosto"));
+            centroCostoService.validarSeleccionable(idCentroCosto);
+            MovimientoCajaChica resultado;
+            com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto);
+            try {
+                resultado = movimientoCajaChicaService.registrarGasto(idCaja, fecha, valor,
+                        descripcion, observacion, idProducto, idTitular, numeroDocumento, idUsuario,
+                        idFacturaCompra, idLiquidacionCompra);
+            } finally {
+                com.saa.ejb.cnt.util.ContextoCentroCosto.limpiar();
+            }
             return Response.status(Response.Status.CREATED).entity(resultado)
                     .type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {

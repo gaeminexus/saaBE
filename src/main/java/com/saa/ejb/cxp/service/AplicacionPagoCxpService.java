@@ -490,4 +490,15 @@ public interface AplicacionPagoCxpService extends EntityService<AplicacionPagoCx
 	 */
 	Object resolverDocumentoSustentoPorTipo(String tipoDocReten, String numeroDocumento,
 			Long idTitular, Long idEmpresa) throws Throwable;
+
+	/**
+	 * N-8 (c): el sustento tributario SRI (Tabla 5 del ATS) que {@code SustentoTributarioService} le dejo guardado al documento sustento de
+	 * una retencion: {@code FCTCCSUS} de la factura de compra o {@code LQCCCSUS} de la liquidacion, el que resuelve
+	 * {@link #resolverDocumentoSustentoPorTipo}. Corre en su propia transaccion (REQUIRES_NEW) y ABSORBE todo error devolviendo
+	 * {@code null}: el resolutor lanza una excepcion de aplicacion con rollback cuando no encuentra el documento, y esa marca no debe llegar a
+	 * la transaccion que genera el XML de la retencion.
+	 *
+	 * @return el sustento guardado (dos digitos) o {@code null} si el documento no se ubica, es de un tipo que no lo guarda o esta vacio
+	 */
+	String sustentoDelDocumentoSustento(String tipoDocReten, String numeroDocumento, Long idTitular, Long idEmpresa);
 }

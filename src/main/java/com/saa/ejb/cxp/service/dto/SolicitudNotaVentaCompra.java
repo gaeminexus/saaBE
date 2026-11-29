@@ -221,6 +221,20 @@ public class SolicitudNotaVentaCompra {
         this.detalles = detalles;
     }
 
+    /**
+     * N-8 (b2): centro de costo del documento (activo y de movimiento). Se aplica a las lineas del asiento cuya cuenta maneja centro de
+     * costo. Opcional; con {@code saa.cxp.centroCostoObligatorio} encendida lo exige el asiento.
+     */
+    private Long idCentroCosto;
+
+    public Long getIdCentroCosto() {
+        return idCentroCosto;
+    }
+
+    public void setIdCentroCosto(Long idCentroCosto) {
+        this.idCentroCosto = idCentroCosto;
+    }
+
     public List<SolicitudNotaVentaCompraFormaPago> getFormasPago() {
         return formasPago;
     }

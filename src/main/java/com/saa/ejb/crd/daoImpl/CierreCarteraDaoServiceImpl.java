@@ -1132,8 +1132,8 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
                 + " JOIN   CRD.PRST p  ON p.PRSTCDGO = d.PRSTCDGO "
                 + " JOIN   CRD.PRDC pr ON pr.PRDCCDGO = p.PRDCCDGO "
                 + " LEFT JOIN (SELECT DTPRCDGO, "
-                + "        SUM(CASE WHEN LEAST(PGPRFCHA, NVL(PGPRFCRG, PGPRFCHA)) < :ancla THEN NVL(PGPRINPG,0) ELSE 0 END) pre, "
-                + "        SUM(CASE WHEN LEAST(PGPRFCHA, NVL(PGPRFCRG, PGPRFCHA)) >= :ancla AND LEAST(PGPRFCHA, NVL(PGPRFCRG, PGPRFCHA)) < :corteSig THEN NVL(PGPRINPG,0) ELSE 0 END) post "
+                + "        SUM(CASE WHEN " + ModoCorteCartera.fechaCobroSqlDevengo() + " < :ancla THEN NVL(PGPRINPG,0) ELSE 0 END) pre, "
+                + "        SUM(CASE WHEN " + ModoCorteCartera.fechaCobroSqlDevengo() + " >= :ancla AND " + ModoCorteCartera.fechaCobroSqlDevengo() + " < :corteSig THEN NVL(PGPRINPG,0) ELSE 0 END) post "
                 + "   FROM CRD.PGPR WHERE " + PAGO_VIGENTE + " GROUP BY DTPRCDGO) g ON g.DTPRCDGO = d.DTPRCDGO "
                 + " WHERE  " + CONCEDIDO_EN_CARTERA
                 + " AND    " + CUOTA_NO_ANULADA
@@ -1162,7 +1162,7 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
                 + " JOIN   CRD.PRST p  ON p.PRSTCDGO = d.PRSTCDGO "
                 + " JOIN   CRD.PRDC pr ON pr.PRDCCDGO = p.PRDCCDGO "
                 + " LEFT JOIN (SELECT DTPRCDGO, SUM(NVL(PGPRINPG,0)) post "
-                + "   FROM CRD.PGPR WHERE " + PAGO_VIGENTE + " AND LEAST(PGPRFCHA, NVL(PGPRFCRG, PGPRFCHA)) < :corteSig GROUP BY DTPRCDGO) g "
+                + "   FROM CRD.PGPR WHERE " + PAGO_VIGENTE + " AND " + ModoCorteCartera.fechaCobroSqlDevengo() + " < :corteSig GROUP BY DTPRCDGO) g "
                 + "        ON g.DTPRCDGO = d.DTPRCDGO "
                 + " WHERE  " + CONCEDIDO_EN_CARTERA
                 + " AND    p.PRSTFCHA >= :inicio "

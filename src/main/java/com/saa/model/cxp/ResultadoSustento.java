@@ -18,6 +18,8 @@ import java.time.LocalDate;
  *   <li>{@value #REGLA_CENTRO_SIN_CREDITO}: con IVA y centro de costo sin crédito → 02.</li>
  *   <li>{@value #REGLA_IVA_SIN_CENTRO}: con IVA y sin centro de costo en el asiento → 01 (regla del IVA
  *       de antes de D-126), con aviso.</li>
+ *   <li>{@value #REGLA_IVA_SIN_CENTRO_02}: con IVA y sin centro de costo, con la propiedad
+ *       {@code saa.sri.sustentoSinCentroCosto02} encendida → 02 (costo o gasto), con aviso (N-8 a).</li>
  *   <li>{@value #REGLA_IVA_SIN_PARAMETRO}: el rubro de los centros con crédito no existe → regla del IVA,
  *       con aviso.</li>
  * </ul>
@@ -32,6 +34,8 @@ public class ResultadoSustento implements Serializable {
     public static final String REGLA_CENTRO_SIN_CREDITO = "CENTRO_SIN_CREDITO";
     public static final String REGLA_IVA_SIN_CENTRO = "IVA_SIN_CENTRO";
     public static final String REGLA_IVA_SIN_PARAMETRO = "IVA_SIN_PARAMETRO";
+    /** N-8 (a): con IVA y sin centro de costo, con saa.sri.sustentoSinCentroCosto02 encendida: 02, con aviso. */
+    public static final String REGLA_IVA_SIN_CENTRO_02 = "IVA_SIN_CENTRO_02";
 
     /** FACTURA, LIQUIDACION, NOTA_CREDITO o NOTA_DEBITO (constantes de SustentoTributarioService). */
     private String tipoDocumento;

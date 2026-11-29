@@ -1611,6 +1611,24 @@ public class AplicacionPagoCxpServiceImpl implements AplicacionPagoCxpService {
 	}
 
 	@Override
+	@jakarta.ejb.TransactionAttribute(jakarta.ejb.TransactionAttributeType.REQUIRES_NEW)
+	public String sustentoDelDocumentoSustento(String tipoDocReten, String numeroDocumento, Long idTitular, Long idEmpresa) {
+		System.out.println("AplicacionPagoCxpService.sustentoDelDocumentoSustento - tipo: " + tipoDocReten);
+		try {
+			Object documento = resolverDocumentoSustentoPorTipo(tipoDocReten, numeroDocumento, idTitular, idEmpresa);
+			if (documento instanceof FacturaCompra) {
+				return ((FacturaCompra) documento).getSustentoTributario();
+			}
+			if (documento instanceof LiquidacionCompraCompra) {
+				return ((LiquidacionCompraCompra) documento).getSustentoTributario();
+			}
+		} catch (Throwable e) {
+			System.out.println("sustentoDelDocumentoSustento: no se ubico el documento sustento (" + e.getMessage() + ")");
+		}
+		return null;
+	}
+
+	@Override
 	public FacturaCompra resolverFacturaCompraPorNumero(String numeroDocumento, Long idTitular,
 			Long idEmpresa) throws Throwable {
 
