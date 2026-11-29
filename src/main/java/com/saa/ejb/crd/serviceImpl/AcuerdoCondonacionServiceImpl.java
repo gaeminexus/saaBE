@@ -98,6 +98,9 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
     private com.saa.ejb.crd.dao.TipoAporteDaoService tipoAporteDaoService;
 
     @EJB
+    private com.saa.ejb.crd.dao.EntidadDaoService entidadDaoService;
+
+    @EJB
     private com.saa.ejb.crd.service.ContabilizacionIndividualCreditoService contabilizacionIndividualCreditoService;
 
     @EJB
@@ -217,7 +220,25 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
         // persistir nada — ver validarSplitAportesDeposito.
         double valorPagarAportes = redondear(nvl(solicitud.getValorPagarAportes()));
         double valorPagarDeposito = redondear(nvl(solicitud.getValorPagarDeposito()));
-        validarSplitAportesDeposito(solicitud, prestamo.getEntidad(), totalPagar, valorPagarAportes,
+        // D15 (b) (P3-e1): con saa.acuerdo.vigentesYGarante los aportes pueden ser de un GARANTE registrado y activo de ESTE prestamo, con su documento de aceptacion; sin la propiedad, un idGarante se rechaza.
+        Entidad titularAportes = prestamo.getEntidad();
+        String errorGarante = com.saa.ejb.crd.service.ReglaAcuerdoGarante.errorDeSolicitud(solicitud.getIdGarante(), solicitud.getRutaDocumentoGarante(), valorPagarAportes,
+                TOLERANCIA, com.saa.ejb.crd.service.ReglaAcuerdoVigentes.activa());
+        if (errorGarante != null) {
+            throw new IncomeException(errorGarante);
+        }
+        if (solicitud.getIdGarante() != null) {
+            titularAportes = procesoPagoPrestamoService.validarGaranteParaAcuerdo(solicitud.getIdGarante(), solicitud.getRutaDocumentoGarante(), prestamo);
+            if (!com.saa.ejb.crd.service.ReglaAcuerdoGarante.aportesNoPasanDelPago(valorPagarAportes, totalPagar, TOLERANCIA)) {
+                throw new IncomeException("Los aportes del garante ($" + valorPagarAportes + ") no pueden pasar de lo que se paga en el acuerdo ($" + totalPagar + ").");
+            }
+            acuerdo.setIdGarante(solicitud.getIdGarante());
+            acuerdo.setIdEntidadTitularAportes(titularAportes.getCodigo());
+            acuerdo.setUsuarioAutorizaGarante(solicitud.getUsuario());
+            acuerdo.setFechaAutorizaGarante(LocalDateTime.now());
+            acuerdo.setRutaDocumentoGarante(solicitud.getRutaDocumentoGarante().trim());
+        }
+        validarSplitAportesDeposito(solicitud, titularAportes, totalPagar, valorPagarAportes,
                 valorPagarDeposito);
 
         acuerdo.setEmpresa(empresaDaoService.selectById(solicitud.getIdEmpresa(),
@@ -636,7 +657,7 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
             }
             String glosaAportes = "Acuerdo " + idAcuerdo + " - Evento " + evento.getCodigo();
             try {
-                procesoPagoPrestamoService.consumirAportes(acuerdo.getEntidad(), aportes, fechaHora, usuario,
+                procesoPagoPrestamoService.consumirAportes(titularDeAportes(acuerdo), aportes, fechaHora, usuario,
                         glosaAportes, pago, acuerdo.getCobroCredito() != null
                                 ? acuerdo.getCobroCredito().getRutaRespaldo() : null);
             } catch (IncomeException e) {
@@ -1117,6 +1138,11 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
                     + " | Nombre: " + (acuerdo.getEntidad().getRazonSocial() != null
                     ? acuerdo.getEntidad().getRazonSocial() : "-");
         }
+        // D15 (b): los aportes son del garante: el asiento lo dice (titular y autorizacion), sin cambiar el resto.
+        if (acuerdo.getIdEntidadTitularAportes() != null) {
+            observacionCruce += " | APORTES DEL GARANTE (entidad " + acuerdo.getIdEntidadTitularAportes() + ", GRPR " + acuerdo.getIdGarante()
+                    + ", autoriza " + acuerdo.getUsuarioAutorizaGarante() + ")";
+        }
         if (prestamo != null && prestamo.getIdAsoprep() != null) {
             observacionCruce += " | idAsoprep: " + prestamo.getIdAsoprep();
         }
@@ -1167,6 +1193,18 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
     // =====================================================================
     // Validaciones
     // =====================================================================
+
+    /** D15 (b): el titular de los aportes del acuerdo: el garante si el acuerdo lo registro, si no el prestatario de siempre. */
+    private Entidad titularDeAportes(AcuerdoCondonacion acuerdo) throws Throwable {
+        if (acuerdo.getIdEntidadTitularAportes() != null) {
+            Entidad titular = entidadDaoService.find(new Entidad(), acuerdo.getIdEntidadTitularAportes());
+            if (titular == null) {
+                throw new IncomeException("No existe el titular " + acuerdo.getIdEntidadTitularAportes() + " de los aportes del acuerdo " + acuerdo.getCodigo());
+            }
+            return titular;
+        }
+        return acuerdo.getEntidad();
+    }
 
     private Prestamo validar(SolicitudRegistroAcuerdo solicitud) throws Throwable {
         if (solicitud == null) {
