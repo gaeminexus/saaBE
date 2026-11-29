@@ -248,6 +248,24 @@ public interface PagoPensionComplementariaService extends EntityService<PagoPens
     boolean volverAPendienteSiReversada(Long idPgpc, Long idOrden, java.time.LocalDate fechaReverso) throws Throwable;
 
     /**
+     * N-7 (a) — igual que {@link #volverAPendienteSiReversada(Long, Long, java.time.LocalDate)}, con el usuario que ejecuta el reverso:
+     * es el usuario del asiento de reverso del devengo (propiedad {@code saa.pensiones.reversoDevengoAlRechazar}). Con {@code usuario}
+     * nulo se usa el usuario con que se registró el PGPC.
+     */
+    boolean volverAPendienteSiReversada(Long idPgpc, Long idOrden, java.time.LocalDate fechaReverso, String usuario) throws Throwable;
+
+    /**
+     * N-7 (a) — fecha contable del asiento de reverso del devengo: la fecha del rechazo o reverso ({@code fechaNegocio}, u hoy si es nula
+     * o futura) si el período contable de su mes está abierto (ni cerrado ni mayorizado); si no, la del primer período posterior abierto
+     * ({@code EstadoCierreService.fechaReversoEnPeriodoAbierto}, la regla del C45-5). Corre en su propia transacción (REQUIRES_NEW): si
+     * no hay período abierto, esa regla lanza una excepción de aplicación que marca para rollback la transacción donde corre, y aquí no
+     * debe ser la del rechazo. Es público solo por eso; lo llama el propio servicio a través de su proxy.
+     *
+     * @throws Throwable si no hay un período abierto donde fechar el reverso
+     */
+    java.time.LocalDate fechaContableReversoDevengo(Long idEmpresa, java.time.LocalDate fechaNegocio) throws Throwable;
+
+    /**
      * Historial de pagos de un jubilado, del más reciente al más antiguo.
      *
      * @throws Throwable {@code IncomeException} {@link #ERR_ENTIDAD_NO_ENCONTRADA} si no existe

@@ -232,6 +232,14 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
     @EJB
     private AsientoContableService asientoContableService;
 
+    /** N-7 (a): lee el asiento de devengo (estado, reverso enlazado, empresa). */
+    @EJB
+    private com.saa.ejb.cnt.dao.AsientoDaoService asientoDaoService;
+
+    /** N-7 (a): lee las líneas del asiento de devengo. */
+    @EJB
+    private com.saa.ejb.cnt.service.DetalleAsientoService detalleAsientoService;
+
     @EJB
     private PlantillaService plantillaService;
 
@@ -3884,7 +3892,7 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
 
         } else if (estadoPago == EstadoPagoProgramado.RECHAZADO || estadoPago == EstadoPagoProgramado.ANULADO) {
             // C45: el contra-movimiento se fecha con la respuesta del banco (el hecho), no con hoy.
-            dejarPendientePorPagoNoRecibido(pago, "RECHAZADO", pagoProgramado.getFechaRespuesta());
+            dejarPendientePorPagoNoRecibido(pago, "RECHAZADO", pagoProgramado.getFechaRespuesta(), null);
             pagoPensionDaoService.save(pago, pago.getCodigo());
             parcial.setMarcadasRechazadas(1);
 
@@ -4204,11 +4212,19 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
      * No guarda la fila: lo hace el llamador.
      */
     private void dejarPendientePorPagoNoRecibido(PagoPensionComplementaria pago, String causa,
-            LocalDate fechaNegocio) throws Throwable {
+            LocalDate fechaNegocio, String usuario) throws Throwable {
         double devuelto = generarContraMovimiento(pago, fechaNegocio);
         if (devuelto > TOLERANCIA) {
+            // N-7 (a): con saa.pensiones.reversoDevengoAlRechazar el devengo se reversa (D3-A) y la pensión devenga otra vez al pagarse;
+            // si no se puede reversar sin ambigüedad, o la propiedad está apagada (por defecto), queda como hoy: PGPCDVRT = 1.
+            boolean devengoReversado = reversoDevengoActivo()
+                && reversarDevengoAlRechazar(pago, causa, fechaNegocio, devuelto, usuario);
             pago.setValorRetenido(devuelto);
-            pago.setDevengadoRetenido(1L);
+            pago.setDevengadoRetenido(devengoReversado ? 0L : 1L);
+            if (devengoReversado) {
+                // El número del asiento original queda en la glosa del reverso; liberar PGPCNMDV deja que el próximo devengo se enlace.
+                pago.setNumeroAsientoDevengo(null);
+            }
             pago.setIdPagoProgramado(null);
             pago.setIdAporte(null);
             pago.setFechaPago(null);
@@ -4221,6 +4237,160 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
         }
     }
 
+    // ------------------------------------------------------------------------------------------------------------
+    // N-7 (a): reverso del devengo al rechazar o reversar un pago (D3-A)
+    // ------------------------------------------------------------------------------------------------------------
+
+    /** N-7 (a): propiedad de sistema; apagada por defecto. Encendida, rechazar o reversar un pago reversa el devengo de la pensión. */
+    public static final String PROPIEDAD_REVERSO_DEVENGO = "saa.pensiones.reversoDevengoAlRechazar";
+
+    /** {@code true} si {@link #PROPIEDAD_REVERSO_DEVENGO} está encendida. */
+    static boolean reversoDevengoActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_REVERSO_DEVENGO, "false").trim());
+    }
+
+    /** Criterio de «período abierto» (el de CobroCreditoServiceImpl.fechaReProvision): sin cierre contable y ACTIVO o DESMAYORIZADO. */
+    static boolean periodoAbierto(Long estadoPeriodo, boolean contableCerrado) {
+        return !contableCerrado && estadoPeriodo != null
+            && (estadoPeriodo.longValue() == com.saa.rubros.EstadoPeriodos.ACTIVO
+                || estadoPeriodo.longValue() == com.saa.rubros.EstadoPeriodos.DESMAYORIZADO);
+    }
+
+    /** El asiento original sirve para reversarlo: ACTIVO y sin reverso enlazado (ASNTASRV). */
+    static boolean asientoVigente(Long estado, Long idReversion) {
+        return estado != null && estado.longValue() == com.saa.rubros.EstadoAsiento.ACTIVO && idReversion == null;
+    }
+
+    /** Suma del HABER de las líneas {codigoCuenta, haber} cuya cuenta es {@code cuenta}. */
+    static double sumaHaberEnCuenta(Long cuenta, List<Object[]> lineas) {
+        double suma = 0.0;
+        if (cuenta == null || lineas == null) {
+            return suma;
+        }
+        for (Object[] l : lineas) {
+            if (l[0] != null && cuenta.equals(l[0]) && l[1] != null) {
+                suma += ((Number) l[1]).doubleValue();
+            }
+        }
+        return Math.round(suma * 100.0) / 100.0;
+    }
+
+    /** El HABER del devengo coincide con lo devuelto (misma pensión neta): si no, es ambiguo y no se reversa. */
+    static boolean importeCoincide(double haberDevengo, double devuelto) {
+        return haberDevengo > TOLERANCIA && Math.abs(haberDevengo - devuelto) <= TOLERANCIA;
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public LocalDate fechaContableReversoDevengo(Long idEmpresa, LocalDate fechaNegocio) throws Throwable {
+        LocalDate hoy = LocalDate.now();
+        LocalDate fecha = (fechaNegocio == null || fechaNegocio.isAfter(hoy)) ? hoy : fechaNegocio;
+        com.saa.model.cnt.Periodo periodo = periodoService.recuperaByMesAnioEmpresa(idEmpresa,
+            Long.valueOf(fecha.getMonthValue()), Long.valueOf(fecha.getYear()));
+        if (periodo == null) {
+            return hoy; // sin período para esa fecha: como fechaReProvision
+        }
+        if (periodoAbierto(periodo.getEstado(), com.saa.model.cnt.CierrePeriodoListener.contableCerrado(periodo))) {
+            return fecha;
+        }
+        return estadoCierreService.fechaReversoEnPeriodoAbierto(idEmpresa, fecha);
+    }
+
+    /**
+     * Reversa el devengo de la pensión de {@code pago} por lo que se devolvió: asiento NUEVO D 2.3.01.10.03 / H 2.1.02.25.01 (las cuentas
+     * salen de las líneas aux1=2 y aux1=1 de la plantilla, ninguna escrita aquí), por el HABER de la cuenta de aux1=2 del asiento de
+     * devengo (PGPCNMDV). No usa la reversión del asiento completo: invertiría también el seguro. Falla del lado seguro: si falta el
+     * asiento, no está vigente, no tiene esa línea, el importe no coincide con lo devuelto o no hay fecha, no reversa, lo dice en el log y
+     * devuelve {@code false} (el PGPC queda como antes, PGPCDVRT = 1). Si el asiento nuevo falla, la excepción sale y la transacción
+     * entera se revierte (U-5).
+     *
+     * @return {@code true} si se generó el reverso
+     */
+    private boolean reversarDevengoAlRechazar(PagoPensionComplementaria pago, String causa, LocalDate fechaNegocio,
+            double devuelto, String usuarioOperacion) throws Throwable {
+        System.out.println("  N-7 reversarDevengoAlRechazar - PGPC " + pago.getCodigo() + " causa " + causa + " devuelto $" + devuelto);
+        Long idAsiento = pago.getNumeroAsientoDevengo();
+        if (idAsiento == null) {
+            System.out.println("  N-7: PGPC " + pago.getCodigo() + " sin asiento de devengo (PGPCNMDV): no se reversa.");
+            return false;
+        }
+        com.saa.model.cnt.Asiento original;
+        List<com.saa.model.cnt.DetalleAsiento> detalles;
+        try {
+            // find (em.find) devuelve null si no existe; selectById lanzaria NoResultException y, al cruzar el limite del EJB, marcaria el
+            // rechazo entero para rollback.
+            original = asientoDaoService.find(new com.saa.model.cnt.Asiento(), idAsiento);
+            detalles = detalleAsientoService.selectByIdAsiento(idAsiento);
+        } catch (Throwable e) {
+            System.out.println("  N-7: no se pudo leer el asiento de devengo " + idAsiento + " del PGPC " + pago.getCodigo()
+                + " (" + e.getMessage() + "): no se reversa.");
+            return false;
+        }
+        if (original == null || original.getEmpresa() == null || !asientoVigente(original.getEstado(), original.getIdReversion())) {
+            System.out.println("  N-7: el asiento de devengo " + idAsiento + " no está vigente (anulado, reversado o sin empresa): no se reversa.");
+            return false;
+        }
+        Long idEmpresa = original.getEmpresa().getCodigo();
+        Long idPlantilla = plantillaService.codigoByAlterno(PlantillasCredito.PAGO_PENSION_COMPLEMENTARIA, idEmpresa);
+        if (idPlantilla == null) {
+            System.out.println("  N-7: sin plantilla " + PlantillasCredito.PAGO_PENSION_COMPLEMENTARIA + " para la empresa " + idEmpresa + ": no se reversa.");
+            return false;
+        }
+        DetallePlantilla lineaDebe = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla, 1);
+        DetallePlantilla lineaHaber = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla, 2);
+        if (lineaDebe == null || lineaHaber == null || lineaDebe.getPlanCuenta() == null || lineaHaber.getPlanCuenta() == null
+                || lineaDebe.getMovimiento() == null || lineaDebe.getMovimiento().longValue() != 1L
+                || lineaHaber.getMovimiento() == null || lineaHaber.getMovimiento().longValue() == 1L) {
+            System.out.println("  N-7: la plantilla no tiene las líneas aux1=1 (DEBE) y aux1=2 (HABER) de la pensión: no se reversa.");
+            return false;
+        }
+        List<Object[]> lineas = new ArrayList<>();
+        if (detalles != null) {
+            for (com.saa.model.cnt.DetalleAsiento d : detalles) {
+                lineas.add(new Object[] { d.getPlanCuenta() != null ? d.getPlanCuenta().getCodigo() : null, d.getValorHaber() });
+            }
+        }
+        double haber = sumaHaberEnCuenta(lineaHaber.getPlanCuenta().getCodigo(), lineas);
+        if (!importeCoincide(haber, devuelto)) {
+            System.out.println("  N-7: el HABER del devengo en la cuenta de la pensión ($" + haber + ") no coincide con lo devuelto ($"
+                + devuelto + "): ambiguo, no se reversa.");
+            return false;
+        }
+        LocalDate fecha;
+        try {
+            fecha = self.fechaContableReversoDevengo(idEmpresa, fechaNegocio);
+        } catch (Throwable e) {
+            System.out.println("  N-7: no hay fecha contable abierta para el reverso (" + e.getMessage() + "): no se reversa, el PGPC "
+                + pago.getCodigo() + " queda con PGPCDVRT = 1.");
+            return false;
+        }
+        String usuario = (usuarioOperacion != null && !usuarioOperacion.trim().isEmpty()) ? usuarioOperacion : pago.getUsuarioRegistro();
+        String glosa = "Reverso devengo pensión " + pago.getMes() + "/" + pago.getAnio() + " - PGPC " + pago.getCodigo()
+            + " (asiento original " + idAsiento + ") - " + causa;
+        List<DetalleAsiento> nuevas = new ArrayList<>();
+        nuevas.add(lineaInversa(lineaHaber, haber, glosa)); // el HABER 2.3.01.10.03 del devengo pasa al DEBE
+        nuevas.add(lineaInversa(lineaDebe, haber, glosa));  // el DEBE 2.1.02.25.01 del devengo pasa al HABER
+        Asiento reverso = asientoContableService.generarAsiento(idEmpresa, TipoAsientos.CREDITOS, fecha, glosa, usuario, nuevas,
+            Long.valueOf(ModuloSistema.CUENTAS_POR_COBRAR));
+        System.out.println("  ✅ N-7: devengo reversado - PGPC " + pago.getCodigo() + " - asiento " + reverso.getCodigo() + " - $" + haber
+            + " - fecha " + fecha);
+        return true;
+    }
+
+    /** Línea de asiento con la cuenta de una línea de la plantilla y el movimiento INVERTIDO (DEBE ↔ HABER). */
+    private DetalleAsiento lineaInversa(DetallePlantilla linea, double valor, String descripcion) {
+        PlanCuenta cuenta = linea.getPlanCuenta();
+        boolean eraDebe = linea.getMovimiento() != null && linea.getMovimiento().longValue() == 1L;
+        DetalleAsiento detalle = new DetalleAsiento();
+        detalle.setPlanCuenta(cuenta);
+        detalle.setNumeroCuenta(cuenta.getCuentaContable());
+        detalle.setNombreCuenta(cuenta.getNombre());
+        detalle.setDescripcion(descripcion);
+        detalle.setValorDebe(eraDebe ? 0.0 : redondear(valor));
+        detalle.setValorHaber(eraDebe ? redondear(valor) : 0.0);
+        return detalle;
+    }
+
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public boolean volverAPendienteSiReversada(Long idPgpc, Long idOrden) throws Throwable {
@@ -4230,6 +4400,12 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public boolean volverAPendienteSiReversada(Long idPgpc, Long idOrden, LocalDate fechaReverso) throws Throwable {
+        return volverAPendienteSiReversada(idPgpc, idOrden, fechaReverso, null);
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public boolean volverAPendienteSiReversada(Long idPgpc, Long idOrden, LocalDate fechaReverso, String usuario) throws Throwable {
         if (idPgpc == null || idOrden == null) {
             return false;
         }
@@ -4248,7 +4424,7 @@ public class PagoPensionComplementariaServiceImpl implements PagoPensionCompleme
             PagoProgramado orden = pagoProgramadoDaoService.find(new PagoProgramado(), idOrden);
             fechaNegocio = orden != null ? orden.getFechaRespuesta() : null;
         }
-        dejarPendientePorPagoNoRecibido(pago, "REVERSADO en CXP", fechaNegocio);
+        dejarPendientePorPagoNoRecibido(pago, "REVERSADO en CXP", fechaNegocio, usuario);
         pagoPensionDaoService.save(pago, pago.getCodigo());
         return true;
     }
