@@ -616,4 +616,21 @@ public interface AporteDaoService extends EntityDao<Aporte>{
 	 */
 	LocalDateTime selectFechaPrimerAporteVigente(Long idEntidad) throws Throwable;
 
+	/**
+	 * L-5 / D-152: fecha del primer aporte de la entidad = la MENOR {@code fechaTransaccion} (APRTFCTR) de sus aportes vigentes.
+	 * Sirve de fecha de ingreso al fondo en la G41 cuando el partícipe no tiene {@code PRTCFCIF}.
+	 *
+	 * <p><b>Por qué hay dos métodos parecidos.</b> {@link #selectFechaPrimerAporteVigente} es de la carga Petro (reproceso) y solo
+	 * excluye el aporte anulado ({@code APRTIDST = 0}). Este usa el criterio de las sumas de la G42
+	 * ({@code AporteVigenteSql.VIGENTE_JPQL}): excluye además el contra-movimiento de una anulación (tipo de movimiento 5 con la
+	 * glosa de reverso), a propósito, para que la G41 y la G42 cuenten los mismos aportes. No se unificaron para no tocar la carga Petro.</p>
+	 *
+	 * <p>Un error de base se absorbe y devuelve {@code null} (docs/general/CORRECCION_MANEJO_EXCEPCIONES_DAO.md): no debe abortar la
+	 * generación de la G41.</p>
+	 *
+	 * @param codigoEntidad Código de la entidad
+	 * @return la fecha del primer aporte, o {@code null} si no tiene aportes vigentes o la consulta falla
+	 */
+	java.time.LocalDate selectFechaPrimerAporte(Long codigoEntidad);
+
 }
