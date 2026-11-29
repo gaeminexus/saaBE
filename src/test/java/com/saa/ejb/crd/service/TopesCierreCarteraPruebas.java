@@ -69,6 +69,31 @@ public class TopesCierreCarteraPruebas {
         verifica("si nada coincide: vacio (se dice que no se puede atribuir)", TopesCierreCartera.coincidenciasDeMonto(cuotas, 999.99, 5).isEmpty());
         verifica("respeta el maximo", TopesCierreCartera.coincidenciasDeMonto(cuotas, 124.42, 1).size() == 1);
 
+        System.out.println("(f) N-4b: el residuo es lo que QUEDA en 1.4.05.10 tras el neteo, no el «Sin explicar» (contador, 28-nov)");
+        // septiembre: queda -385,12 y falta de complemento +822,27 => Sin explicar +437,15; el asiento fue D 1.4.05.10 por 385,12
+        double quedaSep = TopesCierreCartera.residuoQueQueda(1000.00, 1385.12);
+        verifica("septiembre: queda = saldo - neteo = -385,12", quedaSep == -385.12);
+        verifica("septiembre: el «Sin explicar» sale +437,15 (signo distinto del residuo)", TopesCierreCartera.sinExplicar(quedaSep, 822.27) == 437.15);
+        verifica("septiembre: el asiento sale del residuo que queda: D 1.4.05.10 por 385,12", TopesCierreCartera.alDebePorCobrar(quedaSep) && Math.abs(quedaSep) == 385.12);
+        verifica("septiembre: 385,12 cabe en el tope de 500 y se asienta", TopesCierreCartera.accionNeteo(quedaSep, 500.0, 0.005) == AccionNeteo.ASIENTA);
+        double[] queda = { 20.54, -84.55, -325.26, -16.12, -385.12 };
+        boolean[] debePorCobrar = { false, true, true, true, true };
+        String[] mes = { "mayo", "junio", "julio", "agosto", "septiembre" };
+        for (int i2 = 0; i2 < queda.length; i2++) {
+            verifica(mes[i2] + " " + queda[i2] + (debePorCobrar[i2] ? ": D 1.4.05.10 / H 2.3.02.10" : ": D 2.3.02.10 / H 1.4.05.10"),
+                TopesCierreCartera.alDebePorCobrar(queda[i2]) == debePorCobrar[i2] && TopesCierreCartera.accionNeteo(queda[i2], 500.0, 0.005) == AccionNeteo.ASIENTA);
+        }
+        verifica("el tope se compara contra |residuo que queda|: 500,01 bloquea con cualquier signo", TopesCierreCartera.accionNeteo(-500.01, 500.0, 0.005) == AccionNeteo.BLOQUEA
+                && TopesCierreCartera.accionNeteo(500.01, 500.0, 0.005) == AccionNeteo.BLOQUEA);
+
+        System.out.println("(g) N-4b: excepcion con motivo del tope");
+        AccionNeteo sobre = TopesCierreCartera.accionNeteo(-620.0, 500.0, 0.005);
+        verifica("sobre el tope sin excepcion: bloquea", TopesCierreCartera.conExcepcion(sobre, null, null) == AccionNeteo.BLOQUEA && TopesCierreCartera.conExcepcion(sobre, Boolean.FALSE, "motivo") == AccionNeteo.BLOQUEA);
+        verifica("excepcion con motivo: asienta con excepcion", TopesCierreCartera.conExcepcion(sobre, Boolean.TRUE, "decision del contador del 28-nov") == AccionNeteo.ASIENTA_CON_EXCEPCION);
+        verifica("excepcion sin motivo o en blanco: se rechaza por falta de motivo", TopesCierreCartera.conExcepcion(sobre, Boolean.TRUE, null) == AccionNeteo.EXCEPCION_SIN_MOTIVO
+                && TopesCierreCartera.conExcepcion(sobre, Boolean.TRUE, "   ") == AccionNeteo.EXCEPCION_SIN_MOTIVO);
+        verifica("la excepcion no cambia un residuo dentro del tope (no se usa, no deja constancia)", TopesCierreCartera.conExcepcion(AccionNeteo.ASIENTA, Boolean.TRUE, "motivo") == AccionNeteo.ASIENTA);
+
         System.out.println();
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {

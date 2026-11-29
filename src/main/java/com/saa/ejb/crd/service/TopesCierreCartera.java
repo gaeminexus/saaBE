@@ -21,7 +21,11 @@ public final class TopesCierreCartera {
     /** Prefijo de los avisos que la ejecucion convierte en rechazo (la previsualizacion los muestra como advertencia). */
     public static final String PREFIJO_BLOQUEO = "N4_BLOQUEA: ";
 
-    public enum AccionNeteo { SIN_RESIDUO, SOLO_AVISA, ASIENTA, BLOQUEA }
+    public enum AccionNeteo { SIN_RESIDUO, SOLO_AVISA, ASIENTA, BLOQUEA, ASIENTA_CON_EXCEPCION, EXCEPCION_SIN_MOTIVO }
+
+    /** Prefijo de los avisos de una excepcion usada: la corrida los copia a su observacion como constancia. */
+    public static final String PREFIJO_EXCEPCION = "N4_EXCEPCION: ";
+
 
     private TopesCierreCartera() {
     }
@@ -62,7 +66,28 @@ public final class TopesCierreCartera {
         return Math.abs(sinExplicar) <= tope.doubleValue() ? AccionNeteo.ASIENTA : AccionNeteo.BLOQUEA;
     }
 
-    /** El residuo se corrige llevando a la cuenta por cobrar de prestamos lo que le falta o le sobra: faltante (residuo negativo) = D por cobrar / H por aplicar. */
+    /**
+     * N-4b (contador, 28-nov): el residuo del neteo es lo que QUEDA en la cuenta por cobrar de prestamos despues del neteo, saldo - neteo (el «quedan en» del aviso), NO el «Sin explicar»
+     * (que suma ademas el complemento de apertura que falta). Septiembre: Sin explicar +437,15 y queda -385,12; el asiento fue D 1.4.05.10 por 385,12.
+     */
+    public static double residuoQueQueda(double saldo, double neteo) {
+        return Math.round((saldo - neteo) * 100.0) / 100.0;
+    }
+
+    /** El «Sin explicar» del aviso: lo que queda mas lo que falta del complemento de apertura (solo informativo). */
+    public static double sinExplicar(double queda, double faltaComplemento) {
+        return Math.round((queda + faltaComplemento) * 100.0) / 100.0;
+    }
+
+    /** Con la accion BLOQUEA: la excepcion con motivo la convierte en ASIENTA_CON_EXCEPCION; sin motivo, en EXCEPCION_SIN_MOTIVO. Otras acciones no cambian. */
+    public static AccionNeteo conExcepcion(AccionNeteo accion, Boolean excepcion, String motivo) {
+        if (accion != AccionNeteo.BLOQUEA || !Boolean.TRUE.equals(excepcion)) {
+            return accion;
+        }
+        return motivo == null || motivo.trim().isEmpty() ? AccionNeteo.EXCEPCION_SIN_MOTIVO : AccionNeteo.ASIENTA_CON_EXCEPCION;
+    }
+
+    /** El residuo se corrige llevando a la cuenta por cobrar de prestamos lo que le falta o le sobra: residuo que queda NEGATIVO (la cuenta quedo corta) = D por cobrar / H por aplicar; POSITIVO = D por aplicar / H por cobrar. */
     public static boolean alDebePorCobrar(double sinExplicar) {
         return sinExplicar < 0;
     }
