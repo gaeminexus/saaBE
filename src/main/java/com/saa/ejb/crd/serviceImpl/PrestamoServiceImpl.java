@@ -764,7 +764,7 @@ public class PrestamoServiceImpl implements PrestamoService {
         if (!pagoPrestamoDaoService.selectVigentesByPrestamo(idPrestamo).isEmpty()) {
             throw new IncomeException("El préstamo " + idPrestamo + " ya tiene pagos aplicados; no se puede revertir su desembolso.");
         }
-        LocalDate fecha = fechaReverso != null ? fechaReverso : LocalDate.now();
+        LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(fechaReverso, "el reverso del desembolso");
         com.saa.model.cnt.Asiento asientoOriginal = asientoService.reversionAsiento(prestamo.getIdAsientoEntrega(), fecha);
         prestamo.setIdAsientoReverso(asientoOriginal != null ? asientoOriginal.getIdReversion() : null);
         prestamo.setIdAsientoEntrega(null);

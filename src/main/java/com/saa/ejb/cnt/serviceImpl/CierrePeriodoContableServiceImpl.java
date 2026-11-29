@@ -264,6 +264,16 @@ public class CierrePeriodoContableServiceImpl implements CierrePeriodoContableSe
 		}
 		boolean fueraDeOrden = validarOrdenReapertura(HistorialCierrePeriodo.TIPO_CONTABLE, idEmpresa, anio, mes);
 
+		// A21 (P3-e1): con saa.periodos.toleraMayorizacionColgante (apagada) una referencia PRDOMYRZ a una mayorizacion que ya no existe se limpia al reabrir, con constancia en la bitacora.
+		if (com.saa.ejb.cnt.service.ReglaMayorizacionColgante.activa() && com.saa.ejb.cnt.service.ReglaMayorizacionColgante.esColgante(periodo.getIdMayorizacion(),
+				periodo.getIdMayorizacion() != null && em.find(com.saa.model.cnt.Mayorizacion.class, periodo.getIdMayorizacion()) != null)) {
+			motivo = motivo + com.saa.ejb.cnt.service.ReglaMayorizacionColgante.nota(periodo.getIdMayorizacion());
+			periodo.setIdMayorizacion(null);
+			if (periodo.getEstado() != null && periodo.getEstado().longValue() == EstadoPeriodos.MAYORIZADO) {
+				periodo.setEstado(Long.valueOf(EstadoPeriodos.DESMAYORIZADO));
+			}
+		}
+
 		periodo.setCerradoContable(0L);
 		periodo.setFechaCierreContable(null);
 		periodo.setUsuarioCierreContable(null);
