@@ -75,12 +75,23 @@ public class ReclasificacionReimputacionPruebas {
             lista(h("1.3.09.10", 40.00), h("1.3.09.25", 60.00)), lista(h("1.3.09.10", 90.00), h("1.3.09.25", 10.00))));
         verifica("D 1.3.09.10 50,00 / H 1.3.09.25 50,00", de(b, "1.3.09.10").debe == 5000L && de(b, "1.3.09.25").haber == 5000L && b.cuadra());
 
-        System.out.println("(e) la mora conserva su naturaleza al cambiar de cuota");
-        verifica("toda a ingreso: la copia va entera a ingreso", ReclasificacionReimputacion.moraIngresoNuevo(1000L, 1000L, 599L) == 599L);
-        verifica("nada a ingreso: la copia no lleva nada a ingreso", ReclasificacionReimputacion.moraIngresoNuevo(1000L, 0L, 599L) == 0L);
-        verifica("la mitad: la mitad de la copia", ReclasificacionReimputacion.moraIngresoNuevo(1000L, 500L, 600L) == 300L);
-        verifica("nunca más que la mora de la copia", ReclasificacionReimputacion.moraIngresoNuevo(100L, 500L, 80L) == 80L);
-        verifica("sin mora: cero", ReclasificacionReimputacion.moraIngresoNuevo(0L, 0L, 0L) == 0L && ReclasificacionReimputacion.moraIngresoNuevo(0L, 0L, 50L) == 0L);
+        System.out.println("(e) regla del contador: la mora devengada por el ⑩ en la cuota al corte anterior va a 1.4.02; el resto a ingreso 5.1.02");
+        verifica("todo devengado: nada a ingreso", ReclasificacionReimputacion.moraAIngreso(599L, 1000L) == 0L);
+        verifica("nada devengado: todo a ingreso", ReclasificacionReimputacion.moraAIngreso(599L, 0L) == 599L);
+        verifica("devengado parcial: lo que falta a ingreso", ReclasificacionReimputacion.moraAIngreso(1000L, 350L) == 650L);
+        verifica("exacto: nada a ingreso", ReclasificacionReimputacion.moraAIngreso(400L, 400L) == 0L);
+        verifica("pendiente negativo se toma como 0; sin mora, 0", ReclasificacionReimputacion.moraAIngreso(300L, -50L) == 300L && ReclasificacionReimputacion.moraAIngreso(0L, 100L) == 0L);
+        verifica("pendiente en 1.4.02: devengado del ⑩ menos lo que otros cobraron contra 1.4.02 (mora pagada − su excedente a ingreso)",
+            ReclasificacionReimputacion.devengadoPendienteEn1402(1000L, 600L, 200L) == 600L && ReclasificacionReimputacion.devengadoPendienteEn1402(1000L, 0L, 0L) == 1000L);
+        verifica("nunca negativo", ReclasificacionReimputacion.devengadoPendienteEn1402(100L, 500L, 0L) == 0L);
+        // dos copias en la misma cuota: la segunda solo ve lo que dejo la primera
+        long pendiente = 500L;
+        long ingreso1 = ReclasificacionReimputacion.moraAIngreso(300L, pendiente);
+        pendiente -= 300L - ingreso1;
+        long ingreso2 = ReclasificacionReimputacion.moraAIngreso(400L, pendiente);
+        verifica("dos copias en una cuota con 500 devengado: la 1.ª 0 a ingreso, la 2.ª 200 a ingreso (no usan dos veces lo mismo)", ingreso1 == 0L && ingreso2 == 200L);
+        // criterio de aceptacion: 1.4.02 conserva exactamente lo devengado pendiente
+        verifica("lo que va a 1.4.02 entre las dos copias es el devengado pendiente de la cuota (500)", (300L - ingreso1) + (400L - ingreso2) == 500L);
 
         System.out.println("(f) marca de la corrida e idempotencia");
         verifica("marca", "N3 RECLASIFICACION REIMPUTACION PRST 63344 PGPR 12".equals(ReclasificacionReimputacion.marca(63344L, 12L)));
