@@ -278,6 +278,26 @@ public class PeriodoRest {
     }
 
     /**
+     * C25-auto: POST /prdo/saldosContrarios/{idEmpresa}/{anio}/{mes}/novedad?cuenta=&usuario= — crea UNA novedad C25 (borrador, idempotente por cuenta y mes) con la propuesta de
+     * reclasificacion de esa cuenta. Solo por aqui: nunca desde el GET ni desde el semaforo. Con saa.novedades.c25Automatica apagada responde 200 con {@code desactivada: true}.
+     */
+    @POST
+    @Path("/saldosContrarios/{idEmpresa}/{anio}/{mes}/novedad")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response novedadSaldoContrario(@PathParam("idEmpresa") Long idEmpresa, @PathParam("anio") Long anio, @PathParam("mes") Long mes,
+            @jakarta.ws.rs.QueryParam("cuenta") String cuenta, @jakarta.ws.rs.QueryParam("usuario") String usuario) {
+        System.out.println("LLEGA AL SERVICIO NOVEDAD SALDO CONTRARIO - " + anio + "-" + mes + " empresa " + idEmpresa + " cuenta " + cuenta);
+        try {
+            return Response.ok(saldoContrarioCuentaService.crearNovedadSaldoContrario(idEmpresa, anio, mes, cuenta, usuario), MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario valido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCierre(e, "Error al crear la novedad del saldo contrario: ");
+        }
+    }
+
+    /**
      * C52: POST /prdo/regularizarRedondeos/{idEmpresa}/{anio}/{mes}?usuario=&simular=true|false — unica correccion automatica: las cuentas de redondeo de la
      * plantilla con saldo acreedor van a otros ingresos (asiento del mes, fecha del ultimo dia, idempotente). Con el periodo cerrado no. Por defecto simula.
      */

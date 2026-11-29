@@ -95,6 +95,9 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
     private static final double MINIMO_LINEA = 0.005D;
 
     @EJB
+    private com.saa.ejb.cnt.service.NovedadAutomaticaService novedadAutomaticaService;
+
+    @EJB
     private com.saa.ejb.crd.service.ControlProvisionInteresService controlProvisionInteresService;
 
     @EJB
@@ -370,10 +373,54 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
                 solicitud.getAnio(), solicitud.getMes(), solicitud.getUsuario(), solicitud.getIp(),
                 solicitud.getObservacion(), null, corrida.getCodigo(), fueraDeOrden);
 
+        // N-4b + C25-auto: con saa.novedades.c25Automatica encendida, la excepcion del tope del neteo / de la tolerancia del ⑨ abre la novedad C25 (borrador, idempotente por corrida).
+        // Nunca deshace el cierre: el servicio suspende esta transaccion, crea en la suya, atrapa toda falla y devuelve el texto para la respuesta. Apagada: solo la constancia de siempre.
+        novedadDeExcepcionN4b(corrida, calculo, solicitud);
+
         calculo.setIdCorrida(corrida.getCodigo());
         calculo.setIdEstado(corrida.getIdEstado());
         calculo.setNombreEstado(nombreEstado(corrida.getIdEstado()));
         return calculo;
+    }
+
+    /** N-4b + C25-auto: la novedad C25 de las excepciones usadas en esta corrida (una por corrida). No lanza. */
+    private void novedadDeExcepcionN4b(CorridaCierreCartera corrida, CierreCartera calculo, SolicitudCierreCartera solicitud) {
+        try {
+            if (!com.saa.ejb.cnt.service.ReglaNovedadAutomatica.activa()) {
+                return;
+            }
+            StringBuilder usadas = new StringBuilder();
+            for (String a : calculo.getAdvertencias()) {
+                if (a != null && a.startsWith(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_EXCEPCION)) {
+                    usadas.append(usadas.length() > 0 ? " " : "").append(a.substring(com.saa.ejb.crd.service.TopesCierreCartera.PREFIJO_EXCEPCION.length()));
+                }
+            }
+            if (usadas.length() == 0) {
+                return;
+            }
+            com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica s = new com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica();
+            s.setIdEmpresa(solicitud.getIdEmpresa());
+            s.setAnio(solicitud.getAnio() != null ? solicitud.getAnio().intValue() : null);
+            s.setMes(solicitud.getMes() != null ? solicitud.getMes().intValue() : null);
+            s.setModulo("CREDITO");
+            s.setTipo("CONFIRMACION");
+            s.setArea("CONTABILIDAD");
+            s.setTitulo("Excepción del cierre de cartera " + solicitud.getAnio() + "-" + dosDigitos(solicitud.getMes()) + " (tope del neteo ⑥ o tolerancia del ⑨)");
+            s.setTexto(usadas.toString());
+            s.setPrefijoCodigo("N4B");
+            s.setClaveIdempotencia("N4B:corrida:" + corrida.getCodigo());
+            s.setReferenciaManual("corrida " + corrida.getCodigo());
+            s.setTipoReferencia("OTRO");
+            s.setReferencia("corrida " + corrida.getCodigo());
+            s.setUsuario(solicitud.getUsuario());
+            s.getFuentes().add("Corrida de cierre de cartera " + corrida.getCodigo());
+            com.saa.ejb.cnt.service.dto.ResultadoNovedadAutomatica r = novedadAutomaticaService.crear(s);
+            if (r != null && !r.isDesactivada() && r.getMensaje() != null && !r.getMensaje().isEmpty()) {
+                calculo.getAdvertencias().add("N-4b: " + r.getMensaje());
+            }
+        } catch (Throwable e) {
+            System.out.println("N-4b + C25-auto: la novedad no se pidió (el cierre sigue): " + e);
+        }
     }
 
     @Override
