@@ -118,3 +118,14 @@ no se condona.
   este flujo. El acuerdo de condonación de siempre no se toca.
 - **Pendiente del líder:** si la cuenta por cobrar se compensa con lo que se entrega a los herederos (sepelio o
   excedente) antes de pagárselo.
+
+### 6.1 Decisiones del líder sobre la cuenta por cobrar (2026-11-29)
+
+- **Tablas propias autorizadas:** `CRD.CPHD` (la cuenta por cobrar a los herederos) y `CRD.MVHD` (sus movimientos:
+  pago, compensación y castigo). El módulo `cxc` no sirve, porque es de facturación electrónica.
+- **Con garante:** el faltante **no** va a cuenta por cobrar. El préstamo sigue vivo por ese saldo, a cargo del
+  garante, y **vuelve a generar intereses y mora** como cualquier préstamo.
+- **Compensación:** es **manual**, con una acción propia que aprueba contabilidad. El sepelio solo se compensa si legal
+  lo permite.
+- **Castigo** de la cuenta por cobrar incobrable: con decisión escrita. Es una regla contable nueva, y la cuenta la da
+  el contador.
