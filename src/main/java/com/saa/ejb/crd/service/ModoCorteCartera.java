@@ -436,6 +436,27 @@ public final class ModoCorteCartera {
      */
     public static final String PROPIEDAD_AJUSTE_ULTIMO_RECURSO = "saa.cartera.ajusteUltimoRecurso";
 
+    /**
+     * C49b (contador, 28-nov): propiedad que alinea la fecha del cobro del ④ y el ④b por cuota a la de la plantilla de conciliación 1.4.02 del cuadre (C27b), que usa {@code PGPRFCHA}. Apagada por
+     * defecto: el ④ y el ④b siguen con {@code LEAST(PGPRFCHA, PGPRFCRG)} (C33). Solo toca esas dos lecturas; la prelación, el control del cierre, la G48 y las demás lecturas al corte ya usan {@code PGPRFCHA}.
+     */
+    public static final String PROPIEDAD_OBJETIVO_1402_PLANTILLA = "saa.cartera.objetivo1402Plantilla";
+
+    /** C49b: ¿la fecha del cobro del ④/④b es la de la plantilla del cuadre ({@code PGPRFCHA})? */
+    public static boolean objetivo1402PlantillaActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_OBJETIVO_1402_PLANTILLA, "false").trim());
+    }
+
+    /** C49b: la expresión SQL de la fecha del cobro del ④/④b por cuota (alias de columnas sin prefijo, sobre {@code CRD.PGPR}). */
+    public static String fechaCobroSqlDevengo(boolean plantilla) {
+        return plantilla ? "PGPRFCHA" : "LEAST(PGPRFCHA, NVL(PGPRFCRG, PGPRFCHA))";
+    }
+
+    /** C49b: igual que {@link #fechaCobroSqlDevengo(boolean)} según la propiedad. */
+    public static String fechaCobroSqlDevengo() {
+        return fechaCobroSqlDevengo(objetivo1402PlantillaActivo());
+    }
+
     /** Lote 22: ¿está encendido el bloqueo de /prdo/cerrar por el control de la provisión? */
     public static boolean bloqueoCierreProvisionActivo() {
         return Boolean.parseBoolean(System.getProperty(PROPIEDAD_BLOQUEO_CIERRE_PROVISION, "false").trim());

@@ -3689,7 +3689,8 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		if (com.saa.rubros.OrigenPagoExterno.CRD_PAGO_PENSION_COMPLEMENTARIA.equals(pago.getOrigenExterno())
 				&& pago.getIdOrigen() != null) {
 			// C45: con la fecha del reverso, para que el contra-movimiento del aporte no quede con la de hoy.
-			pagoPensionComplementariaService.volverAPendienteSiReversada(pago.getIdOrigen(), pago.getId(), fechaReverso);
+			// N-7 (a): con el usuario que reversa, para el asiento de reverso del devengo (si la propiedad esta encendida).
+			pagoPensionComplementariaService.volverAPendienteSiReversada(pago.getIdOrigen(), pago.getId(), fechaReverso, usuarioAnula);
 		}
 
 		Long idAsiento = (pago.getAsiento() != null) ? pago.getAsiento().getCodigo() : null;

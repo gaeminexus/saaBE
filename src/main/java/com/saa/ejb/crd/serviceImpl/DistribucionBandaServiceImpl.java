@@ -492,7 +492,7 @@ public class DistribucionBandaServiceImpl implements DistribucionBandaService {
             // el mismo número que usa el asiento transitorio del paso 1. Medido: transferido
             // $354.491,37, aplicado $354.603,67 — $112,30 aplicados que nadie transfirió, y con
             // la fuente vieja el cuadre lo escondía.
-            double recibido = redondear(transferenciaCargaPetroDaoService.sumaValorVigentesByCarga(idOrigen));
+            double recibido = redondear(transferenciaCargaPetroDaoService.sumaValorVigentesByCarga(idOrigen) - excedenteOtrosIngresos(idOrigen));
             double diferencia = redondear(recibido - resultado.getDistribuido());
             resultado.setRecibido(recibido);
             resultado.setDiferencia(diferencia);
@@ -962,7 +962,7 @@ public class DistribucionBandaServiceImpl implements DistribucionBandaService {
                 // Mismo defecto y misma corrección que obtenerCuadre (2026-09-02): "recibido"
                 // tiene que salir de las transferencias, no de los pagos que el propio reparto
                 // generó — ver el comentario detallado allá.
-                double recibido = redondear(transferenciaCargaPetroDaoService.sumaValorVigentesByCarga(idOrigenFila));
+                double recibido = redondear(transferenciaCargaPetroDaoService.sumaValorVigentesByCarga(idOrigenFila) - excedenteOtrosIngresos(idOrigenFila));
                 dto.setCuadra(Math.abs(recibido - distribuido) <= TOLERANCIA_CUADRE);
             } else {
                 dto.setDescripcion(origenFila + " " + idOrigenFila);
@@ -1004,7 +1004,14 @@ public class DistribucionBandaServiceImpl implements DistribucionBandaService {
         return valor != null ? valor : 0.0;
     }
 
+    /** N-14 (D-218): excedente sin dueño llevado a otros ingresos al confirmar la recepcion (constancia del asiento transitorio vigente); 0 si no hubo. */
+    private double excedenteOtrosIngresos(Long idCarga) throws Throwable {
+        AsientoCargaPetro r = asientoCargaPetroDaoService.selectVigenteByCargaYSubProceso(idCarga, SubProcesoCobroPetro.TRANSITORIO);
+        return r == null ? 0.0 : com.saa.ejb.crd.service.ReglaExcedenteSinDueno.leer(r.getObservacion());
+    }
+
     private double redondear(double valor) {
+
         return java.math.BigDecimal.valueOf(valor).setScale(2, java.math.RoundingMode.HALF_UP).doubleValue();
     }
 }

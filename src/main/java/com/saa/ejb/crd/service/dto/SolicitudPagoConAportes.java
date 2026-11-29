@@ -64,7 +64,21 @@ public class SolicitudPagoConAportes {
      */
     private Boolean soloCuotasVencidas;
 
+    /**
+     * N-6 (a), opcional. Faltante de cuota a cubrir con aportes cuando NO se manda {@link #aportes}: el servicio arma el desglose con la prelacion cesantia personal primero y jubilacion
+     * personal despues (nunca rendimientos). Con {@code aportes} informado se usa ese desglose y este campo se ignora.
+     */
+    private Double valorFaltante;
+
     public SolicitudPagoConAportes() {
+    }
+
+    public Double getValorFaltante() {
+        return valorFaltante;
+    }
+
+    public void setValorFaltante(Double valorFaltante) {
+        this.valorFaltante = valorFaltante;
     }
 
     public Boolean getSoloCuotasVencidas() {

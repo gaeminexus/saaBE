@@ -19,6 +19,25 @@ public class SolicitudConfirmarRecepcion {
     private Boolean paraReproceso;
     /** L-10: motivo de la excepcion a la alerta de cuadre de la carga (CRARALCD). Obligatorio si la carga tiene alerta y aun no tiene excepcion; opcional si no. */
     private String motivoExcepcionAlerta;
+    /** N-14 (D-218): aprueba llevar a 5.3.90.90 OTROS INGRESOS el excedente de las transferencias sobre lo descontado en la carga, sin dueno. Exige {@link #motivoExcedente}. Opcional; sin el, como siempre. */
+    private Boolean excedenteAOtrosIngresos;
+    private String motivoExcedente;
+
+    public Boolean getExcedenteAOtrosIngresos() {
+        return excedenteAOtrosIngresos;
+    }
+
+    public void setExcedenteAOtrosIngresos(Boolean excedenteAOtrosIngresos) {
+        this.excedenteAOtrosIngresos = excedenteAOtrosIngresos;
+    }
+
+    public String getMotivoExcedente() {
+        return motivoExcedente;
+    }
+
+    public void setMotivoExcedente(String motivoExcedente) {
+        this.motivoExcedente = motivoExcedente;
+    }
 
     public String getMotivoExcepcionAlerta() {
         return motivoExcepcionAlerta;
