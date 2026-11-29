@@ -73,4 +73,10 @@ public interface PrelacionCuotasService {
      */
     List<ResultadoReimputacion> reimputarAlCorte(LocalDate corte, String usuario, Long idEmpresa, boolean simular)
             throws Throwable;
+
+    /**
+     * N-3: anula (o reversa, si su periodo esta cerrado o mayorizado) los asientos de reclasificacion de las re-imputaciones de un prestamo (observacion
+     * {@code N3 RECLASIFICACION REIMPUTACION PRST <id> PGPR ...}). Se llama cuando se reversa la re-imputacion; no deshace los pagos. Devuelve los asientos tratados.
+     */
+    List<Long> reversarReclasificacion(Long idPrestamo, Long idEmpresa, String usuario, String motivo) throws Throwable;
 }
