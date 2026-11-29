@@ -85,6 +85,11 @@ public class EstructuraReporteServiceImpl implements EstructuraReporteService {
 		ResultadoEstructura r = CalculadorEstructura.calcular(def, renglones, reglas, saldos, comparar, inicio, corte,
 				fechaComparacion);
 		r.setPreliminar(preliminar);
+		if (presentable && com.saa.ejb.cnt.estructura.ReglaB17Diciembre.aplica(def.getCodigoEstructura(), corte)) {
+			// N-1 (D-214): en el corte de diciembre la Superintendencia exige 3403 = 5 - 4 (3404 si es perdida), sumado a 34 y a 3, sin quitar 4 ni 5
+			com.saa.ejb.cnt.estructura.ReglaB17Diciembre.aplicar(r);
+		}
+		r.setPreliminar(preliminar);
 		if (presentable) {
 			// C39 (23-nov-2026, D-150): la Superintendencia rechaza el B17 si una cuenta tiene saldo negativo
 			// («El saldo de la cuenta no puede ser negativo»); solo pueden serlo las correctoras (provisiones y

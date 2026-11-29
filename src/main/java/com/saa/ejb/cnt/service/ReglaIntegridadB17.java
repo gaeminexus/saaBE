@@ -15,8 +15,8 @@ import java.util.Map;
  * <li><b>Suma de control</b>: la de la cabecera = la suma de los valores de todas las lineas de detalle (como la calcula {@code CalculadorEstructura}).</li>
  * <li><b>Padre = suma de hijas</b>, salvo el grupo 7 (cuentas de orden, en valor absoluto). La jerarquia es la del propio archivo: el padre de un codigo es el prefijo
  * propio mas largo que tambien es un codigo del archivo.</li>
- * <li><b>Ecuacion</b> de enero a noviembre: activo = pasivo + patrimonio + (ingresos - gastos), con los codigos de grupo que se reciben (rubro 250). En diciembre no se
- * exige (regla de cierre N-1 pendiente): se avisa.</li>
+ * <li><b>Ecuacion</b> de enero a noviembre: activo = pasivo + patrimonio + (ingresos - gastos), con los codigos de grupo que se reciben (rubro 250). En diciembre se exigen las dos ecuaciones de la
+ * Super (N-1, D-214): 1 = 2 + 3 y 5 - 4 = 3403 - 3404.</li>
  * <li><b>De enero a noviembre</b>: 3403, 3404 y 59 en cero (codigos del catalogo B17 de la Superintendencia: excedentes, perdidas del ejercicio y el renglon 59).</li>
  * </ol>
  */
@@ -131,7 +131,27 @@ public final class ReglaIntegridadB17 {
         }
         // 4 y 5. Ecuacion y renglones en cero: de enero a noviembre; en diciembre, aviso.
         if (mes == 12) {
-            r.avisos.add("Diciembre: regla de la ecuacion de cierre (3403 = 5 - 4) pendiente (N-1); no se exige la ecuacion ni los renglones en cero.");
+            // N-1 (D-214): en diciembre la Superintendencia valida 1 = 2 + 3 y 5 - 4 = 3403 - 3404 (sin quitar 4 ni 5).
+            String[] dic = { activo, pasivo, patrimonio, ingresos, gastos, "3403", "3404" };
+            boolean completosDic = true;
+            for (String c : dic) {
+                if (c == null || c.isEmpty() || !valores.containsKey(c)) {
+                    r.fallas.add("Ecuacion de diciembre: el archivo no trae el renglon " + (c == null || c.isEmpty() ? "(sin configurar en el rubro 250)" : c) + ".");
+                    completosDic = false;
+                }
+            }
+            if (completosDic) {
+                BigDecimal a = valores.get(activo);
+                BigDecimal pp = valores.get(pasivo).add(valores.get(patrimonio));
+                if (a.subtract(pp).abs().compareTo(TOLERANCIA) > 0) {
+                    r.fallas.add("Diciembre: " + activo + " (activo) = " + texto(a) + " y " + pasivo + " (pasivo) + " + patrimonio + " (patrimonio) = " + texto(pp) + " (diferencia " + texto(a.subtract(pp)) + "): la Super exige 1 = 2 + 3 (rechazo 60011, D-214).");
+                }
+                BigDecimal res = valores.get(ingresos).subtract(valores.get(gastos));
+                BigDecimal dec = valores.get("3403").subtract(valores.get("3404"));
+                if (res.subtract(dec).abs().compareTo(TOLERANCIA) > 0) {
+                    r.fallas.add("Diciembre: " + ingresos + " - " + gastos + " = " + texto(res) + " y 3403 - 3404 = " + texto(dec) + " (diferencia " + texto(res.subtract(dec)) + "): la Super exige 5 - 4 = 3403 - 3404 (rechazo 60011, D-214).");
+                }
+            }
             return r;
         }
         String[] codigos = { activo, pasivo, patrimonio, ingresos, gastos };
