@@ -44,7 +44,6 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     @SuppressWarnings("unchecked")
     public List<ObservacionValidacionG> validar(Long codigoEjrc) throws Throwable {
-        List<ObservacionValidacionG> obs = new ArrayList<>();
         Object[] cab = (Object[]) em.createNativeQuery(
                 "select EJRCANOO, EJRCMESS from RPR.EJRC where EJRCCDGO = :e").setParameter("e", codigoEjrc).getSingleResult();
         long anio = ((Number) cab[0]).longValue(), mes = ((Number) cab[1]).longValue();
@@ -54,6 +53,16 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
         Map<String, Long> d = detalles(codigoEjrc);
         Long ejrcAnt = ultimaEjecucion(periodoAnt);
         Map<String, Long> dAnt = ejrcAnt != null ? detalles(ejrcAnt) : new HashMap<>();
+        return evaluarReglas(anio, mes, d, dAnt);
+    }
+
+    /**
+     * Las reglas sobre los detalles {@code d} de la ejecucion (y {@code dAnt} del mes anterior). Separado de {@link #validar} para probarlo sin
+     * base: todas las consultas pasan por {@link #filas} y cada regla corre aislada (ver {@link #ejecutaRegla}).
+     */
+    List<ObservacionValidacionG> evaluarReglas(long anio, long mes, Map<String, Long> d, Map<String, Long> dAnt) {
+        List<ObservacionValidacionG> obs = new ArrayList<>();
+        long periodo = anio * 100 + mes;
 
         // ---- G41 ----
         regla(obs, d, "G41", "CG41", ObservacionValidacionG.ERROR,
@@ -97,7 +106,9 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                             // N-11 (d): con saa.rpr.g45PendienteRequiereAcuse solo cuentan HM45 y CONFIRMADO (igual que SujetoReportadoG45).
                             + (com.saa.model.rpr.SujetoReportadoG45.pendienteRequiereAcuse() ? ""
                                     : " or (s.SG45ORGN in ('EJECUCION', 'PENDIENTE') and s.SG45PRDO < " + periodo + ")")
-                            + "))",
+                            // Tres cierres: el de "and (", el de "exists (" y el de "not (". Con la propiedad en false, el "or (...)" ya
+                            // trae el suyo. (N-11 d lo dejo en dos: ORA-00907 en la regresion de prod-1130.)
+                            + ")))",
                     "x.CG46NMOP");
         }
         // ---- G47 ----
@@ -115,14 +126,18 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                 regla(obs, d, "G48", "CG48", ObservacionValidacionG.ERROR,
                         "Operación que no viene de la G48 del mes anterior ni de la G46 de este mes",
                         "not (" + enG46 + " or " + enAnt + ")", "x.CG48NMOP");
-                long actual = contar("select count(*) from RPR.CG48 x where x.CG48EJRD = " + d.get("G48"));
-                long anterior = contar("select count(*) from RPR.CG48 x where x.CG48EJRD = " + dAnt.get("G48"));
-                long altas = d.containsKey("G46") ? contar("select count(*) from RPR.CG46 x where x.CG46EJRD = " + d.get("G46")) : 0;
-                long bajas = d.containsKey("G49") ? contar("select count(*) from RPR.CG49 x where x.CG49EJRD = " + d.get("G49")) : 0;
-                if (actual != anterior + altas - bajas) {
-                    obs.add(new ObservacionValidacionG("G48", ObservacionValidacionG.ADVERTENCIA,
-                            "Operaciones de la G48 (" + actual + ") distintas de las del mes anterior (" + anterior + ") + altas G46 ("
-                                    + altas + ") − cancelaciones G49 (" + bajas + ")", Math.abs(actual - (anterior + altas - bajas)), null));
+                try {
+                    long actual = contar("select count(*) from RPR.CG48 x where x.CG48EJRD = " + d.get("G48"));
+                    long anterior = contar("select count(*) from RPR.CG48 x where x.CG48EJRD = " + dAnt.get("G48"));
+                    long altas = d.containsKey("G46") ? contar("select count(*) from RPR.CG46 x where x.CG46EJRD = " + d.get("G46")) : 0;
+                    long bajas = d.containsKey("G49") ? contar("select count(*) from RPR.CG49 x where x.CG49EJRD = " + d.get("G49")) : 0;
+                    if (actual != anterior + altas - bajas) {
+                        obs.add(new ObservacionValidacionG("G48", ObservacionValidacionG.ADVERTENCIA,
+                                "Operaciones de la G48 (" + actual + ") distintas de las del mes anterior (" + anterior + ") + altas G46 ("
+                                        + altas + ") − cancelaciones G49 (" + bajas + ")", Math.abs(actual - (anterior + altas - bajas)), null));
+                    }
+                } catch (Throwable e) {
+                    obs.add(noSePudoEvaluar("G48", "conteo de la G48 contra el mes anterior, las altas y las bajas", e));
                 }
             }
         }
@@ -185,13 +200,16 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
         // ---- conteo de cada detalle frente a sus filas (la cabecera del archivo sale de EJRDCNRG) ----
         for (Map.Entry<String, Long> e : d.entrySet()) {
             String tabla = "C" + e.getKey();
-            Long declarado = ((Number) em.createNativeQuery("select nvl(EJRDCNRG, 0) from RPR.EJRD where EJRDCDGO = :d")
-                    .setParameter("d", e.getValue()).getSingleResult()).longValue();
-            long filas = contar("select count(*) from RPR." + tabla + " x where x." + tabla + "EJRD = " + e.getValue());
-            if (declarado != filas) {
-                obs.add(new ObservacionValidacionG(e.getKey(), ObservacionValidacionG.ERROR,
-                        "Registros declarados en la ejecución (" + declarado + ") distintos de las filas generadas (" + filas + ")",
-                        Math.abs(declarado - filas), null));
+            try {
+                Long declarado = ((Number) filas("select nvl(EJRDCNRG, 0) from RPR.EJRD where EJRDCDGO = ?", e.getValue()).get(0)[0]).longValue();
+                long nFilas = contar("select count(*) from RPR." + tabla + " x where x." + tabla + "EJRD = " + e.getValue());
+                if (declarado != nFilas) {
+                    obs.add(new ObservacionValidacionG(e.getKey(), ObservacionValidacionG.ERROR,
+                            "Registros declarados en la ejecución (" + declarado + ") distintos de las filas generadas (" + nFilas + ")",
+                            Math.abs(declarado - nFilas), null));
+                }
+            } catch (Throwable ex) {
+                obs.add(noSePudoEvaluar(e.getKey(), "conteo de registros declarados contra las filas generadas", ex));
             }
         }
         return obs;
@@ -235,8 +253,81 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
         return r != null ? ((Number) r).longValue() : null;
     }
 
-    private long contar(String sql) {
-        return ((Number) em.createNativeQuery(sql).getSingleResult()).longValue();
+    private long contar(String sql) throws java.sql.SQLException {
+        return ((Number) filas(sql).get(0)[0]).longValue();
+    }
+
+    /**
+     * Una consulta de una regla, por JDBC sobre la conexion de la transaccion (Session.doWork), NO por JPA: una consulta nativa que falla por
+     * JPA marca la transaccion para rollback y se lleva las demas reglas (y el 500 del candado). Por JDBC un error solo lanza SQLException y la
+     * transaccion sigue sirviendo. Los parametros van posicionales (?). Package-private para que las pruebas la reemplacen.
+     */
+    List<Object[]> filas(String sql, Object... parametros) throws java.sql.SQLException {
+        final List<Object[]> salida = new ArrayList<>();
+        final java.sql.SQLException[] error = new java.sql.SQLException[1];
+        em.unwrap(org.hibernate.Session.class).doWork(conexion -> {
+            try (java.sql.PreparedStatement ps = conexion.prepareStatement(sql)) {
+                for (int i = 0; i < parametros.length; i++) {
+                    ps.setObject(i + 1, parametros[i]);
+                }
+                try (java.sql.ResultSet rs = ps.executeQuery()) {
+                    int columnas = rs.getMetaData().getColumnCount();
+                    while (rs.next()) {
+                        Object[] fila = new Object[columnas];
+                        for (int c = 0; c < columnas; c++) {
+                            fila[c] = rs.getObject(c + 1);
+                        }
+                        salida.add(fila);
+                    }
+                }
+            } catch (java.sql.SQLException e) {
+                error[0] = e;
+            }
+        });
+        if (error[0] != null) {
+            throw error[0];
+        }
+        return salida;
+    }
+
+    /**
+     * {@code true} si los parentesis del SQL estan balanceados, IGNORANDO lo que va entre comillas simples (un «(» dentro de un literal no cuenta;
+     * una comilla doble '' dentro de un literal se lee como cerrar y abrir). Es la defensa contra el ORA-00907 de la regresion de prod-1130: una
+     * regla con el SQL mal armado no se ejecuta, se informa.
+     */
+    static boolean parentesisBalanceados(String sql) {
+        if (sql == null) {
+            return false;
+        }
+        int profundidad = 0;
+        boolean enLiteral = false;
+        for (int i = 0; i < sql.length(); i++) {
+            char c = sql.charAt(i);
+            if (c == '\'') {
+                enLiteral = !enLiteral;
+            } else if (!enLiteral) {
+                if (c == '(') {
+                    profundidad++;
+                } else if (c == ')') {
+                    profundidad--;
+                    if (profundidad < 0) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return profundidad == 0 && !enLiteral;
+    }
+
+    /** La observacion de una regla que no se pudo evaluar: ERROR, para que la ejecucion quede en 4 y el candado responda con la falla. */
+    static ObservacionValidacionG noSePudoEvaluar(String estructura, String regla, String motivo) {
+        String m = motivo == null ? "sin detalle" : motivo.replace('\n', ' ').replace('\r', ' ').trim();
+        return new ObservacionValidacionG(estructura, ObservacionValidacionG.ERROR,
+                "la regla " + regla + " no se pudo evaluar: " + (m.length() > 200 ? m.substring(0, 200) : m), 1L, null);
+    }
+
+    static ObservacionValidacionG noSePudoEvaluar(String estructura, String regla, Throwable e) {
+        return noSePudoEvaluar(estructura, regla, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
     }
 
     /** C44: nombres de los códigos B17 de cartera bruta. */
@@ -261,7 +352,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
     private void cuadreContableG48(List<ObservacionValidacionG> obs, Long g48, long anio, long mes) {
         try {
             Map<String, java.math.BigDecimal> g = new HashMap<>();
-            List<Object[]> filasG = em.createNativeQuery(
+            List<Object[]> filasG = filas(
                     "with est as ("
                     + " select n.CG46NMOP op, max(trim(n.CG46EDLO)) keep (dense_rank last order by n.CG46EJRD) e"
                     + "   from RPR.CG46 n join RPR.EJRD j on j.EJRDCDGO = n.CG46EJRD and j.EJRDESTD = 1 group by n.CG46NMOP"
@@ -277,16 +368,15 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                     + "          from CRD.PRST p join CRD.PRDC r on r.PRDCCDGO = p.PRDCCDGO where to_char(p.PRSTIDAS) = x.CG48NMOP"
                     + "          fetch first 1 rows only)) e,"
                     + "        nvl(x.CG48VPVN, 0) vpvn, nvl(x.CG48VLVN, 0) vlvn"
-                    + "   from RPR.CG48 x left join est on est.op = x.CG48NMOP where x.CG48EJRD = :g48)"
+                    + "   from RPR.CG48 x left join est on est.op = x.CG48NMOP where x.CG48EJRD = ?)"
                     + " select to_char(base + case e when 'N' then 1 when 'V' then 2 when 'F' then 2 when 'E' then 3 end), sum(vpvn)"
                     + "   from gg where base is not null and e in ('N', 'V', 'F', 'E') group by base, e"
                     + " union all"
-                    + " select to_char(base + 4), sum(vlvn) from gg where base is not null group by base")
-                    .setParameter("g48", g48).getResultList();
+                    + " select to_char(base + 4), sum(vlvn) from gg where base is not null group by base", g48);
             for (Object[] f : filasG) {
                 g.merge(String.valueOf(f[0]), redondea2(f[1]), java.math.BigDecimal::add);
             }
-            Object emp = em.createNativeQuery("select min(PJRQCDGO) from CNT.RPRT where RPRTCDES = 'B17'").getSingleResult();
+            Object emp = filas("select min(PJRQCDGO) from CNT.RPRT where RPRTCDES = 'B17'").get(0)[0];
             if (emp == null) {
                 obs.add(new ObservacionValidacionG("G48", ObservacionValidacionG.ADVERTENCIA,
                         "No se pudo medir el cuadre contable: no está definido el reporte B17 (CNT.RPRT)", 1L, null));
@@ -294,15 +384,14 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
             }
             java.time.LocalDate corteSig = java.time.LocalDate.of((int) anio, (int) mes, 1).plusMonths(1);
             Map<String, java.math.BigDecimal> c = new HashMap<>();
-            List<Object[]> filasC = em.createNativeQuery(
+            List<Object[]> filasC = filas(
                     "select substr(regexp_replace(p.PLNNCNTA, '[^0-9A-Za-z]', ''), 1, 4) cod,"
                     + "       sum(nvl(d.DTASDBEE, 0)) - sum(nvl(d.DTASHBRR, 0))"
                     + "  from CNT.DTAS d join CNT.ASNT a on a.ASNTCDGO = d.ASNTCDGO join CNT.PLNN p on p.PLNNCDGO = d.PLNNCDGO"
-                    + " where a.PJRQCDGO = :emp and a.ASNTESTD in (1, 3) and a.ASNTFCHA < :corteSig"
+                    + " where a.PJRQCDGO = ? and a.ASNTESTD in (1, 3) and a.ASNTFCHA < ?"
                     + "   and substr(regexp_replace(p.PLNNCNTA, '[^0-9A-Za-z]', ''), 1, 4) between '1301' and '1312'"
-                    + " group by substr(regexp_replace(p.PLNNCNTA, '[^0-9A-Za-z]', ''), 1, 4)")
-                    .setParameter("emp", ((Number) emp).longValue())
-                    .setParameter("corteSig", java.sql.Date.valueOf(corteSig)).getResultList();
+                    + " group by substr(regexp_replace(p.PLNNCNTA, '[^0-9A-Za-z]', ''), 1, 4)",
+                    ((Number) emp).longValue(), java.sql.Date.valueOf(corteSig));
             for (Object[] f : filasC) {
                 c.put(String.valueOf(f[0]), redondea2(f[1]));
             }
@@ -316,7 +405,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                             + ")", 1L, null));
                 }
             }
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             obs.add(new ObservacionValidacionG("G48", ObservacionValidacionG.ADVERTENCIA,
                     "No se pudo medir el cuadre contable de la G48 contra la 1301-1312: " + e.getMessage(), 1L, null));
         }
@@ -342,8 +431,14 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
         for (String g : ESTRUCTURAS_NUMERICAS) {
             if (!d.containsKey(g)) continue;
             String tabla = "C" + g;
-            List<Object[]> cols = em.createNativeQuery("select COLUMN_NAME, DATA_TYPE from ALL_TAB_COLUMNS"
-                    + " where OWNER = 'RPR' and TABLE_NAME = :t order by COLUMN_ID").setParameter("t", tabla).getResultList();
+            List<Object[]> cols;
+            try {
+                cols = filas("select COLUMN_NAME, DATA_TYPE from ALL_TAB_COLUMNS"
+                        + " where OWNER = 'RPR' and TABLE_NAME = ? order by COLUMN_ID", tabla);
+            } catch (Throwable e) {
+                obs.add(noSePudoEvaluar(g, "de las columnas de la " + tabla, e));
+                continue;
+            }
             boolean tieneNmop = false;
             for (Object[] c : cols) if ((tabla + "NMOP").equals(String.valueOf(c[0]))) tieneNmop = true;
             String ejemplo = null;
@@ -445,8 +540,14 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
         for (String g : ESTRUCTURAS_NUMERICAS) {
             if (!d.containsKey(g)) continue;
             String tabla = "C" + g;
-            List<Object[]> cols = em.createNativeQuery("select COLUMN_NAME, DATA_TYPE from ALL_TAB_COLUMNS"
-                    + " where OWNER = 'RPR' and TABLE_NAME = :t order by COLUMN_ID").setParameter("t", tabla).getResultList();
+            List<Object[]> cols;
+            try {
+                cols = filas("select COLUMN_NAME, DATA_TYPE from ALL_TAB_COLUMNS"
+                        + " where OWNER = 'RPR' and TABLE_NAME = ? order by COLUMN_ID", tabla);
+            } catch (Throwable e) {
+                obs.add(noSePudoEvaluar(g, "de las columnas de la " + tabla, e));
+                continue;
+            }
             boolean tieneNmop = false;
             for (Object[] c : cols) if ((tabla + "NMOP").equals(String.valueOf(c[0]))) tieneNmop = true;
             String ejemplo = ejemploDe(g, tabla, tieneNmop);
@@ -495,36 +596,51 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
     }
 
     /**
+     * Ejecuta UNA regla, aislada: arma el conteo y los ejemplos, verifica que los parentesis esten balanceados ANTES de ejecutar (si no, no
+     * ejecuta y agrega un ERROR «la regla ... no se pudo evaluar: SQL mal armado») y corre por JDBC con su propio try (si la consulta falla,
+     * agrega un ERROR con el mensaje y las demas reglas siguen). Un ejemplo nulo no pide ejemplos.
+     */
+    void ejecutaRegla(List<ObservacionValidacionG> obs, String estructura, String nivel, String regla, String desde, String ejemplo) {
+        String sqlCuenta = "select count(*)" + desde;
+        String sqlEjemplos = ejemplo == null ? null : "select distinct to_char(" + ejemplo + ")" + desde + " fetch first 10 rows only";
+        if (!parentesisBalanceados(sqlCuenta) || (sqlEjemplos != null && !parentesisBalanceados(sqlEjemplos))) {
+            System.out.println("ValidacionEstructurasG: SQL mal armado en la regla " + regla);
+            obs.add(noSePudoEvaluar(estructura, regla, "SQL mal armado"));
+            return;
+        }
+        try {
+            long n = ((Number) filas(sqlCuenta).get(0)[0]).longValue();
+            if (n == 0) return;
+            String ejemplos = null;
+            if (sqlEjemplos != null) {
+                List<Object[]> ej = filas(sqlEjemplos);
+                ejemplos = ej.stream().map(o -> o[0] == null ? "?" : o[0].toString()).collect(Collectors.joining(", "));
+            }
+            obs.add(new ObservacionValidacionG(estructura, nivel, regla, n, ejemplos));
+        } catch (Throwable e) {
+            System.out.println("ValidacionEstructurasG: la regla " + regla + " fallo: " + e.getMessage());
+            obs.add(noSePudoEvaluar(estructura, regla, e));
+        }
+    }
+
+    /**
      * L-3: como {@link #regla} pero con el {@code from ... where} ya armado (otra tabla, otro mes, un group by): cuenta las
      * filas y toma hasta 10 ejemplos distintos de la expresión {@code ejemplo}.
      */
-    @SuppressWarnings("unchecked")
     private void reglaDesde(List<ObservacionValidacionG> obs, String estructura, String nivel, String regla, String desde, String ejemplo) {
-        long n = contar("select count(*)" + desde);
-        if (n == 0) return;
-        List<Object> ej = em.createNativeQuery("select distinct to_char(" + ejemplo + ")" + desde + " fetch first 10 rows only").getResultList();
-        obs.add(new ObservacionValidacionG(estructura, nivel, regla, n,
-                ej.stream().map(o -> o == null ? "?" : o.toString()).collect(Collectors.joining(", "))));
+        ejecutaRegla(obs, estructura, nivel, regla, desde, ejemplo);
     }
 
     /** L-3: igual que {@link #reglaDesde} pero sin ejemplos (tabla sin columna de identificación). */
     private void reglaSinEjemplos(List<ObservacionValidacionG> obs, String estructura, String nivel, String regla, String desde) {
-        long n = contar("select count(*)" + desde);
-        if (n == 0) return;
-        obs.add(new ObservacionValidacionG(estructura, nivel, regla, n, null));
+        ejecutaRegla(obs, estructura, nivel, regla, desde, null);
     }
 
-    @SuppressWarnings("unchecked")
     private void regla(List<ObservacionValidacionG> obs, Map<String, Long> d, String estructura, String tabla, String nivel,
             String regla, String condicion, String ejemplo) {
         Long det = d.get(estructura);
         if (det == null) return;
         String desde = " from RPR." + tabla + " x where x." + tabla + "EJRD = " + det + " and " + condicion;
-        long n = contar("select count(*)" + desde);
-        if (n == 0) return;
-        Query q = em.createNativeQuery("select distinct to_char(" + ejemplo + ")" + desde + " fetch first 10 rows only");
-        List<Object> ej = q.getResultList();
-        obs.add(new ObservacionValidacionG(estructura, nivel, regla, n,
-                ej.stream().map(o -> o == null ? "?" : o.toString()).collect(Collectors.joining(", "))));
+        ejecutaRegla(obs, estructura, nivel, regla, desde, ejemplo);
     }
 }

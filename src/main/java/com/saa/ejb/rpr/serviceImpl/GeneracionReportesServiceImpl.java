@@ -248,11 +248,11 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
     }
 
     /**
-     * Límite de {@code EjecucionReporte.observaciones} — sale de {@code @Column(length = 500)}
-     * en la entidad (columna {@code EJRCOBSR}). Si esa columna se agranda algún día, este
-     * número también hay que tocarlo.
+     * Límite de {@code EjecucionReporte.observaciones} (columna {@code EJRCOBSR}), en BYTES UTF-8, no en caracteres: la columna mide 500
+     * BYTES y un texto con tildes ocupa más bytes que caracteres (ORA-12899 en la regresión de prod-1130). 490 deja margen. Si esa columna se
+     * agranda algún día, este número también hay que tocarlo.
      */
-    private static final int LIMITE_OBSERVACIONES_EJRC = 500;
+    private static final int LIMITE_OBSERVACIONES_EJRC = 490;
 
     /**
      * Trunca {@code texto} a {@code limite} caracteres dejando el corte VISIBLE (termina en
@@ -261,9 +261,7 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
      * columna. {@code null} o ya corto se devuelve tal cual.
      */
     private String truncar(String texto, int limite) {
-        if (texto == null || texto.length() <= limite) {
-            return texto;
-        }
-        return texto.substring(0, limite - 3) + "...";
+        // Por BYTES UTF-8, sin cortar un caracter multibyte por la mitad: ver TextoBytes.
+        return com.saa.ejb.rpr.util.TextoBytes.truncarBytes(texto, limite);
     }
 }
