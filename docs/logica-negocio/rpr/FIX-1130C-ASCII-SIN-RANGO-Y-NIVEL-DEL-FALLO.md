@@ -91,10 +91,10 @@ Esperado: **ORA-12728**. Así se reproduce el defecto.
 ```sql
 SELECT t.caso, t.esperado,
        CASE WHEN (ASCIISTR(REPLACE(t.v, '\')) <> REPLACE(t.v, '\') OR REGEXP_LIKE(t.v, '[[:cntrl:]]')) THEN 'S' ELSE 'N' END AS obtenido
-  FROM (SELECT 'enie'   caso, 'S' esperado, UNISTR('MU\00D1OZ') v FROM dual UNION ALL
+  FROM (SELECT 'enie'   caso, 'S' esperado, TO_CHAR(UNISTR('MU\00D1OZ')) v FROM dual UNION ALL
         SELECT 'tab',         'S', 'A' || CHR(9) || 'B'          FROM dual UNION ALL
         SELECT 'del',         'S', CHR(127)                      FROM dual UNION ALL
-        SELECT 'ordinal',     'S', UNISTR('N\00BA 5')            FROM dual UNION ALL
+        SELECT 'ordinal',     'S', TO_CHAR(UNISTR('N\00BA 5'))            FROM dual UNION ALL
         SELECT 'ascii',       'N', 'MUNOZ'                       FROM dual UNION ALL
         SELECT 'barra',       'N', 'A\B'                         FROM dual UNION ALL
         SELECT 'solo barra',  'N', '\'                           FROM dual UNION ALL
@@ -103,3 +103,9 @@ SELECT t.caso, t.esperado,
 ```
 Esperado: sin error, y `obtenido = esperado` en las nueve filas. Después se repite con `NLS_SORT = BINARY` y
 `NLS_COMP = BINARY`, y tiene que dar lo mismo.
+
+- **Corregido el 2026-11-29.** La primera versión daba **ORA-12704** (*character set mismatch*). `UNISTR` devuelve
+  NVARCHAR2, que no se mezcla dentro del `UNION ALL` con las demás filas, que son VARCHAR2. Por eso cada `UNISTR` va
+  envuelto en `TO_CHAR(...)`.
+- **El cuadre la corrió en su ambiente aislado:** la condición de la aplicación dio lo mismo en SPANISH/LINGUISTIC y en
+  BINARY. El error era solo del SELECT de prueba: la aplicación no usa `UNISTR`.
