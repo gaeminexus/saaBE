@@ -352,6 +352,16 @@ public interface PagoPensionComplementariaService extends EntityService<PagoPens
             throws Throwable;
 
     /**
+     * F06 (D-105): asienta la diferencia entre lo que pago el banco (la pension completa) y lo que el fondo cubrio, REQUIRES_NEW: D la cuenta PEN de
+     * la plantilla (alterno {@code PlantillasContabilidad.REGULARIZACION_SALDOS}, papel {@code CONTRA_PASIVO_DEUDOR}) / H la cuenta contable de la
+     * cuenta bancaria del pago, fechado como el pago. Publico solo para el proxy EJB; no es un endpoint.
+     *
+     * @return el asiento, o {@code null} si la plantilla no tiene la linea (no se asienta nada)
+     */
+    Long generarAsientoDiferenciaPen(Long idEmpresa, Long idPgpc, Long idCuentaBancaria, java.time.LocalDate fechaPago, double diferencia,
+            String usuario) throws Throwable;
+
+    /**
      * C32 (D-113): control de tesorería antes de aprobar una orden de pensión complementaria (origen
      * {@code CRD_PAGO_PENSION_COMPLEMENTARIA}, idOrigen = PGPC). Usa la misma regla que la corrida
      * ({@code resolverCuentaSalida}: una sola cuenta activa con certificado bancario cargado).
