@@ -306,6 +306,20 @@ public class DesgravamenFallecimiento implements Serializable {
 
     @JsonIgnore
     public String getDetalle() { return detalle; }
+
+    /** Solo lectura para el contrato: los ids de los aportes del tipo 2 (el detalle crudo no se expone). */
+    @jakarta.persistence.Transient
+    public java.util.List<Long> getIdsAporte() {
+        java.util.List<Long> ids = new java.util.ArrayList<Long>();
+        if (detalle != null && detalle.startsWith("APORTES:")) {
+            for (String parte : detalle.substring("APORTES:".length()).split(",")) {
+                if (!parte.trim().isEmpty()) {
+                    ids.add(Long.valueOf(parte.trim()));
+                }
+            }
+        }
+        return ids;
+    }
     public void setDetalle(String detalle) { this.detalle = detalle; }
 
     public Long getIdCobro() { return idCobro; }

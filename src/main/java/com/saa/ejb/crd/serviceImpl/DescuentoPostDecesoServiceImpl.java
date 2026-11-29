@@ -98,6 +98,7 @@ public class DescuentoPostDecesoServiceImpl implements DescuentoPostDecesoServic
             d.idTipoAporte = a.getTipoAporte() != null ? a.getTipoAporte().getCodigo() : null;
             d.tipoAporte = a.getTipoAporte() != null ? a.getTipoAporte().getNombre() : null;
             d.idCarga = a.getCargaArchivo() != null ? a.getCargaArchivo().getCodigo() : null;
+            d.reclasificable = d.idTipoAporte != null && com.saa.rubros.CrdLineaAsiento.aux1ParaTipoAporte(d.idTipoAporte) != null && !ReglaFallecimiento.esRendimiento(d.idTipoAporte);
             d.fecha = a.getFechaTransaccion();
             d.valor = redondear(a.getValor());
             d.diasDespuesDelDeceso = ChronoUnit.DAYS.between(fechaDeceso, a.getFechaTransaccion().toLocalDate());

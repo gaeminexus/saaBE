@@ -51,4 +51,7 @@ public interface DesgravamenFallecimientoService {
      */
     DesgravamenFallecimiento registrarDevolucionPostDeceso(Long idEntidad, com.saa.ejb.crd.service.dto.FallecimientoDtos.SolicitudDevolucionPostDeceso solicitud)
             throws Throwable;
+
+    /** Bandeja de contabilidad: los REGISTRADO de los dos tipos, con empresa resuelta; con {@code idEmpresa} solo los de esa empresa (los que no se pudo resolver, solo sin filtro). */
+    java.util.List<com.saa.ejb.crd.service.dto.FallecimientoDtos.FilaPendienteDsfl> pendientes(Long idEmpresa) throws Throwable;
 }

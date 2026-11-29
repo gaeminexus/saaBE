@@ -85,6 +85,15 @@ public class DesgravamenFallecimientoRest {
         return ejecutar(() -> desgravamenService.anular(id, cuerpo != null ? cuerpo.usuario : null, cuerpo != null ? cuerpo.motivo : null), Response.Status.OK);
     }
 
+    /** GET /rest/dsfl/pendientes?idEmpresa= — los REGISTRADO de los dos tipos, para la bandeja de contabilidad (sin idEmpresa: todos). */
+    @GET
+    @Path("/pendientes")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response pendientes(@jakarta.ws.rs.QueryParam("idEmpresa") Long idEmpresa) {
+        System.out.println("LLEGA AL SERVICIO GET - DSFL pendientes empresa: " + idEmpresa);
+        return ejecutar(() -> desgravamenService.pendientes(idEmpresa), Response.Status.OK);
+    }
+
     @GET
     @Path("/getId/{id}")
     @Produces(MediaType.APPLICATION_JSON)

@@ -108,6 +108,8 @@ public final class FallecimientoDtos {
         public double valor;
         /** Días después del deceso. */
         public long diasDespuesDelDeceso;
+        /** Solo APORTE: true si se puede incluir en idsAporte de POST /dsfl/postDeceso (tipo con línea en la plantilla 21 y no rendimiento). Los PAGO: false. */
+        public boolean reclasificable;
     }
 
     /** GET /entd/{id}/descuentosPostDeceso: solo lectura. */
@@ -151,5 +153,32 @@ public final class FallecimientoDtos {
         public List<Long> idsAporte = new ArrayList<Long>();
         public String observacion;
         public String usuario;
+    }
+
+    /** Una fila de la bandeja de contabilidad (GET /dsfl/pendientes): un registro REGISTRADO con todo lo necesario para mostrarlo sin otra llamada. */
+    public static class FilaPendienteDsfl {
+        public Long id;
+        /** 1 = desgravamen, 2 = devolución de lo descontado después del deceso. */
+        public Long tipoRegistro;
+        /** DESGRAVAMEN o DEVOLUCION_POST_DECESO. */
+        public String tipo;
+        public Long idEntidad;
+        public String nombreParticipe;
+        public String cedulaParticipe;
+        /** Solo tipo 1. */
+        public Long idPrestamo;
+        /** Número de operación del préstamo (idAsoprep); solo tipo 1. */
+        public Long idAsoprep;
+        /** Tipo 1: valor recibido de la aseguradora. Tipo 2: suma de los aportes a reclasificar. */
+        public double valor;
+        /** Tipo 1: fecha del crédito. Tipo 2: fecha del registro. */
+        public java.time.LocalDate fecha;
+        public String usuarioRegistro;
+        public java.time.LocalDateTime fechaRegistro;
+        /** Empresa contable (tipo 1: la de la cuenta bancaria; tipo 2: la de la carga de los aportes); null si no se pudo resolver. */
+        public Long idEmpresa;
+        /** Solo tipo 2: TODO_POSTERIOR o SOLO_DESPUES_DEL_DESGRAVAMEN, y cuántos aportes. */
+        public String alcance;
+        public Integer cantidadAportes;
     }
 }

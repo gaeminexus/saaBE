@@ -57,6 +57,92 @@ La respuesta trae `valorADeceso`, `aplicadoDesgravamen`, `desdeCesantia`, `desde
 3. **Los APORTES de carga posteriores al deceso** (cesantía, jubilación…) se reclasifican al tipo por entregar: `POST /rest/dsfl/postDeceso/{idEntidad}` `{alcance, idsAporte[], observacion, usuario}` registra un `DSFL` **tipo 2** (REGISTRADO, sin mover nada); contabilidad lo aprueba con `POST /rest/dsfl/aprobar/{id}`: por cada aporte, un movimiento negativo del tipo original, uno positivo del tipo nuevo (ambos «ajuste manual») y **un asiento pasivo contra pasivo**: D la línea del tipo original de la plantilla 21 / H la cuenta de pasivo de `CTAP` del tipo nuevo; mes abierto (C17). Anular el aprobado hace los movimientos inversos y anula el asiento (si lo reclasificado ya se entregó a los herederos, `SALDO_APORTES_INSUFICIENTE`).
 **El alcance es obligatorio y no tiene valor por defecto** (lo decidirá el líder): `TODO_POSTERIOR` (todo lo posterior al día del deceso) o `SOLO_DESPUES_DEL_DESGRAVAMEN` (lo posterior al crédito del último desgravamen aprobado; sin él, `DESGRAVAMEN_NO_APLICADO`). Un aporte no puede estar en dos devoluciones vigentes (`APORTE_YA_INCLUIDO`); solo se reclasifican los tipos con línea en la plantilla 21 y nunca los rendimientos.
 
+## Contrato JSON exacto (para el FE)
+
+Jackson serializa las entidades y los DTO tal cual: **`LocalDate` sale como arreglo `[2026,11,10]`** y **`LocalDateTime` como `[2026,11,10,9,30,15,123000000]`**; al enviar, `LocalDate` va como `yyyy-MM-dd`. Todo valor de ejemplo es ficticio. Los errores de negocio responden con el código al inicio del texto (`ESTADO_NO_PERMITE: …`) y 409; falta de datos, 400.
+
+### `GET /rest/entd/{id}/descuentosPostDeceso` (solo lectura)
+
+Cada elemento de `descuentos` es **un pago de préstamo o un aporte**, y se distingue por **`clase`**: `"PAGO"` o `"APORTE"`. El **`id`** es el código de la fila de su tabla: para `"APORTE"` es **el id que va en `idsAporte[]`** de `POST /rest/dsfl/postDeceso/{idEntidad}`; para `"PAGO"` es el código del pago de préstamo (informativo: los pagos NO se reclasifican). Solo los `"APORTE"` con **`reclasificable: true`** se pueden mandar en `idsAporte` (los de un tipo sin línea en la plantilla 21 y los rendimientos salen `false` y el registro los rechaza).
+
+```json
+{
+  "idEntidad": 1234,
+  "fechaDeceso": [2026,10,3],
+  "descuentos": [
+    { "clase": "PAGO", "id": 880011, "idPrestamo": 5551, "idAsoprep": 70123, "idTipoAporte": null, "tipoAporte": null,
+      "idCarga": 492, "fecha": [2026,10,31,0,0], "valor": 45.20, "diasDespuesDelDeceso": 28, "reclasificable": false },
+    { "clase": "APORTE", "id": 990022, "idPrestamo": null, "idAsoprep": null, "idTipoAporte": 11, "tipoAporte": "CESANTIA",
+      "idCarga": 492, "fecha": [2026,10,31,0,0], "valor": 12.50, "diasDespuesDelDeceso": 28, "reclasificable": true }
+  ],
+  "totalPagos": 45.20, "totalAportes": 12.50, "total": 57.70,
+  "advertencias": []
+}
+```
+Tipos: `idEntidad|id|idPrestamo|idAsoprep|idTipoAporte|idCarga` número (los que no aplican, `null`); `fecha` arreglo de `LocalDateTime`; `valor|total*` número con 2 decimales; `diasDespuesDelDeceso` entero; `reclasificable` booleano; `advertencias` arreglo de texto.
+
+### `GET /rest/prst/{id}/previaDesgravamen` (solo lectura)
+
+`destinosExceso` es **un arreglo de texto** con los destinos elegibles para el exceso, en este orden: `"OTRO_PRESTAMO"`, `"BENEFICIARIOS"`, `"OTROS_INGRESOS"`; **va vacío si no hay exceso**. `advertencias` es **un arreglo de texto** (frases listas para mostrar, p. ej. «exceso por descuentos posteriores al deceso: 45.20 …» o el aviso del faltante).
+
+```json
+{
+  "idPrestamo": 5551, "idAsoprep": 70123, "idEntidad": 1234, "fechaDeceso": [2026,10,3],
+  "valorADeceso": 1800.00, "capitalADeceso": 1750.00, "interesADeceso": 50.00,
+  "recibido": 1900.00, "aplicadoDesgravamen": 1800.00,
+  "saldoCesantia": 300.00, "saldoJubilacion": 120.00, "desdeCesantia": 0.00, "desdeJubilacion": 0.00,
+  "condonar": 0.00, "limiteCondonacion": 0.00, "requiereDecisionEscrita": false,
+  "exceso": 100.00, "excesoPorDescuentosPosterioresAlDeceso": 45.20,
+  "destinosExceso": ["OTRO_PRESTAMO", "BENEFICIARIOS", "OTROS_INGRESOS"],
+  "advertencias": ["exceso por descuentos posteriores al deceso: 45.20 …"]
+}
+```
+Parámetro de la llamada: `?valor=` (número, lo recibido de la aseguradora; opcional: sin él la previa solo muestra el saldo a la fecha del deceso). La fecha del deceso sale de la ficha del partícipe.
+
+### Un registro DSFL (`GET /rest/dsfl/getId/{id}` y `GET /rest/dsfl/porEntidad/{idEntidad}`, que devuelve un **arreglo** de estos)
+
+Es la entidad completa. `estado`: 1 REGISTRADO, 2 APROBADO, 3 RECHAZADO, 4 ANULADO. `tipoRegistro`: 1 desgravamen, 2 devolución de lo descontado después del deceso. En el tipo 2 los campos de dinero del tipo 1 van `null`, `valorAplicado` es la suma de los aportes y **`idsAporte`** (solo lectura, arreglo de números) trae los aportes incluidos; el texto crudo `detalle` NO se expone.
+
+```json
+{
+  "codigo": 31, "tipoRegistro": 1, "idPrestamo": 5551, "idEntidad": 1234, "estado": 2,
+  "fechaDeceso": [2026,10,3], "valorRecibido": 1900.00, "fechaCredito": [2026,11,5],
+  "idCuentaBancaria": 5, "referencia": "TRF-0001", "rutaRespaldo": "cobros/2026/11/comprobante-0001.pdf",
+  "valorADeceso": 1800.00, "valorAplicado": 1800.00, "valorDesdeCesantia": 0.00, "valorDesdeJubilacion": 0.00,
+  "valorCondonar": 0.00, "valorExceso": 100.00, "destinoExceso": "OTRO_PRESTAMO", "idPrestamoDestino": 5552,
+  "usuarioResponsable": null, "motivoCondonacion": null, "idAdjuntoDecision": null,
+  "alcance": null, "idsAporte": [],
+  "idCobro": 8801, "idCobroExceso": 8802, "idAcuerdo": null, "idRecepcion": null, "idAsiento": null,
+  "observacion": "…", "usuarioRegistro": "usuario1", "fechaRegistro": [2026,11,5,9,30,15,123000000],
+  "usuarioAprobacion": "contador1", "fechaAprobacion": [2026,11,6,10,0,0,0],
+  "usuarioRechazo": null, "fechaRechazo": null, "motivoRechazo": null,
+  "usuarioAnulacion": null, "fechaAnulacion": null, "motivoAnulacion": null
+}
+```
+Un registro tipo 2 de ejemplo: `{"codigo": 32, "tipoRegistro": 2, "idPrestamo": null, "idEntidad": 1234, "estado": 1, "fechaDeceso": [2026,10,3], "valorAplicado": 12.50, "alcance": "TODO_POSTERIOR", "idsAporte": [990022], "idAsiento": null, …}`.
+
+### `GET /rest/dsfl/pendientes?idEmpresa=` (bandeja de contabilidad)
+
+Los registros **REGISTRADO de los dos tipos** (más viejos primero), con lo necesario para mostrarlos sin otra llamada. Sin `idEmpresa`, todos; con él, solo los de esa empresa (la del tipo 1 sale de la cuenta bancaria del registro; la del tipo 2, de la carga de sus aportes; los que no se pudo resolver solo salen sin filtro, con `idEmpresa: null`). Aprobar, rechazar y anular, con `POST /rest/dsfl/aprobar|rechazar|anular/{id}` `{usuario, motivo}` (motivo obligatorio al rechazar y anular).
+
+```json
+[
+  { "id": 31, "tipoRegistro": 1, "tipo": "DESGRAVAMEN", "idEntidad": 1234, "nombreParticipe": "APELLIDO NOMBRE", "cedulaParticipe": "0000000000",
+    "idPrestamo": 5551, "idAsoprep": 70123, "valor": 1900.00, "fecha": [2026,11,5],
+    "usuarioRegistro": "usuario1", "fechaRegistro": [2026,11,5,9,30,15,123000000], "idEmpresa": 1, "alcance": null, "cantidadAportes": null },
+  { "id": 32, "tipoRegistro": 2, "tipo": "DEVOLUCION_POST_DECESO", "idEntidad": 1234, "nombreParticipe": "APELLIDO NOMBRE", "cedulaParticipe": "0000000000",
+    "idPrestamo": null, "idAsoprep": null, "valor": 12.50, "fecha": [2026,11,6],
+    "usuarioRegistro": "usuario1", "fechaRegistro": [2026,11,6,8,0,0,0], "idEmpresa": 1, "alcance": "TODO_POSTERIOR", "cantidadAportes": 1 }
+]
+```
+La bandeja de CBCR, Petro y RVSG puede sumar esta lista: `GET /rest/cbcr/bandejaAprobacion` devuelve su propio tipo de fila y **no incluye** estos (no se tocó); `GET /rest/rvsg/pendientes` tampoco.
+
+### De dónde sale cada dato del registro de desgravamen (`POST /rest/dsfl/prestamo/{idPrestamo}`)
+
+- **`idCuentaBancaria`:** la cuenta de la institución donde **entró** el dinero de la aseguradora (`TSR.CNBC`), la misma lista que usa el cobro de CBCR: `POST /rest/cnbc/selectByCriteria` (o `GET /rest/cnbc/getAll`). La empresa contable se deduce de la cuenta contable de esa cuenta; no se manda aparte.
+- **`rutaRespaldo`:** texto obligatorio con la ruta del comprobante digitalizado. **No existe un `ComprobanteCobroService` en el código**: el comprobante se sube con el servicio de archivos genérico, `POST /rest/files/upload/custom?fileName=<nombre.pdf>&uploadPath=<carpeta>` (cuerpo binario `application/octet-stream`; `FileRest`), y la `filePath` que devuelve es la que se manda como `rutaRespaldo`. La carpeta la elige el FE; el cobro de CBCR usa la convención `cobros/AAAA/MM/comprobante-<referencia>.pdf` (ejemplo del doc `API-COBROS-APROBACION-CONTABILIDAD.md`); se recomienda `fallecimientos/AAAA/MM/`. El BE no valida que el archivo exista.
+- **`idPrestamoDestino` (con `destinoExceso = "OTRO_PRESTAMO"`):** **no hay un endpoint dedicado**: el FE lo arma de `GET /rest/entd/{id}/previaFallecimiento`, cuyo `prestamosVivos[]` trae los préstamos vivos del fallecido (`idPrestamo`, `idAsoprep`, `producto`, `estado`), quitando el préstamo que se está desgravando. Se valida otra vez en el BE: debe ser del mismo fallecido y estar vivo, y el exceso no puede pasar de su valor de precancelación (`EXCESO_MAYOR_QUE_PRESTAMO_DESTINO`, 409).
+
 ## Pruebas
 `tools/pruebas/correr-pruebas-fallecimiento.sh` (orígenes, fecha, acta, sepelio único, control de cierre) y `correr-pruebas-congelamiento.sh` (fecha efectiva, alias `p` en cada consulta del cierre, interés condonado, SQL apagado = el mismo String, cierre anterior al deceso = idéntico). Sin prueba automática del REST ni de las transacciones (necesitan base).
 

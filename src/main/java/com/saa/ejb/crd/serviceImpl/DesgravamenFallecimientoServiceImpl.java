@@ -339,6 +339,57 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         return desgravamenDao.save(d, d.getCodigo());
     }
 
+    // ------------------------------------------------------------------ bandeja de contabilidad
+
+    @Override
+    public java.util.List<com.saa.ejb.crd.service.dto.FallecimientoDtos.FilaPendienteDsfl> pendientes(Long idEmpresa) throws Throwable {
+        System.out.println("DesgravamenFallecimientoService.pendientes - empresa: " + idEmpresa);
+        java.util.List<com.saa.ejb.crd.service.dto.FallecimientoDtos.FilaPendienteDsfl> filas = new ArrayList<com.saa.ejb.crd.service.dto.FallecimientoDtos.FilaPendienteDsfl>();
+        List<DesgravamenFallecimiento> registrados = em.createQuery("select d from DesgravamenFallecimiento d where d.estado = :e order by d.fechaRegistro, d.codigo",
+            DesgravamenFallecimiento.class).setParameter("e", ReglaDesgravamenFallecimiento.ESTADO_REGISTRADO).getResultList();
+        for (DesgravamenFallecimiento d : registrados) {
+            com.saa.ejb.crd.service.dto.FallecimientoDtos.FilaPendienteDsfl f = new com.saa.ejb.crd.service.dto.FallecimientoDtos.FilaPendienteDsfl();
+            f.id = d.getCodigo();
+            f.tipoRegistro = d.getTipoRegistro();
+            boolean tipo2 = d.getTipoRegistro() != null && d.getTipoRegistro() == ReglaDesgravamenFallecimiento.TIPO_DEVOLUCION_POST_DECESO;
+            f.tipo = tipo2 ? "DEVOLUCION_POST_DECESO" : "DESGRAVAMEN";
+            f.idEntidad = d.getIdEntidad();
+            Entidad e = d.getIdEntidad() != null ? entidadDaoService.find(new Entidad(), d.getIdEntidad()) : null;
+            f.nombreParticipe = e != null ? e.getRazonSocial() : null;
+            f.cedulaParticipe = e != null ? e.getNumeroIdentificacion() : null;
+            f.usuarioRegistro = d.getUsuarioRegistro();
+            f.fechaRegistro = d.getFechaRegistro();
+            if (tipo2) {
+                java.util.List<Long> ids = ReglaFallecimiento.idsDeAportes(d.getDetalle());
+                f.valor = d.getValorAplicado() != null ? d.getValorAplicado() : 0.0;
+                f.fecha = d.getFechaRegistro() != null ? d.getFechaRegistro().toLocalDate() : null;
+                f.alcance = d.getAlcance();
+                f.cantidadAportes = ids.size();
+                if (!ids.isEmpty()) {
+                    com.saa.model.crd.Aporte a = aporteDaoService.find(new com.saa.model.crd.Aporte(), ids.get(0));
+                    if (a != null && a.getCargaArchivo() != null) {
+                        f.idEmpresa = transferenciaCargaPetroDaoService.resolverEmpresaByCarga(a.getCargaArchivo().getCodigo());
+                    }
+                }
+            } else {
+                f.idPrestamo = d.getIdPrestamo();
+                Prestamo p = d.getIdPrestamo() != null ? prestamoDaoService.find(new Prestamo(), d.getIdPrestamo()) : null;
+                f.idAsoprep = p != null ? p.getIdAsoprep() : null;
+                f.valor = d.getValorRecibido() != null ? d.getValorRecibido() : 0.0;
+                f.fecha = d.getFechaCredito();
+                com.saa.model.tsr.CuentaBancaria cuenta = d.getIdCuentaBancaria() != null
+                    ? cuentaBancariaDaoService.selectById(d.getIdCuentaBancaria(), com.saa.model.tsr.NombreEntidadesTesoreria.CUENTA_BANCARIA) : null;
+                if (cuenta != null && cuenta.getPlanCuenta() != null && cuenta.getPlanCuenta().getEmpresa() != null) {
+                    f.idEmpresa = cuenta.getPlanCuenta().getEmpresa().getCodigo();
+                }
+            }
+            if (idEmpresa == null || idEmpresa.equals(f.idEmpresa)) {
+                filas.add(f);
+            }
+        }
+        return filas;
+    }
+
     // ------------------------------------------------------------------ tipo 2: devolución de los aportes posteriores al deceso
 
     @Override
