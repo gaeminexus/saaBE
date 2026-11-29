@@ -2602,28 +2602,35 @@ public class SeguimientoNovedadServiceImpl implements SeguimientoNovedadService 
 			c.setDetalle(total == 0 ? "Todavía no hay novedades cargadas del mes (se cargan al final del mes re-procesado, D-056)."
 					: borrador == 0 ? "Las " + total + " novedades del mes están comunicadas." : borrador + " de " + total + " novedades siguen en BORRADOR: enviarlas desde Seguimiento Novedades.");
 			out.add(c);
-			if (total > 0) {
-				LocalDate inicio = LocalDate.of(anio.intValue(), mes.intValue(), 1);
-				List<?> sin = em.createNativeQuery("SELECT DISTINCT a.ASNTCDGO, a.ASNTNMAL FROM CNT.ASNT a JOIN CNT.DTAS d ON d.ASNTCDGO = a.ASNTCDGO"
-						+ " JOIN CNT.PLNN p ON p.PLNNCDGO = d.PLNNCDGO WHERE a.PJRQCDGO = :e AND a.ASNTESTD = 1 AND a.ASNTFCHA >= :ini AND a.ASNTFCHA < :sig"
-						+ " AND p.PLNNCNTA IN " + IN_CUENTAS + " AND NOT EXISTS (SELECT 1 FROM CNT.VNNV v WHERE v.ASNTCDGO = a.ASNTCDGO AND v.VNNVESTD = 1)"
-						+ " ORDER BY a.ASNTCDGO")
-						.setParameter("e", idEmpresa).setParameter("ini", java.sql.Date.valueOf(inicio)).setParameter("sig", java.sql.Date.valueOf(inicio.plusMonths(1)))
-						.getResultList();
-				StringBuilder ids = new StringBuilder();
-				for (int i = 0; i < sin.size() && i < 20; i++) {
-					Object[] x = (Object[]) sin.get(i);
-					ids.append(i > 0 ? ", " : "").append(x[1]).append(" (").append(aLong(x[0])).append(")");
+			// N-13: ERROR y por VALOR. Toda partida a las cuentas por regularizar del mes sin novedad vinculada (con o sin novedades cargadas: antes solo se miraba si el mes tenia novedades)
+			// se suma por su monto, |debe - haber| de sus lineas en esas cuentas, y el control dice el total; el estado ya no depende de cuantos asientos son sino de que haya valor sin explicar.
+			LocalDate inicio = LocalDate.of(anio.intValue(), mes.intValue(), 1);
+			List<?> sin = em.createNativeQuery("SELECT a.ASNTCDGO, a.ASNTNMAL, SUM(ABS(NVL(d.DTASDBEE, 0) - NVL(d.DTASHBRR, 0))) FROM CNT.ASNT a JOIN CNT.DTAS d ON d.ASNTCDGO = a.ASNTCDGO"
+					+ " JOIN CNT.PLNN p ON p.PLNNCDGO = d.PLNNCDGO WHERE a.PJRQCDGO = :e AND a.ASNTESTD = 1 AND a.ASNTFCHA >= :ini AND a.ASNTFCHA < :sig"
+					+ " AND p.PLNNCNTA IN " + IN_CUENTAS + " AND NOT EXISTS (SELECT 1 FROM CNT.VNNV v WHERE v.ASNTCDGO = a.ASNTCDGO AND v.VNNVESTD = 1)"
+					+ " GROUP BY a.ASNTCDGO, a.ASNTNMAL ORDER BY 3 DESC, a.ASNTCDGO")
+					.setParameter("e", idEmpresa).setParameter("ini", java.sql.Date.valueOf(inicio)).setParameter("sig", java.sql.Date.valueOf(inicio.plusMonths(1)))
+					.getResultList();
+			StringBuilder ids = new StringBuilder();
+			double valorSin = 0D;
+			for (int i = 0; i < sin.size(); i++) {
+				Object[] x = (Object[]) sin.get(i);
+				double monto = x[2] == null ? 0D : ((Number) x[2]).doubleValue();
+				valorSin += monto;
+				if (i < 20) {
+					ids.append(i > 0 ? ", " : "").append(x[1]).append(" (").append(aLong(x[0])).append(", ").append(String.format(java.util.Locale.US, "%.2f", monto)).append(")");
 				}
-				ControlCierre s = new ControlCierre("NOVEDADES", "REGULARIZAR_SIN_NOVEDAD", "Asientos del mes a cuentas por regularizar sin novedad vinculada");
-				s.setValor(Double.valueOf(sin.size()));
-				s.setEsperado(0D);
-				s.setDiferencia(Double.valueOf(sin.size()));
-				s.setEstado(sin.isEmpty() ? ControlCierre.OK : ControlCierre.ADVERTENCIA);
-				s.setDetalle(sin.isEmpty() ? "Todo asiento del mes a " + String.join(", ", CUENTAS_POR_REGULARIZAR) + " está explicado por una novedad."
-						: sin.size() + " asiento(s) sin novedad: " + ids + (sin.size() > 20 ? ", …" : "") + ". Vincúlelos (ASIENTO_ORIGEN) a la novedad que los explica.");
-				out.add(s);
 			}
+			valorSin = Math.round(valorSin * 100.0) / 100.0;
+			ControlCierre s = new ControlCierre("NOVEDADES", "REGULARIZAR_SIN_NOVEDAD", "Asientos del mes a cuentas por regularizar sin novedad vinculada (por valor)");
+			s.setValor(Double.valueOf(valorSin));
+			s.setEsperado(0D);
+			s.setDiferencia(Double.valueOf(valorSin));
+			s.setEstado(valorSin < 0.005D ? ControlCierre.OK : ControlCierre.ERROR);
+			s.setDetalle(valorSin < 0.005D ? "Todo asiento del mes a " + String.join(", ", CUENTAS_POR_REGULARIZAR) + " está explicado por una novedad."
+					: "$" + String.format(java.util.Locale.US, "%.2f", valorSin) + " en " + sin.size() + " asiento(s) sin novedad (asiento, código y monto): " + ids + (sin.size() > 20 ? ", …" : "")
+							+ ". Vincúlelos (ASIENTO_ORIGEN) a la novedad que los explica.");
+			out.add(s);
 		} catch (RuntimeException e) {
 			ControlCierre c = new ControlCierre("NOVEDADES", "NOVEDADES_NO_DISPONIBLE", "Seguimiento de novedades (C25)");
 			c.setEstado(ControlCierre.ADVERTENCIA);
