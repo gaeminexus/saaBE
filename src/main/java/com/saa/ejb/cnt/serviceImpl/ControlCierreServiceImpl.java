@@ -722,6 +722,12 @@ public class ControlCierreServiceImpl implements ControlCierreService {
             controles.add(sinEstructura("B17_21_VS_G42", "G42", anio, mes));
         }
 
+        // I15: operaciones de la G48 con saldo < 20 USD (ADVERTENCIA, nunca bloquea). Solo si hay G48 vigente; los return de arriba (G desactualizadas,
+        // G no generadas) quedan como estan.
+        if (ejrdG48 != null) {
+            controles.add(controlG48SaldoMenor20(ejrdG48));
+        }
+
         String raizCartera = ejrdG48 != null
                 ? parametroContableService.valor(CntParametroEstadoFinanciero.CUENTA_CARTERA_CREDITOS) : null;
         if (ejrdG48 != null && raizCartera == null) {
@@ -758,6 +764,58 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         } else {
             controles.add(sinEstructura("B17_13_VS_G48", "G48", anio, mes));
         }
+    }
+
+    /**
+     * I15: control G48_SALDO_MENOR_20 del grupo B17_G. Valor = operaciones de la G48 con saldo &lt; 20 USD (la condicion es la de la regla de la
+     * validacion: {@link com.saa.ejb.rpr.util.CondicionesG48#SALDO_MENOR_20}), esperado = 0. ADVERTENCIA si hay alguna, OK si no. Se lee por JDBC puro
+     * (como las reglas de la validacion): si la consulta falla sale ADVERTENCIA «no se pudo evaluar» y NO marca la transaccion como rollback-only.
+     */
+    private ControlCierre controlG48SaldoMenor20(Long ejrdG48) {
+        try {
+            final long[] total = new long[1];
+            final List<Object[]> ejemplos = new ArrayList<Object[]>();
+            em.unwrap(org.hibernate.Session.class).doWork(conexion -> {
+                try (java.sql.PreparedStatement ps = conexion.prepareStatement(com.saa.ejb.rpr.util.CondicionesG48.sqlConteoSaldoMenor20())) {
+                    ps.setLong(1, ejrdG48.longValue());
+                    try (java.sql.ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) total[0] = rs.getLong(1);
+                    }
+                }
+                if (total[0] > 0) {
+                    try (java.sql.PreparedStatement ps = conexion.prepareStatement(com.saa.ejb.rpr.util.CondicionesG48.sqlEjemplosSaldoMenor20())) {
+                        ps.setLong(1, ejrdG48.longValue());
+                        try (java.sql.ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) ejemplos.add(new Object[] { rs.getString(1), rs.getBigDecimal(2) });
+                        }
+                    }
+                }
+            });
+            return controlG48SaldoMenor20(total[0], ejemplos);
+        } catch (Throwable e) {
+            System.err.println("ControlCierre.controlG48SaldoMenor20: " + e.getMessage());
+            ControlCierre c = new ControlCierre("B17_G", "G48_SALDO_MENOR_20", "Operaciones de la G48 con saldo menor a 20 USD");
+            c.setEstado(ControlCierre.ADVERTENCIA);
+            c.setDetalle("No se pudo evaluar: " + e.getMessage());
+            return c;
+        }
+    }
+
+    /** Arma el control a partir del conteo y los ejemplos (visible para la prueba). */
+    static ControlCierre controlG48SaldoMenor20(long total, List<Object[]> ejemplos) {
+        ControlCierre c = new ControlCierre("B17_G", "G48_SALDO_MENOR_20", "Operaciones de la G48 con saldo menor a 20 USD");
+        c.setValor(Double.valueOf(total));
+        c.setEsperado(Double.valueOf(0));
+        c.setDiferencia(Double.valueOf(total));
+        String texto = com.saa.ejb.rpr.util.CondicionesG48.armaTexto(total, ejemplos);
+        if (texto == null) {
+            c.setEstado(ControlCierre.OK);
+            c.setDetalle("Ninguna operación de la G48 con saldo menor a 20 USD.");
+        } else {
+            c.setEstado(ControlCierre.ADVERTENCIA);
+            c.setDetalle(texto);
+        }
+        return c;
     }
 
     /** Cuentas de la provisión de cartera (plantilla 37, aux1 83); lista vacía si no están. */

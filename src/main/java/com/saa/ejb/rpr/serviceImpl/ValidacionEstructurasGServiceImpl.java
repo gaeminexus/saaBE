@@ -173,7 +173,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
             // individual o condonando): se avisa para que lo decida el responsable.
             regla(obs, d, "G48", "CG48", ObservacionValidacionG.ADVERTENCIA,
                     "Préstamo con saldo menor a 20 USD: confirmar si se dio por pagado (cuenta individual o condonación)",
-                    "nvl(x.CG48VPVN, 0) + nvl(x.CG48VLVN, 0) > 0.004 and nvl(x.CG48VPVN, 0) + nvl(x.CG48VLVN, 0) < 20",
+                    com.saa.ejb.rpr.util.CondicionesG48.SALDO_MENOR_20, // la misma condicion del control G48_SALDO_MENOR_20 del semaforo (I15)
                     "x.CG48NMOP");
         }
         // ---- G49 ----
