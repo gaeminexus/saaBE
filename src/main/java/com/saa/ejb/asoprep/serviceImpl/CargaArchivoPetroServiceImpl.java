@@ -1927,15 +1927,40 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 	@Override
 	@TransactionAttribute(TransactionAttributeType.REQUIRED)
 	public String aplicarPagosArchivoPetro(Long codigoCargaArchivo, String usuario) throws Throwable {
+		return aplicarPagosArchivoPetro(codigoCargaArchivo, usuario, null);
+	}
+
+	@Override
+	public String aplicarPagosArchivoPetro(Long codigoCargaArchivo, String usuario, String motivoExcepcionAlerta) throws Throwable {
 		// B6-b: LO PRIMERO, antes de tocar nada: el usuario que pulsa «Procesar» tiene que existir. Si no, no se
 		// procesa y no queda nada a medias (UsuarioInvalidoException -> 400 en el REST).
 		String usuarioValido = usuarioValidacionService.validar(usuario);
 		usuarioProcesoCargaActual = usuarioValido;
+		// L-10: una carga con alerta de cuadre (CRARALCD, C46) no se aplica sin una excepcion con motivo; la de la confirmacion de la recepcion ya vale.
+		exigeExcepcionAlertaCuadre(codigoCargaArchivo, usuarioValido, motivoExcepcionAlerta);
 		try {
 			return aplicarPagosArchivoPetroNucleo(codigoCargaArchivo);
 		} finally {
 			usuarioProcesoCargaActual = null;
 		}
+	}
+
+	/**
+	 * L-10: si la carga tiene alerta de cuadre y aun no tiene excepcion registrada, exige {@code motivoExcepcionAlerta} no vacio (rechaza con CARGA_CON_ALERTA_CUADRE) y lo
+	 * registra al final de la alerta con la fecha y el usuario. Sin alerta, o con la excepcion ya registrada: no hace nada. Solo para la aplicacion normal (no el reproceso).
+	 */
+	private void exigeExcepcionAlertaCuadre(Long codigoCargaArchivo, String usuario, String motivoExcepcionAlerta) throws Throwable {
+		CargaArchivo carga = cargaArchivoService.selectById(codigoCargaArchivo);
+		String alerta = carga != null ? carga.getAlertaCuadre() : null;
+		if (!com.saa.ejb.crd.service.ReglaAlertaCarga.tieneAlerta(alerta) || com.saa.ejb.crd.service.ReglaAlertaCarga.tieneExcepcion(alerta)) {
+			return;
+		}
+		if (motivoExcepcionAlerta == null || motivoExcepcionAlerta.trim().isEmpty()) {
+			throw new IncomeException(com.saa.ejb.crd.service.ReglaAlertaCarga.mensajeBloqueo(alerta));
+		}
+		carga.setAlertaCuadre(com.saa.ejb.crd.service.ReglaAlertaCarga.conExcepcion(alerta, LocalDateTime.now(), usuario, motivoExcepcionAlerta));
+		cargaArchivoService.saveSingle(carga);
+		System.out.println("⚠️ L-10: carga " + codigoCargaArchivo + " con alerta de cuadre aplicada con excepcion de " + usuario + ": " + motivoExcepcionAlerta.trim());
 	}
 
 	/**

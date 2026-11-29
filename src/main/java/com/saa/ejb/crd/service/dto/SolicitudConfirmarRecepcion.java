@@ -17,6 +17,16 @@ public class SolicitudConfirmarRecepcion {
     private String ip;
     private String observacion;
     private Boolean paraReproceso;
+    /** L-10: motivo de la excepcion a la alerta de cuadre de la carga (CRARALCD). Obligatorio si la carga tiene alerta y aun no tiene excepcion; opcional si no. */
+    private String motivoExcepcionAlerta;
+
+    public String getMotivoExcepcionAlerta() {
+        return motivoExcepcionAlerta;
+    }
+
+    public void setMotivoExcepcionAlerta(String motivoExcepcionAlerta) {
+        this.motivoExcepcionAlerta = motivoExcepcionAlerta;
+    }
 
     public Boolean getParaReproceso() {
         return paraReproceso;
