@@ -691,6 +691,8 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 doc.setObservacion("Sustento tributario (codSustento) sin resolver: "
                         + resultadoBD.get("advertenciaSustentoTributario"));
             }
+            // P3-e2 G04: el aviso de los valores de terceros se CONCATENA, sin pisar el del sustento.
+            doc.setObservacion(observacionConAvisoTerceros(doc.getObservacion(), resultadoBD.get("advertenciaValoresTerceros")));
             documentoCxpDaoService.save(doc, doc.getId());
 
             // ── Generar asiento contable (CXP) ────────────────────────────────
@@ -983,6 +985,8 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 doc.setObservacion("Sustento tributario (codSustento) sin resolver: "
                         + resultado.get("advertenciaSustentoTributario"));
             }
+            // P3-e2 G04: el aviso de los valores de terceros se CONCATENA (despues del borrado de la observacion previa), sin pisar el del sustento.
+            doc.setObservacion(observacionConAvisoTerceros(doc.getObservacion(), resultado.get("advertenciaValoresTerceros")));
             documentoCxpDaoService.save(doc, doc.getId());
 
             // ── Generar asiento contable (CXP) ────────────────────────────────
@@ -2135,7 +2139,11 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         // GrupoProductoPago y calcula el HABER como la suma de los DEBE,
         // de modo que el asiento sigue cuadrando solo).
         String observacionTerceros = null;
-        List<Object[]> valoresTerceros = leerValoresTerceros(xmlDoc);
+        List<String> avisosTerceros = new ArrayList<>();
+        List<Object[]> valoresTerceros = leerValoresTerceros(xmlDoc, avisosTerceros);
+        if (!valoresTerceros.isEmpty() && productosDetalle.isEmpty()) {
+            avisosTerceros.add(avisoTercerosSinDetalle(valoresTerceros.size()));
+        }
         if (!valoresTerceros.isEmpty() && !productosDetalle.isEmpty()) {
 
             Long idProductoBase = productosDetalle.get(0).getId();
@@ -2232,6 +2240,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         r.put("productosPendientes", new ArrayList<>());
         r.put("pendienteClasificacion", false);
         if (observacionTerceros != null) r.put("valoresTerceros", observacionTerceros);
+        if (!avisosTerceros.isEmpty()) r.put("advertenciaValoresTerceros", String.join(" ", avisosTerceros));
         anotarAvisoSustento(r, com.saa.ejb.cxp.service.SustentoTributarioService.FACTURA, factura.getId());
         if (sustentoPendiente) {
             r.put("sustentoTributarioPendiente", true);
@@ -4823,9 +4832,11 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
      * otro es el TOTAL de los anteriores — sumarlo duplicaria el valor.
      *
      * @param xmlDoc : Documento XML del comprobante
+     * @param avisos : (P3-e2 G04) recibe un texto por cada caso en que un valor de terceros se pierde SIN excepcion: el catch, o un campo
+     *                 BOMBERO/BASURA que trae texto y se lee como 0 (p. ej. «$ 2,41» o «1.234,56»). Puede ser nulo.
      * @return       : Lista de [nombre, valor] con valor &gt; 0; vacia si no aplica
      */
-    private List<Object[]> leerValoresTerceros(Document xmlDoc) {
+    private List<Object[]> leerValoresTerceros(Document xmlDoc, List<String> avisos) {
         List<Object[]> valores = new ArrayList<>();
         try {
             NodeList campos = xmlDoc.getElementsByTagName("campoAdicional");
@@ -4845,11 +4856,18 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                     double valor = parseDouble(texto != null ? texto.trim() : null);
                     if (valor > 0) {
                         valores.add(new Object[]{ nombre.trim(), valor });
+                    } else if (avisos != null && texto != null && texto.matches("(?s).*[1-9].*")) {
+                        // Trae un numero distinto de cero pero no se pudo leer (formato con «$», separador de miles...): se perderia sin ruido.
+                        avisos.add("El campo adicional «" + nombre.trim() + "» trae «" + texto.trim() + "» y se leyo como 0: ese valor de terceros no se registro."
+                                + " Corrija el formato (numero con punto decimal, sin «$» ni separador de miles).");
                     }
                 }
             }
         } catch (Exception e) {
             System.err.println("⚠ leerValoresTerceros: " + e.getMessage());
+            if (avisos != null) {
+                avisos.add("No se pudieron leer los valores de terceros (bomberos, basura) de la planilla: " + e.getMessage());
+            }
         }
         return valores;
     }
@@ -4948,6 +4966,27 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         NodeList nl = xmlDoc.getElementsByTagName("retencion");
         if (nl != null && nl.getLength() > 0) return nl;
         return xmlDoc.getElementsByTagName("impuesto");
+    }
+
+    /** P3-e2 G04: el aviso cuando hay valores de terceros pero la factura no tiene detalle de productos donde colgarlos. */
+    static String avisoTercerosSinDetalle(int cantidad) {
+        return "La planilla trae " + cantidad + " valor(es) de terceros pero la factura no tiene detalle de productos: no se registraron.";
+    }
+
+    /** DCXPOBSR mide 2000 BYTES. */
+    static final int LIMITE_OBSERVACION_DCXP = 2000;
+
+    /**
+     * P3-e2 G04: agrega a la observacion del documento el aviso de los valores de terceros, sin pisar lo que ya tenia (p. ej. el aviso del sustento),
+     * separado por « | » y truncado por BYTES UTF-8 a 2000. Sin aviso devuelve la observacion tal cual.
+     */
+    static String observacionConAvisoTerceros(String actual, Object aviso) {
+        if (aviso == null || aviso.toString().isBlank()) {
+            return actual;
+        }
+        String nuevo = "Valores de terceros: " + aviso.toString().trim();
+        String completo = (actual == null || actual.isBlank()) ? nuevo : actual + " | " + nuevo;
+        return com.saa.ejb.rpr.util.TextoBytes.truncarBytes(completo, LIMITE_OBSERVACION_DCXP);
     }
 
     private double parseDouble(String val) {

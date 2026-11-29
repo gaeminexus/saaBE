@@ -71,7 +71,7 @@ public class ManabiStatementParser extends AbstractExcelStatementParser {
         DetalleExtractoBancario d = new DetalleExtractoBancario();
         d.setFechaTransaccion(parseFechaISO(fechaTexto));
         d.setCodigoMovimiento(tipoMovimiento);
-        d.setDescripcion(getCellString(row, COL_CONCEPTO));
+        d.setDescripcion(descripcionDeExtracto(getCellString(row, COL_CONCEPTO)));
         d.setReferencia(getCellString(row, COL_NUMERO_MOVIMIENTO));
         d.setDebito(esDebito ? monto : null);
         d.setCredito(esDebito ? null : monto);

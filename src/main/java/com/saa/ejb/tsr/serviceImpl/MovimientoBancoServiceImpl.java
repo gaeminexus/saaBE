@@ -151,7 +151,7 @@ public class MovimientoBancoServiceImpl implements MovimientoBancoService {
 			MovimientoBanco movimientoBanco = new MovimientoBanco();
 			movimientoBanco.setEmpresa(cobro.getEmpresa());
 			String descripcion = "INGRESO POR TRANSFERENCIA A CUENTA BANCARIA No. " + cobroTransferencia.getCuentaBancaria().getNumeroCuenta();
-			movimientoBanco.setDescripcion(descripcion);
+			movimientoBanco.setDescripcion(ajustaDescripcion(descripcion));
 			movimientoBanco.setAsiento(cobro.getAsiento());
 			movimientoBanco.setValor(cobroTransferencia.getValor());
 			movimientoBanco.setConciliado(0L);
@@ -185,7 +185,7 @@ public class MovimientoBancoServiceImpl implements MovimientoBancoService {
 		movimientoBanco.setCodigo(0L);
 		movimientoBanco.setEmpresa(movimientoBanco.getEmpresa());
 		String descripcion = "INGRESO POR TRANSFERENCIA A CUENTA BANCARIA No.";
-		movimientoBanco.setDescripcion(descripcion);
+		movimientoBanco.setDescripcion(ajustaDescripcion(descripcion));
 		movimientoBanco.setAsiento(movimientoBanco.getAsiento());
 		movimientoBanco.setValor(movimientoBanco.getValor());
 		movimientoBanco.setConciliado(0L);
@@ -215,7 +215,7 @@ public class MovimientoBancoServiceImpl implements MovimientoBancoService {
 		Empresa empresa = empresaService.selectById(idEmpresa);
 		MovimientoBanco movimientoBanco = new MovimientoBanco();
 		movimientoBanco.setEmpresa(empresa);
-		movimientoBanco.setDescripcion("DEPOSITO DE COBRO");
+		movimientoBanco.setDescripcion(ajustaDescripcion("DEPOSITO DE COBRO"));
 		movimientoBanco.setAsiento(asiento);
 		movimientoBanco.setValor(valor);
 		movimientoBanco.setConciliado(0L);
@@ -266,7 +266,7 @@ public class MovimientoBancoServiceImpl implements MovimientoBancoService {
 		//El codigo lo genera la secuencia SQ_MVCBCDGO: se deja en null para que el DAO haga persist.
 		//Si se asigna 0L el DAO ejecuta merge sobre una fila inexistente (MovimientoBanco#0).
 		movimientoBanco.setEmpresa(empresa);
-		movimientoBanco.setDescripcion(descripcion);
+		movimientoBanco.setDescripcion(ajustaDescripcion(descripcion));
 		movimientoBanco.setAsiento(asiento);
 		movimientoBanco.setValor(valor);
 		movimientoBanco.setConciliado(0L);
@@ -295,7 +295,7 @@ public class MovimientoBancoServiceImpl implements MovimientoBancoService {
 		Empresa empresa = empresaService.selectById(idEmpresa);
 		MovimientoBanco movimientoBanco = new MovimientoBanco();
 		movimientoBanco.setEmpresa(empresa);
-		movimientoBanco.setDescripcion(descripcion);
+		movimientoBanco.setDescripcion(ajustaDescripcion(descripcion));
 		movimientoBanco.setAsiento(asiento);
 		movimientoBanco.setValor(cheque.getValor());
 		movimientoBanco.setConciliado(0L);
@@ -509,9 +509,26 @@ public class MovimientoBancoServiceImpl implements MovimientoBancoService {
 		return movimientoBancoDaoService.selectCuentasByIdPeriodo(idPeriodo);
 	}
 
+	/** MVCBDSCR mide 200 BYTES. */
+	static final int LIMITE_DESCRIPCION_MVCB = 200;
+
+	/**
+	 * P3-e2 G11: la descripcion del movimiento se trunca por BYTES UTF-8 (200). Los llamadores concatenan textos largos («Pago proveedor: ...»,
+	 * «Egreso tesoreria: ...», la lista de pagos de un cheque grupal) y el ORA-12899 saldria en el flush deshaciendo todo el pago. El texto completo
+	 * ya queda en la glosa del asiento y en PGTROBSR/EGRSOBSR; si se corta, el original va al log. No lanza nunca.
+	 */
+	static String ajustaDescripcion(String descripcion) {
+		String ajustada = com.saa.ejb.rpr.util.TextoBytes.truncarBytes(descripcion, LIMITE_DESCRIPCION_MVCB);
+		if (ajustada != descripcion) {
+			System.out.println("MovimientoBanco: descripcion truncada a " + LIMITE_DESCRIPCION_MVCB + " bytes. Original: " + descripcion);
+		}
+		return ajustada;
+	}
+
 	@Override
 	public MovimientoBanco saveSingle(MovimientoBanco movimientoBanco) throws Throwable {
 		System.out.println("saveSingle - MotivoCobro");
+		movimientoBanco.setDescripcion(ajustaDescripcion(movimientoBanco.getDescripcion()));
 		movimientoBanco = movimientoBancoDaoService.save(movimientoBanco, movimientoBanco.getCodigo());
 		return movimientoBanco;
 	}	

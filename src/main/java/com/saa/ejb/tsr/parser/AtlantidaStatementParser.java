@@ -89,7 +89,7 @@ public class AtlantidaStatementParser extends AbstractExcelStatementParser {
         d.setFechaTransaccion(getCellFechaFlexible(row, COL_FECHA, FORMATO_DMY));
         d.setReferencia(getCellString(row, COL_ASIENTO));
         d.setCodigoMovimiento(getCellString(row, COL_TRANSACCION));
-        d.setDescripcion(getCellString(row, COL_CONCEPTO));
+        d.setDescripcion(descripcionDeExtracto(getCellString(row, COL_CONCEPTO)));
         d.setDebito(getCellMontoUS(row, COL_DEBITO));
         d.setCredito(getCellMontoUS(row, COL_CREDITO));
         d.setSaldo(getCellMontoUS(row, COL_SALDOS_DISPONIBLES));

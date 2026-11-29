@@ -57,7 +57,7 @@ public class AmazonasStatementParser extends AbstractExcelStatementParser {
 
         DetalleExtractoBancario d = new DetalleExtractoBancario();
         d.setFechaTransaccion(parseFechaDMY(fechaTexto, COL_FECHA));
-        d.setDescripcion(getCellString(row, COL_DESCRIPCION));
+        d.setDescripcion(descripcionDeExtracto(getCellString(row, COL_DESCRIPCION)));
         d.setDebito(getCellMontoUS(row, COL_DEBITO));
         d.setCredito(getCellMontoUS(row, COL_CREDITO));
         d.setSaldo(getCellMontoUS(row, COL_BALANCE));

@@ -68,6 +68,21 @@ import com.saa.model.tsr.DetalleExtractoBancario;
  */
 public abstract class AbstractExcelStatementParser implements BankStatementParser {
 
+	/** DEXBDSCR mide 500 BYTES. */
+	public static final int LIMITE_DESCRIPCION_DEXB = 500;
+
+	/**
+	 * P3-e2 G11: la descripcion de cada linea del extracto se trunca por BYTES UTF-8 (500, DEXBDSCR) para que un concepto largo con tildes no haga
+	 * fallar el INSERT con ORA-12899. Si corta, el original va al log.
+	 */
+	public static String descripcionDeExtracto(String descripcion) {
+		String ajustada = com.saa.ejb.rpr.util.TextoBytes.truncarBytes(descripcion, LIMITE_DESCRIPCION_DEXB);
+		if (ajustada != descripcion) {
+			System.out.println("Extracto: descripcion truncada a " + LIMITE_DESCRIPCION_DEXB + " bytes. Original: " + descripcion);
+		}
+		return ajustada;
+	}
+
     protected final DataFormatter dataFormatter = new DataFormatter();
 
     @Override
