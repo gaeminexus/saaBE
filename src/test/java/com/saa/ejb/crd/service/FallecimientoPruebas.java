@@ -142,10 +142,16 @@ public class FallecimientoPruebas {
         verifica("no se anula lo rechazado ni lo anulado", ReglaDesgravamenFallecimiento.errorDeTransicion(3L, "anular") != null && ReglaDesgravamenFallecimiento.errorDeTransicion(4L, "anular") != null);
         verifica("no se aprueba lo rechazado", ReglaDesgravamenFallecimiento.errorDeTransicion(3L, "aprobar") != null);
         // ---- lo que contabilidad puede aprobar hoy: sin condonacion y sin exceso
-        verifica("recibido = valor: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(igual) == null);
-        verifica("faltante cubierto con la cuenta individual: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(faltaMedio) == null);
-        verifica("con condonacion: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(condona).startsWith("FLUJO_NO_DISPONIBLE"));
-        verifica("con exceso: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso).startsWith("FLUJO_NO_DISPONIBLE"));
+        verifica("recibido = valor: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(igual, null) == null);
+        verifica("faltante cubierto con la cuenta individual: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(faltaMedio, null) == null);
+        verifica("con condonacion: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(condona, null).startsWith("FLUJO_NO_DISPONIBLE"));
+        verifica("exceso a BENEFICIARIOS: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "BENEFICIARIOS") == null);
+        verifica("exceso a OTROS_INGRESOS: se puede aprobar", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "otros_ingresos") == null);
+        verifica("exceso a OTRO_PRESTAMO: FLUJO_NO_DISPONIBLE", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, "OTRO_PRESTAMO").startsWith("FLUJO_NO_DISPONIBLE"));
+        verifica("exceso sin destino: no pasa", ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(exceso, null) != null);
+        verifica("la referencia del exceso lleva el sufijo -EXC y cabe en 100", ReglaDesgravamenFallecimiento.referenciaDelExceso(" 123 ").equals("123-EXC")
+            && ReglaDesgravamenFallecimiento.referenciaDelExceso("x".repeat(100)).length() == 100 && ReglaDesgravamenFallecimiento.referenciaDelExceso("x".repeat(100)).endsWith("-EXC"));
+        verifica("el tipo de aporte del exceso se llama como lo crea la semilla 434", "EXCEDENTE DE DESGRAVAMEN POR ENTREGAR".equals(ReglaDesgravamenFallecimiento.TIPO_APORTE_EXCEDENTE));
         // ---- registro desactualizado
         verifica("el valor a la fecha del deceso no cambio: se aprueba", ReglaDesgravamenFallecimiento.errorDeDesactualizado(1000.0, 1000.004) == null);
         verifica("el valor cambio: REGISTRO_DESACTUALIZADO", ReglaDesgravamenFallecimiento.errorDeDesactualizado(1000.0, 1000.50).startsWith("REGISTRO_DESACTUALIZADO"));

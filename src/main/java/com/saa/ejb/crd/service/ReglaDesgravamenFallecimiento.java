@@ -190,14 +190,28 @@ public final class ReglaDesgravamenFallecimiento {
      * de la cuenta individual). La condonación (ACCN) y el exceso (otro préstamo, beneficiarios, otros ingresos) responden
      * {@code FLUJO_NO_DISPONIBLE} hasta que se programen. {@code null} si el reparto se puede aprobar.
      */
-    public static String errorDeFlujoNoDisponible(Reparto r) {
+    public static String errorDeFlujoNoDisponible(Reparto r, String destinoExceso) {
         if (r.condonar > TOLERANCIA) {
             return CODIGO_FLUJO + ": el reparto incluye una condonación de " + dos(r.condonar) + " (acuerdo de condonación): ese camino todavía no está programado.";
         }
-        if (r.exceso > TOLERANCIA) {
-            return CODIGO_FLUJO + ": el reparto incluye un exceso de " + dos(r.exceso) + " (destino del exceso): ese camino todavía no está programado.";
+        if (r.exceso > TOLERANCIA && !DESTINO_BENEFICIARIOS.equalsIgnoreCase(destinoExceso == null ? "" : destinoExceso.trim())
+                && !DESTINO_OTROS_INGRESOS.equalsIgnoreCase(destinoExceso == null ? "" : destinoExceso.trim())) {
+            return CODIGO_FLUJO + ": el exceso de " + dos(r.exceso) + " con destino " + destinoExceso
+                + " todavía no está programado (hoy: BENEFICIARIOS y OTROS_INGRESOS).";
         }
         return null;
+    }
+
+    /** El tipo de aporte (CRD.TPAP, por nombre) donde queda el exceso que se entrega a los beneficiarios: lo crea la semilla 434. */
+    public static final String TIPO_APORTE_EXCEDENTE = "EXCEDENTE DE DESGRAVAMEN POR ENTREGAR";
+    public static final String CODIGO_TIPO_SIN_CUENTA = "TIPO_APORTE_SIN_CUENTA";
+    public static final String CODIGO_TIPO_NO_CONFIGURADO = "TIPO_APORTE_NO_CONFIGURADO";
+
+    /** La referencia de la recepción del exceso: la del comprobante más un sufijo (cada referencia de CRD.RVSG es única). */
+    public static String referenciaDelExceso(String referencia) {
+        String base = referencia != null ? referencia.trim() : "";
+        String sufijo = "-EXC";
+        return (base.length() + sufijo.length() > 100 ? base.substring(0, 100 - sufijo.length()) : base) + sufijo;
     }
 
     /** El valor a la fecha del deceso cambió desde el registro (más de un centavo): hay que volver a registrar. */

@@ -64,6 +64,33 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
     @EJB
     private UsuarioValidacionService usuarioValidacionService;
 
+    @EJB
+    private com.saa.ejb.crd.service.RecepcionValorSeguroService recepcionValorSeguroService;
+
+    @EJB
+    private com.saa.ejb.cnt.service.AsientoService asientoService;
+
+    @EJB
+    private com.saa.ejb.cnt.service.AsientoContableService asientoContableService;
+
+    @EJB
+    private com.saa.ejb.cnt.service.PlantillaService plantillaService;
+
+    @EJB
+    private com.saa.ejb.cnt.dao.DetallePlantillaDaoService detallePlantillaDaoService;
+
+    @EJB
+    private com.saa.ejb.tsr.dao.CuentaBancariaDaoService cuentaBancariaDaoService;
+
+    @EJB
+    private com.saa.ejb.cnt.service.EstadoCierreService estadoCierreService;
+
+    @EJB
+    private com.saa.ejb.crd.service.ConfiguracionContabilidadService configuracionContabilidadService;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager em;
+
     // ------------------------------------------------------------------ previa
 
     @Override
@@ -223,7 +250,7 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         calcular(d.getIdPrestamo(), d.getValorRecibido(), reparto);
         ReglaDesgravamenFallecimiento.Reparto r = reparto[0];
         exige(ReglaDesgravamenFallecimiento.errorDeDesactualizado(d.getValorADeceso(), r.valorADeceso));
-        exige(ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(r));
+        exige(ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(r, d.getDestinoExceso()));
 
         // El cobro de precancelación: lo recibido es el depósito; lo que falte sale de la cuenta individual (cesantía, jubilación).
         SolicitudRegistroCobro cobro = new SolicitudRegistroCobro();
@@ -263,10 +290,97 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         }
 
         d.setIdCobro(registrado.getIdCobro());
+        if (r.exceso > ReglaDesgravamenFallecimiento.TOLERANCIA) {
+            aplicarExceso(d, r, usuario);
+        }
         d.setEstado(ReglaDesgravamenFallecimiento.ESTADO_APROBADO);
         d.setUsuarioAprobacion(usuario);
         d.setFechaAprobacion(LocalDateTime.now());
         return desgravamenDao.save(d, d.getCodigo());
+    }
+
+    // ------------------------------------------------------------------ el exceso
+
+    /**
+     * Lo recibido de más no se aplica solo (nunca a depósitos por identificar): va al destino que eligió el usuario. Hoy BENEFICIARIOS (una recepción
+     * de valor de seguro del tipo «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR», que contabilidad aprueba en esta misma transacción) y OTROS_INGRESOS (un
+     * asiento D banco / H la línea de otros ingresos de la plantilla 40). Sin la cuenta configurada, falla sin inventarla.
+     */
+    private void aplicarExceso(DesgravamenFallecimiento d, ReglaDesgravamenFallecimiento.Reparto r, String usuario) throws Throwable {
+        String destino = d.getDestinoExceso() != null ? d.getDestinoExceso().trim().toUpperCase() : "";
+        if (ReglaDesgravamenFallecimiento.DESTINO_BENEFICIARIOS.equals(destino)) {
+            Long idTipo = tipoAporteExcedente();
+            com.saa.ejb.crd.service.dto.SolicitudRegistroRecepcionSeguro rec = new com.saa.ejb.crd.service.dto.SolicitudRegistroRecepcionSeguro();
+            rec.setIdEntidad(d.getIdEntidad());
+            rec.setIdTipoAporte(idTipo);
+            rec.setIdCuentaBancaria(d.getIdCuentaBancaria());
+            rec.setValor(r.exceso);
+            rec.setFecha(d.getFechaCredito());
+            rec.setReferencia(ReglaDesgravamenFallecimiento.referenciaDelExceso(d.getReferencia()));
+            rec.setRutaRespaldo(d.getRutaRespaldo());
+            rec.setObservacion("Exceso del desgravamen por fallecimiento (registro " + d.getCodigo() + ") a entregar a los beneficiarios");
+            rec.setUsuario(usuario);
+            try {
+                com.saa.model.crd.RecepcionValorSeguro registrada = recepcionValorSeguroService.registrar(rec);
+                recepcionValorSeguroService.aprobar(registrada.getCodigo(), usuario);
+                d.setIdRecepcion(registrada.getCodigo());
+            } catch (IncomeException e) {
+                if (e.getMessage() != null && e.getMessage().contains("CRD.CTAP")) {
+                    throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_TIPO_SIN_CUENTA + ": " + e.getMessage());
+                }
+                throw e;
+            }
+        } else if (ReglaDesgravamenFallecimiento.DESTINO_OTROS_INGRESOS.equals(destino)) {
+            if (!configuracionContabilidadService.contabilidadActiva()) {
+                throw new IncomeException("La contabilidad de CRD está desactivada: no se puede llevar el exceso a otros ingresos sin su asiento.");
+            }
+            com.saa.model.tsr.CuentaBancaria cuenta = cuentaBancariaDaoService.selectById(d.getIdCuentaBancaria(),
+                com.saa.model.tsr.NombreEntidadesTesoreria.CUENTA_BANCARIA);
+            if (cuenta == null || cuenta.getPlanCuenta() == null || cuenta.getPlanCuenta().getEmpresa() == null) {
+                throw new IncomeException("La cuenta bancaria " + d.getIdCuentaBancaria() + " no tiene cuenta contable/empresa asignada.");
+            }
+            Long idEmpresa = cuenta.getPlanCuenta().getEmpresa().getCodigo();
+            estadoCierreService.validarMovimientoCartera(idEmpresa, d.getFechaCredito(), "el exceso del desgravamen a otros ingresos (registro " + d.getCodigo() + ")");
+            Long idPlantilla = plantillaService.codigoByAlterno(com.saa.rubros.PlantillasContabilidad.REGULARIZACION_SALDOS, idEmpresa);
+            com.saa.model.cnt.DetallePlantilla lineaOtros = idPlantilla == null || idPlantilla.longValue() == 0L ? null
+                : detallePlantillaDaoService.selectByPlantillaYAuxiliares(idPlantilla, com.saa.rubros.PlantillasContabilidad.OTROS_INGRESOS_DESTINO, 0);
+            if (lineaOtros == null || lineaOtros.getPlanCuenta() == null) {
+                throw new IncomeException("No se puede llevar el exceso a otros ingresos: la plantilla alterno " + com.saa.rubros.PlantillasContabilidad.REGULARIZACION_SALDOS
+                    + " no tiene la línea de otros ingresos (papel " + com.saa.rubros.PlantillasContabilidad.OTROS_INGRESOS_DESTINO + "). Correr docs/logica-negocio/cnt/sql/415.");
+            }
+            String texto = "Exceso del desgravamen por fallecimiento (registro " + d.getCodigo() + ") a otros ingresos";
+            List<com.saa.model.cnt.DetalleAsiento> lineas = new ArrayList<com.saa.model.cnt.DetalleAsiento>();
+            lineas.add(lineaAsiento(cuenta.getPlanCuenta(), r.exceso, true, texto + " - ingreso a banco"));
+            lineas.add(lineaAsiento(lineaOtros.getPlanCuenta(), r.exceso, false, texto));
+            com.saa.model.cnt.Asiento asiento = asientoContableService.generarAsiento(idEmpresa, com.saa.rubros.TipoAsientos.CREDITOS,
+                d.getFechaCredito(), texto, usuario, lineas, Long.valueOf(com.saa.rubros.ModuloSistema.CUENTAS_POR_COBRAR));
+            d.setIdAsiento(asiento.getCodigo());
+        } else {
+            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_FLUJO + ": el destino " + d.getDestinoExceso() + " del exceso todavía no está programado.");
+        }
+    }
+
+    /** El tipo de aporte «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR» (vigente, uno solo); si no existe, nombra la semilla 434. */
+    private Long tipoAporteExcedente() throws Throwable {
+        @SuppressWarnings("unchecked")
+        List<com.saa.model.crd.TipoAporte> tipos = em.createQuery("select t from TipoAporte t where upper(trim(t.nombre)) = :n and t.estado = 1")
+            .setParameter("n", ReglaDesgravamenFallecimiento.TIPO_APORTE_EXCEDENTE).getResultList();
+        if (tipos.size() != 1) {
+            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_TIPO_NO_CONFIGURADO + ": debe haber exactamente un tipo de aporte vigente llamado '"
+                + ReglaDesgravamenFallecimiento.TIPO_APORTE_EXCEDENTE + "' (hay " + tipos.size() + "); correr crd/sql/434");
+        }
+        return tipos.get(0).getCodigo();
+    }
+
+    private static com.saa.model.cnt.DetalleAsiento lineaAsiento(com.saa.model.cnt.PlanCuenta cuenta, double valor, boolean debe, String descripcion) {
+        com.saa.model.cnt.DetalleAsiento linea = new com.saa.model.cnt.DetalleAsiento();
+        linea.setPlanCuenta(cuenta);
+        linea.setNumeroCuenta(cuenta.getCuentaContable());
+        linea.setNombreCuenta(cuenta.getNombre());
+        linea.setDescripcion(descripcion);
+        linea.setValorDebe(debe ? redondear(valor) : 0.0);
+        linea.setValorHaber(debe ? 0.0 : redondear(valor));
+        return linea;
     }
 
     // ------------------------------------------------------------------ rechazar y anular
@@ -292,6 +406,12 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         exigeMotivo(motivo);
         DesgravamenFallecimiento d = cargarBloqueado(idRegistro);
         exige(ReglaDesgravamenFallecimiento.errorDeTransicion(d.getEstado(), "anular"));
+        if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdRecepcion() != null) {
+            recepcionValorSeguroService.anular(d.getIdRecepcion(), usuario, motivo.trim());
+        }
+        if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdAsiento() != null) {
+            asientoService.anulaAsiento(d.getIdAsiento(), usuario, motivo.trim());
+        }
         if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdCobro() != null) {
             // El reverso de lo aprobado: el cobro se reversa (queda APROBADO, reprocesable) y se anula; todo en esta transacción.
             cobroCreditoService.reversarProceso(d.getIdCobro(), usuario, motivo.trim());
