@@ -17,16 +17,31 @@ Equipo omen-saa-1 · 2026-11-28 · lote 46, versión de producción (auditoría 
 - Misma regla para el otro llamador de `reversarAporte` (`RecepcionValorSeguroServiceImpl`).
 - La contabilidad del aporte sigue yendo con el reverso del cobro (anulación del asiento definitivo, como antes); no se tocó.
 
-## 3. (b) Recupero de un pago indebido (D-251): pendiente
-No hay texto de la D-251. Faltan, para hacerlo sin adivinar: el asiento (qué cuenta se debita y cuál se acredita), **el signo** («aporte NEGATIVO para devolver a la cuenta individual lo pagado de más» es ambiguo: devolver a la cuenta individual suma saldo, un negativo lo resta), de qué pago nace (¿cobro, pago con aportes, devolución?) y la plantilla/CTAP del tipo. Con el texto de la D-251 queda en otro lote: un método nuevo en `AporteServiceImpl` con las cuentas por CTAP y el control 2.1 = módulo (C53 en OK).
+## 3. (b) Recupero de pagos duplicados o sin sustento (D-251) — N-6b
+**La regla (D-251, 28-nov; D-246 la fecha; D-256 igual para devoluciones de cobros en exceso):** se **debita** de la cuenta individual del partícipe —**cesantía personal si tiene saldo, si no alcanza jubilación personal**—, **siempre con el aporte NEGATIVO en el módulo además del asiento**, nunca solo contable. El signo es negativo: **resta** de la cuenta individual. **No** va por aquí el caso D-250 (6298: cesantía ya en cero, el partícipe devuelve el dinero): ese es cuenta por cobrar (D 1.4.90.15.09 / H 1.4.90.90.05), y esta operación lo **rechaza** en vez de dejar la cuenta negativa.
+**El asiento que tomó el cuadre en agosto** (`REGULARIZACION-AGOSTO-EJECUCION.md`, `sql/def9-23`/`def9-24` y `lotes/v9/asientos-manuales-2026-08-d246-devoluciones-2.csv`): **D 2.1.01.05.01** (aportes personales cesantía, tipo 11) y/o **D 2.1.02.05.01** (aportes personales jubilación, tipo 9) **/ H 1.4.90.90.05** (cuentas por regularizar); en el módulo, un APRT por tipo con valor negativo, `APRTIDST = 4`, `APRTTPMV = 4`, fechado el 1-ago-2026, con la marca en la glosa. El SAA lo reproduce **sin números de cuenta**: el débito va a la **cuenta de pasivo del tipo (`CRD.CTAP.cuentaPasivo`)** y la contrapartida sale de una línea de plantilla.
+**Operación**: `POST /rest/aprt/recuperarPagoIndebido` (`AporteRest`, cuerpo `SolicitudRecuperoPagoIndebido`; `RecuperoPagoIndebidoService`):
+| Campo | |
+|---|---|
+| `idEmpresa`, `idEntidad`, `valor`, `fecha`, `usuario` | obligatorios (la fecha es la del aporte negativo y la del asiento; D-246: 2026-08-01 para los de agosto) |
+| `motivo` | obligatorio |
+| `referencia` | obligatoria: préstamo, cobro u operación del pago indebido; **llave de idempotencia por partícipe** |
+| `alternoPlantillaContrapartida`, `auxContrapartida` | opcionales; por defecto la plantilla **40, papel 3** (`CONTRA_PASIVO_DEUDOR` = 1.4.90.90.05, cuentas por regularizar) |
+| `simular` | por defecto **true** |
+- **Reparto**: la misma prelación de (a) (`PrelacionAportesPago.desglosePorPrelacion`): cesantía personal (11) hasta su saldo, el resto de jubilación personal (9); si entre las dos no alcanza, `SALDO_APORTES_INSUFICIENTE` con los dos saldos.
+- **Efectos (simular = false)**: bloquea al partícipe y revalida el saldo (`consumirAportes`), crea los **APRT negativos vigentes** (lo leen la G42, el CPRM y el C53: pasan `AporteVigenteSql`) con su **PGAP** (con el número del asiento), genera el **asiento** (D 2.1 de cada tipo / H contrapartida) y devuelve `idAsiento`, `aportes`, `deCesantia`, `deJubilacion` y las `lineas`.
+- **Idempotente por referencia**: marca `[RECUPERO D-251 ref=<referencia>]` en la glosa del APRT; una segunda corrida devuelve `yaRegistrado = true` con los aportes y no graba.
+- **No corre con período cerrado**: `validarMovimientoCartera` y `validarContableAbierto` de la fecha.
+- **El único camino del negativo**: `AporteService.saveSingle` y `registrarAporte` siguen rechazando valores negativos; no se tocaron.
+- Los 2.1 salen por CTAP, así que **2.1 contable = módulo**: el C53 (`APORTES_21_VS_MODULO`) queda en OK porque asiento y APRT mueven lo mismo en la misma cuenta del tipo.
 
 ## 4. Aceptación (NO corre aquí; la corre el re-proceso)
 - **Faltante de cuota de prueba** (`valorFaltante` sin `aportes`): consume primero cesantía personal (11); solo si no alcanza, jubilación (9); un tipo `RE` en el desglose se rechaza al validar, sin mover cuotas.
-- **Recupero (b)**: pendiente de la D-251.
+- **Recupero (b)**: un recupero de prueba resta primero de la cesantía personal (y de la jubilación solo si no alcanza); el asiento D 2.1 del tipo / H contrapartida cuadra; el C53 da OK (2.1 = módulo); correrlo dos veces con la misma referencia no duplica (`yaRegistrado`).
 - **Reverso de un cobro con aporte**: el APRT del cobro queda con `APRTIDST = 0`, su contra lleva «reverso APRT <id>», y el C53 (`APORTES_SIN_ASIENTO`, `APORTES_21_VS_MODULO`) da OK después del reverso.
 
 ## 5. Archivos
-Nuevos: `crd/service/PrelacionAportesPago.java`, este doc, `src/test/java/.../crd/service/PrelacionAportesPagoPruebas.java` (15), `tools/pruebas/correr-pruebas-n6.sh`. Modificados: `ProcesoPagoPrestamoServiceImpl` (`pagarConAportes`, `validarDesgloseAportes`, `exigePrelacionCesantia`), `SolicitudPagoConAportes` (`valorFaltante`), `AporteServiceImpl.reversarAporte`. Sin DDL.
+Nuevos: `crd/service/PrelacionAportesPago.java`, `crd/service/RecuperoPagoIndebidoService.java`, `crd/serviceImpl/RecuperoPagoIndebidoServiceImpl.java`, `crd/service/dto/SolicitudRecuperoPagoIndebido.java` y `ResultadoRecuperoPagoIndebido.java`, este doc, `src/test/java/.../crd/service/PrelacionAportesPagoPruebas.java` (15), `tools/pruebas/correr-pruebas-n6.sh`. Modificados: `ProcesoPagoPrestamoServiceImpl` (`pagarConAportes`, `validarDesgloseAportes`, `exigePrelacionCesantia`), `SolicitudPagoConAportes` (`valorFaltante`), `AporteServiceImpl.reversarAporte`. Sin DDL.
 
 ## 6. No verificado
 Nada corrió contra base ni WildFly. Faltan: que ningún flujo vivo consuma tipos `RE` por `validarDesgloseAportes` (el cruce contable no los admite, así que no debería); que las lecturas que filtran solo `estado <> 0` (`selectTipoAporteUltimoAnteriorA`, `selectFechaPrimerAporteVigente`, `selectVigentesLegadoPorGlosaCarga`) no cambien de resultado al quedar el original reversado (excluyen justo lo reversado); el comportamiento del control A del C53 tras el reverso con datos reales; y la regla (b).
