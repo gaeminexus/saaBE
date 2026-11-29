@@ -79,6 +79,51 @@ public class FallecimientoPruebas {
         verifica("los tipos de aporte del diseno", ReglaFallecimiento.TIPO_APORTE_VALOR_POR_ENTREGAR == 27L && ReglaFallecimiento.TIPO_APORTE_CESANTIA == 11L
             && ReglaFallecimiento.TIPO_APORTE_JUBILACION == 9L);
 
+        // ---- desgravamen (§1.2): el reparto de lo recibido contra el valor a la fecha del deceso
+        ReglaDesgravamenFallecimiento.Reparto igual = ReglaDesgravamenFallecimiento.reparto(1000.0, 1000.0, 500.0, 300.0, 0.0);
+        verifica("recibido = valor: deuda extinguida, sin faltante ni exceso ni condonacion",
+            igual.aplicadoDesgravamen == 1000.0 && igual.desdeCesantia == 0.0 && igual.desdeJubilacion == 0.0 && igual.condonar == 0.0 && igual.exceso == 0.0);
+        ReglaDesgravamenFallecimiento.Reparto centavos = ReglaDesgravamenFallecimiento.reparto(1000.0, 999.995, 500.0, 300.0, 0.0);
+        verifica("una diferencia de medio centavo no es faltante", centavos.desdeCesantia == 0.0 && centavos.condonar == 0.0);
+        ReglaDesgravamenFallecimiento.Reparto faltaPoco = ReglaDesgravamenFallecimiento.reparto(1000.0, 900.0, 500.0, 300.0, 0.0);
+        verifica("faltan 100: salen de la cesantia (hay 500)", faltaPoco.aplicadoDesgravamen == 900.0 && faltaPoco.desdeCesantia == 100.0
+            && faltaPoco.desdeJubilacion == 0.0 && faltaPoco.condonar == 0.0);
+        ReglaDesgravamenFallecimiento.Reparto faltaMedio = ReglaDesgravamenFallecimiento.reparto(1000.0, 400.0, 500.0, 300.0, 0.0);
+        verifica("faltan 600: 500 de cesantia y 100 de jubilacion, primero cesantia", faltaMedio.desdeCesantia == 500.0 && faltaMedio.desdeJubilacion == 100.0 && faltaMedio.condonar == 0.0);
+        ReglaDesgravamenFallecimiento.Reparto condona = ReglaDesgravamenFallecimiento.reparto(1000.0, 100.0, 500.0, 300.0, 50.0);
+        verifica("faltan 900: 500 + 300 de la cuenta individual y 100 se condonan", condona.desdeCesantia == 500.0 && condona.desdeJubilacion == 300.0 && condona.condonar == 100.0);
+        verifica("condonar 100 con limite 50: exige decision escrita", condona.requiereDecisionEscrita);
+        verifica("condonar 100 con limite 150: no exige decision", !ReglaDesgravamenFallecimiento.reparto(1000.0, 100.0, 500.0, 300.0, 150.0).requiereDecisionEscrita);
+        verifica("el limite es inclusivo: condonar 100 con limite 100 no exige decision", !ReglaDesgravamenFallecimiento.reparto(1000.0, 100.0, 500.0, 300.0, 100.0).requiereDecisionEscrita);
+        verifica("sin cuenta individual todo el faltante se condona", ReglaDesgravamenFallecimiento.reparto(1000.0, 700.0, 0.0, 0.0, 0.0).condonar == 300.0);
+        verifica("todo cuadra: lo cubierto es siempre el valor a la fecha del deceso", condona.totalCubierto == 1000.0 && faltaMedio.totalCubierto == 1000.0 && igual.totalCubierto == 1000.0);
+        ReglaDesgravamenFallecimiento.Reparto exceso = ReglaDesgravamenFallecimiento.reparto(1000.0, 1100.0, 500.0, 300.0, 0.0);
+        verifica("recibido 1100 contra 1000: aplica 1000 y el exceso es 100 (no toca la cuenta individual)",
+            exceso.aplicadoDesgravamen == 1000.0 && exceso.exceso == 100.0 && exceso.desdeCesantia == 0.0 && exceso.condonar == 0.0);
+        verifica("el limite sin propiedad es 0", ReglaDesgravamenFallecimiento.parsearLimite(null) == 0.0 && ReglaDesgravamenFallecimiento.parsearLimite("  ") == 0.0
+            && ReglaDesgravamenFallecimiento.parsearLimite("x") == 0.0 && ReglaDesgravamenFallecimiento.parsearLimite("-5") == 0.0);
+        verifica("el limite acepta coma o punto", ReglaDesgravamenFallecimiento.parsearLimite("25,50") == 25.5 && ReglaDesgravamenFallecimiento.parsearLimite("25.5") == 25.5);
+        System.clearProperty(ReglaDesgravamenFallecimiento.PROPIEDAD_LIMITE_CONDONACION);
+        verifica("sin la propiedad, limiteCondonacion() = 0", ReglaDesgravamenFallecimiento.limiteCondonacion() == 0.0);
+        // ---- el exceso: destino obligatorio, nunca a depositos por identificar
+        verifica("sin exceso no hace falta destino", ReglaDesgravamenFallecimiento.errorDeDestino(0.0, null, null, 1L) == null);
+        verifica("exceso sin destino: DESTINO_EXCEDENTE_OBLIGATORIO", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, null, null, 1L).startsWith("DESTINO_EXCEDENTE_OBLIGATORIO"));
+        verifica("el mensaje nombra los tres destinos y prohibe depositos por identificar",
+            ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "", null, 1L).contains("OTRO_PRESTAMO") && ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "", null, 1L).contains("nunca a depósitos por identificar"));
+        verifica("destino desconocido (por identificar): rechazado", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "DEPOSITOS_POR_IDENTIFICAR", null, 1L).startsWith("PARAMETRO_INVALIDO"));
+        verifica("destino BENEFICIARIOS: pasa", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "beneficiarios", null, 1L) == null);
+        verifica("destino OTROS_INGRESOS: pasa", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "OTROS_INGRESOS", null, 1L) == null);
+        verifica("OTRO_PRESTAMO sin prestamo destino: error", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "OTRO_PRESTAMO", null, 1L) != null);
+        verifica("OTRO_PRESTAMO sobre el mismo prestamo: error", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "OTRO_PRESTAMO", 1L, 1L) != null);
+        verifica("OTRO_PRESTAMO sobre otro prestamo: pasa", ReglaDesgravamenFallecimiento.errorDeDestino(100.0, "OTRO_PRESTAMO", 2L, 1L) == null);
+        // ---- la decision escrita de la condonacion sobre el limite
+        verifica("sobre el limite sin nada: DECISION_CONDONACION_OBLIGATORIA", ReglaDesgravamenFallecimiento.errorDeDecision(condona, false, null, null).startsWith("DECISION_CONDONACION_OBLIGATORIA"));
+        verifica("sobre el limite sin documento: error", ReglaDesgravamenFallecimiento.errorDeDecision(condona, false, "gerente", "motivo") != null);
+        verifica("sobre el limite sin usuario responsable: error", ReglaDesgravamenFallecimiento.errorDeDecision(condona, true, " ", "motivo") != null);
+        verifica("sobre el limite sin motivo: error", ReglaDesgravamenFallecimiento.errorDeDecision(condona, true, "gerente", null) != null);
+        verifica("sobre el limite con documento, responsable y motivo: pasa", ReglaDesgravamenFallecimiento.errorDeDecision(condona, true, "gerente", "caso") == null);
+        verifica("dentro del limite no pide decision", ReglaDesgravamenFallecimiento.errorDeDecision(igual, false, null, null) == null);
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

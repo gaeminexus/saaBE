@@ -65,4 +65,30 @@ public final class FallecimientoDtos {
         public int prestamosVivos;
         public List<String> advertencias = new ArrayList<String>();
     }
+
+    /** GET /prst/{id}/previaDesgravamen: el reparto de lo que paga la aseguradora; solo lectura. */
+    public static class PreviaDesgravamen {
+        public Long idPrestamo;
+        public Long idAsoprep;
+        public Long idEntidad;
+        public java.time.LocalDate fechaDeceso;
+        /** Precancelación a la fecha del deceso: capital + interés hasta esa fecha (sin mora si el préstamo está congelado). */
+        public double valorADeceso;
+        public double capitalADeceso;
+        public double interesADeceso;
+        public double recibido;
+        /** Lo recibido que se aplica al préstamo. */
+        public double aplicadoDesgravamen;
+        public double saldoCesantia;
+        public double saldoJubilacion;
+        public double desdeCesantia;
+        public double desdeJubilacion;
+        public double condonar;
+        public double limiteCondonacion;
+        public boolean requiereDecisionEscrita;
+        public double exceso;
+        /** Destinos posibles del exceso, solo si lo hay. */
+        public List<String> destinosExceso = new ArrayList<String>();
+        public List<String> advertencias = new ArrayList<String>();
+    }
 }

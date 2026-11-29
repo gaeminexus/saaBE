@@ -77,6 +77,9 @@ public class PrestamoRest {
     
     @EJB
     private PrestamoDaoService prestamoDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.service.DesgravamenFallecimientoService desgravamenFallecimientoService;
     
     @EJB
     private PrestamoService prestamoService;
@@ -705,6 +708,23 @@ public class PrestamoRest {
      * 422 con {@code mensaje} (API-REESTRUCTURACION-NOVACION.md §3). El resto de los guardados
      * conserva su comportamiento de siempre.
      */
+    /**
+     * Fallecimiento (saa.crd.accionFallecimiento, apagada): cómo se repartiría lo que paga la aseguradora sobre este préstamo. Solo lectura.
+     * {@code ?valor=} es lo recibido (opcional): contra el saldo a la fecha del deceso, el faltante desde cesantía y jubilación, la
+     * condonación y el exceso con sus destinos.
+     */
+    @GET
+    @Path("/{id}/previaDesgravamen")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response previaDesgravamen(@PathParam("id") Long id, @QueryParam("valor") Double valor) {
+        System.out.println("LLEGA AL SERVICIO GET prst/previaDesgravamen - préstamo: " + id);
+        try {
+            return Response.ok(desgravamenFallecimientoService.previaDesgravamen(id, valor)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
     private boolean esRechazoDeSustitucion(Prestamo registro, Throwable e) {
         return registro != null && registro.getIdPrestamoOriginal() != null
                 && e instanceof com.saa.basico.util.IncomeException;
@@ -2143,7 +2163,7 @@ public class PrestamoRest {
 
     /** Códigos de negocio que se responden como 409 CONFLICT */
     private static final List<String> CODIGOS_409 = Arrays.asList(
-        "ESTADO_NO_PERMITE", "EVENTO_YA_ANULADO", "EVENTO_POSTERIOR_VIGENTE", "PAGO_POSTERIOR_VIGENTE", "PAGOS_SOBRE_TABLA_RECALCULADA");
+        "ESTADO_NO_PERMITE", "EVENTO_YA_ANULADO", "EVENTO_POSTERIOR_VIGENTE", "PAGO_POSTERIOR_VIGENTE", "PAGOS_SOBRE_TABLA_RECALCULADA", "ACCION_NO_HABILITADA");
 
     /** Códigos de negocio que se responden como 400 BAD REQUEST */
     private static final List<String> CODIGOS_400 = Arrays.asList(
