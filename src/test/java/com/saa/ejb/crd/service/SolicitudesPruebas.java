@@ -189,6 +189,16 @@ public class SolicitudesPruebas {
         verifica("sin nivel pedido salen todas", ReglaSolicitud.cumpleNivel(null, 2L) && ReglaSolicitud.cumpleNivel(null, null));
         verifica("con nivel pedido solo las que lo tienen pendiente", ReglaSolicitud.cumpleNivel(2L, 2L) && !ReglaSolicitud.cumpleNivel(2L, 1L) && !ReglaSolicitud.cumpleNivel(2L, null));
 
+        // ---- el boton de la excepcion de capacidad
+        verifica("Comite, en aprobacion, evaluacion que no pasa, sin excepcion: se muestra", ReglaSolicitud.puedeExcepcion(true, 2L, false, false));
+        verifica("tambien INGRESADA y DEVUELTA", ReglaSolicitud.puedeExcepcion(true, 1L, false, false) && ReglaSolicitud.puedeExcepcion(true, 3L, false, false));
+        verifica("no es del Comite: no", !ReglaSolicitud.puedeExcepcion(false, 2L, false, false));
+        verifica("la evaluacion pasa: no hace falta", !ReglaSolicitud.puedeExcepcion(true, 2L, true, false));
+        verifica("nunca se evaluo: no se puede saber, no se muestra", !ReglaSolicitud.puedeExcepcion(true, 2L, null, false));
+        verifica("ya hay una excepcion: no", !ReglaSolicitud.puedeExcepcion(true, 2L, false, true));
+        verifica("aprobada, rechazada o desistida: no admite excepcion", !ReglaSolicitud.puedeExcepcion(true, 4L, false, false) && !ReglaSolicitud.puedeExcepcion(true, 5L, false, false)
+            && !ReglaSolicitud.puedeExcepcion(true, 6L, false, false) && !ReglaSolicitud.puedeExcepcion(true, null, false, false));
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

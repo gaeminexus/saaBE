@@ -594,11 +594,12 @@ Si la entidad del partícipe no existe, `participe` viene con solo `idEntidad` y
 |---|---|---|
 | `regla` | `{id: Long, nombre: String}` o null | Nulo si no hay reglas activas o la regla no se pudo resolver. |
 | `sinNiveles` | boolean | `true` si no hay **ninguna** regla activa en toda la tabla (se aprueba en un paso). Con regla no resuelta, es `false` y el motivo va en `mensaje`. |
-| `niveles` | NivelEstado[] | `{ idNivel: Long, orden: Long, nombre: String, usuarios: String[], aprobadoPor: String, fecha: LocalDateTime, decision: Long }`. `decision`: 1 aprobado, 2 negado, nulo = pendiente. |
+| `niveles` | NivelEstado[] | `{ idNivel: Long, orden: Long, nombre: String, esComite: boolean, usuarios: String[], aprobadoPor: String, fecha: LocalDateTime, decision: Long }` (`esComite` = el nivel lleva la marca `NVAPCMTE = 1`). `decision`: 1 aprobado, 2 negado, nulo = pendiente. |
 | `nivelPendiente` | Long | `orden` del nivel que falta; nulo si ya aprobaron todos o no hay niveles. |
 | `totalNiveles` | int | |
 | `puedeAprobar` | boolean | `true` si la solicitud está en estado 2, `idUsuario` está entre los usuarios del nivel pendiente y no aprobó ya otro nivel. Con `sinNiveles` da `false` aunque `aprobar` funcione en un paso. |
 | `mensaje` | String | Motivo si no se resolvió la regla («No hay regla de aprobación para tipo …», etc.) o «No hay reglas de aprobación activas: se aprueba en un solo paso.». |
+| `puedeExcepcion` | boolean | **Solo solicitudes.** `true` si el usuario que consulta (`idUsuario`) es de un nivel con `esComite`, la solicitud admite excepción (estado 1, 2 o 3), **la evaluación guardada NO pasa** (si nunca se evaluó, `false`: evalúe primero) y todavía no hay una excepción registrada. El FE muestra el botón «Excepción» solo cuando es `true`; sin `idUsuario`, `false`. |
 | `motivoSinCuentaDestino` | String | **Siempre `null` para solicitudes**: el código que lo llena corre solo para préstamos. |
 
 ```json
@@ -606,12 +607,13 @@ Si la entidad del partícipe no existe, `participe` viene con solo `idEntidad` y
   "regla": { "id": 5, "nombre": "Regla demo" },
   "sinNiveles": false,
   "niveles": [
-    { "idNivel": 9, "orden": 1, "nombre": "Jefatura", "usuarios": ["usuario.uno"], "aprobadoPor": "usuario.uno", "fecha": [2026, 11, 28, 15, 0], "decision": 1 },
-    { "idNivel": 10, "orden": 2, "nombre": "Gerencia", "usuarios": ["usuario.dos", "usuario.tres"], "aprobadoPor": null, "fecha": null, "decision": null }
+    { "idNivel": 9, "orden": 1, "nombre": "Jefatura", "esComite": false, "usuarios": ["usuario.uno"], "aprobadoPor": "usuario.uno", "fecha": [2026, 11, 28, 15, 0], "decision": 1 },
+    { "idNivel": 10, "orden": 2, "nombre": "Gerencia", "esComite": true, "usuarios": ["usuario.dos", "usuario.tres"], "aprobadoPor": null, "fecha": null, "decision": null }
   ],
   "nivelPendiente": 2,
   "totalNiveles": 2,
   "puedeAprobar": true,
+  "puedeExcepcion": false,
   "mensaje": null,
   "motivoSinCuentaDestino": null
 }

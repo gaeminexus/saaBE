@@ -866,7 +866,16 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
     public EstadoAprobacionPrestamo estadoAprobacion(Long idSolicitud, Long idUsuario) throws Throwable {
         exigeActiva();
         SolicitudPrestamo s = cargar(idSolicitud);
-        return nivelAprobacionService.estadoAprobacionSolicitud(s, tipoPrestamoId(productoDe(s)), idUsuario);
+        EstadoAprobacionPrestamo e = nivelAprobacionService.estadoAprobacionSolicitud(s, tipoPrestamoId(productoDe(s)), idUsuario);
+        // El botón de la excepción: el usuario es del Comité, la evaluación guardada no pasa y no hay ya una excepción.
+        Boolean pasa = null;
+        EvaluacionOtorgamiento foto = desdeJson(s.getFotoDeudor(), EvaluacionOtorgamiento.class);
+        if (foto != null) {
+            pasa = foto.getMensajes().isEmpty() && foto.getRemuneracion() != null && foto.getRemuneracion() > 0.0;
+        }
+        boolean esComite = idUsuario != null && nivelAprobacionService.usuarioEsDeNivelComite(s, tipoPrestamoId(productoDe(s)), idUsuario);
+        e.setPuedeExcepcion(ReglaSolicitud.puedeExcepcion(esComite, s.getEstado(), pasa, s.getExcepcionUsuario() != null));
+        return e;
     }
 
     @Override

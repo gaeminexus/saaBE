@@ -156,6 +156,7 @@ public class NivelAprobacionServiceImpl implements NivelAprobacionService {
             fila.setIdNivel(nivel.getCodigo());
             fila.setOrden(nivel.getOrden());
             fila.setNombre(nivel.getNombre());
+            fila.setEsComite(nivel.isComite());
             for (ReglaAprobacionCompleta.UsuarioNivel usuario : nivel.getUsuarios()) {
                 fila.getUsuarios().add(usuario.getNombre());
             }
@@ -658,6 +659,7 @@ public class NivelAprobacionServiceImpl implements NivelAprobacionService {
             fila.setIdNivel(nivel.getCodigo());
             fila.setOrden(nivel.getOrden());
             fila.setNombre(nivel.getNombre());
+            fila.setEsComite(nivel.isComite());
             for (ReglaAprobacionCompleta.UsuarioNivel usuario : nivel.getUsuarios()) {
                 fila.getUsuarios().add(usuario.getNombre());
             }

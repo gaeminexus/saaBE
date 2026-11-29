@@ -332,4 +332,13 @@ public final class ReglaSolicitud {
     public static boolean cumpleNivel(Long nivelPedido, Long nivelPendiente) {
         return nivelPedido == null || nivelPedido.equals(nivelPendiente);
     }
+
+    /**
+     * ¿Se muestra el botón de la excepción de capacidad? El usuario es de un nivel Comité, la solicitud admite excepción (INGRESADA, EN_APROBACION o DEVUELTA),
+     * la evaluación guardada NO pasa ({@code null} = nunca se evaluó: no se puede saber, no se muestra) y todavía no hay una excepción registrada.
+     */
+    public static boolean puedeExcepcion(boolean usuarioEsComite, Long estadoSolicitud, Boolean evaluacionPasa, boolean hayExcepcion) {
+        boolean admite = estadoSolicitud != null && (estadoSolicitud == 1L || estadoSolicitud == 2L || estadoSolicitud == 3L);
+        return usuarioEsComite && admite && evaluacionPasa != null && !evaluacionPasa && !hayExcepcion;
+    }
 }
