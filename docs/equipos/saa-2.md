@@ -12,7 +12,7 @@ en los documentos de diseño que se citan abajo.
   - rhh se comparte con `omen-saa-3`.
   - cnt y tsr se comparten con `lap-saa-1`.
   - Antes de tocar un archivo compartido: `git status` + `git log -3`.
-- Prefijo de scripts: `e2-`. **El próximo libre es `e2-115`** (113 y 114 se usaron en L-4/L-5 el 2026-11-28; el 115 está pensado para medir lo que borró el PUT /entd, ver §61 del estado; el arreglo de VARFILES que este traspaso llamaba «e2-113» toma el siguiente libre). Marcador de commit: `omen2`. Índice:
+- Prefijo de scripts: `e2-`. **El próximo libre es `e2-116`** (113 y 114 se usaron en L-4/L-5 el 2026-11-28 y el 115 mide lo que borró el PUT /entd, ver §61 del estado; el arreglo de VARFILES que este traspaso llamaba «e2-113» toma el siguiente libre). Marcador de commit: `omen2`. Índice:
   `docs/logica-negocio/INDICE-SCRIPTS-EQUIPO-2.md`.
 - No son nuestros y no se tocan:
   - saaBE `docs/logica-negocio/crd/modelos/` (untracked);
