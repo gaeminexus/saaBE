@@ -137,7 +137,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                                         + altas + ") − cancelaciones G49 (" + bajas + ")", Math.abs(actual - (anterior + altas - bajas)), null));
                     }
                 } catch (Throwable e) {
-                    obs.add(noSePudoEvaluar("G48", "conteo de la G48 contra el mes anterior, las altas y las bajas", e));
+                    obs.add(noSePudoEvaluar("G48", ObservacionValidacionG.ADVERTENCIA, "conteo de la G48 contra el mes anterior, las altas y las bajas", e));
                 }
             }
         }
@@ -209,7 +209,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                             Math.abs(declarado - nFilas), null));
                 }
             } catch (Throwable ex) {
-                obs.add(noSePudoEvaluar(e.getKey(), "conteo de registros declarados contra las filas generadas", ex));
+                obs.add(noSePudoEvaluar(e.getKey(), ObservacionValidacionG.ERROR, "conteo de registros declarados contra las filas generadas", ex));
             }
         }
         return obs;
@@ -319,15 +319,18 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
         return profundidad == 0 && !enLiteral;
     }
 
-    /** La observacion de una regla que no se pudo evaluar: ERROR, para que la ejecucion quede en 4 y el candado responda con la falla. */
-    static ObservacionValidacionG noSePudoEvaluar(String estructura, String regla, String motivo) {
+    /**
+     * La observacion de una regla que no se pudo evaluar, con el NIVEL de esa regla: una regla ERROR que no se evalua da ERROR (la ejecucion queda
+     * en 4 y el candado responde con la falla); una regla ADVERTENCIA da ADVERTENCIA y no bloquea.
+     */
+    static ObservacionValidacionG noSePudoEvaluar(String estructura, String nivel, String regla, String motivo) {
         String m = motivo == null ? "sin detalle" : motivo.replace('\n', ' ').replace('\r', ' ').trim();
-        return new ObservacionValidacionG(estructura, ObservacionValidacionG.ERROR,
+        return new ObservacionValidacionG(estructura, nivel,
                 "la regla " + regla + " no se pudo evaluar: " + (m.length() > 200 ? m.substring(0, 200) : m), 1L, null);
     }
 
-    static ObservacionValidacionG noSePudoEvaluar(String estructura, String regla, Throwable e) {
-        return noSePudoEvaluar(estructura, regla, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+    static ObservacionValidacionG noSePudoEvaluar(String estructura, String nivel, String regla, Throwable e) {
+        return noSePudoEvaluar(estructura, nivel, regla, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
     }
 
     /** C44: nombres de los códigos B17 de cartera bruta. */
@@ -436,7 +439,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                 cols = filas("select COLUMN_NAME, DATA_TYPE from ALL_TAB_COLUMNS"
                         + " where OWNER = 'RPR' and TABLE_NAME = ? order by COLUMN_ID", tabla);
             } catch (Throwable e) {
-                obs.add(noSePudoEvaluar(g, "de las columnas de la " + tabla, e));
+                obs.add(noSePudoEvaluar(g, ObservacionValidacionG.ERROR, "de las columnas de la " + tabla, e));
                 continue;
             }
             boolean tieneNmop = false;
@@ -545,7 +548,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                 cols = filas("select COLUMN_NAME, DATA_TYPE from ALL_TAB_COLUMNS"
                         + " where OWNER = 'RPR' and TABLE_NAME = ? order by COLUMN_ID", tabla);
             } catch (Throwable e) {
-                obs.add(noSePudoEvaluar(g, "de las columnas de la " + tabla, e));
+                obs.add(noSePudoEvaluar(g, nivelAscii, "de las columnas de la " + tabla, e));
                 continue;
             }
             boolean tieneNmop = false;
@@ -555,7 +558,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                 String col = String.valueOf(c[0]);
                 String tipo = String.valueOf(c[1]);
                 if (!("VARCHAR2".equals(tipo) || "CHAR".equals(tipo)) || !col.matches("[A-Z0-9_]+")) continue;
-                String condicion = "REGEXP_LIKE(x." + col + ", '[^ -~]')";
+                String condicion = com.saa.ejb.rpr.util.CondicionAscii.fueraDeAscii("x." + col);
                 if (ejemplo != null) {
                     regla(obs, d, g, tabla, nivelAscii, "Carácter fuera de ASCII en " + col, condicion, ejemplo);
                 } else {
@@ -597,15 +600,15 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
 
     /**
      * Ejecuta UNA regla, aislada: arma el conteo y los ejemplos, verifica que los parentesis esten balanceados ANTES de ejecutar (si no, no
-     * ejecuta y agrega un ERROR «la regla ... no se pudo evaluar: SQL mal armado») y corre por JDBC con su propio try (si la consulta falla,
-     * agrega un ERROR con el mensaje y las demas reglas siguen). Un ejemplo nulo no pide ejemplos.
+     * ejecuta y agrega una observacion del nivel de la regla «la regla ... no se pudo evaluar: SQL mal armado») y corre por JDBC con su propio try (si la consulta falla,
+     * agrega una observacion del nivel de la regla con el mensaje y las demas reglas siguen). Un ejemplo nulo no pide ejemplos.
      */
     void ejecutaRegla(List<ObservacionValidacionG> obs, String estructura, String nivel, String regla, String desde, String ejemplo) {
         String sqlCuenta = "select count(*)" + desde;
         String sqlEjemplos = ejemplo == null ? null : "select distinct to_char(" + ejemplo + ")" + desde + " fetch first 10 rows only";
         if (!parentesisBalanceados(sqlCuenta) || (sqlEjemplos != null && !parentesisBalanceados(sqlEjemplos))) {
             System.out.println("ValidacionEstructurasG: SQL mal armado en la regla " + regla);
-            obs.add(noSePudoEvaluar(estructura, regla, "SQL mal armado"));
+            obs.add(noSePudoEvaluar(estructura, nivel, regla, "SQL mal armado"));
             return;
         }
         try {
@@ -619,7 +622,7 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
             obs.add(new ObservacionValidacionG(estructura, nivel, regla, n, ejemplos));
         } catch (Throwable e) {
             System.out.println("ValidacionEstructurasG: la regla " + regla + " fallo: " + e.getMessage());
-            obs.add(noSePudoEvaluar(estructura, regla, e));
+            obs.add(noSePudoEvaluar(estructura, nivel, regla, e));
         }
     }
 
