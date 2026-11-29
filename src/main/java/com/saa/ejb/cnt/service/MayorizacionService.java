@@ -20,6 +20,14 @@ public interface MayorizacionService extends EntityService<Mayorizacion> {
 	 * @throws Throwable	: Excepcion
 	 */
 	 void mayorizacion(Long empresa, Long periodoDesde, Long periodoHasta, int proceso) throws Throwable;
+
+	/**
+	 * L-12: igual que {@link #mayorizacion(Long, Long, Long, int)} pero, con usuario, ANTES de mayorizar cada mes regulariza los redondeos (4.8.99.08 y 4.8.90.90.35 con saldo
+	 * acreedor a otros ingresos, por plantilla alterno 40) para que el asiento entre en la mayorizacion y en el B17. Sin usuario no regulariza (el asiento exige un usuario
+	 * valido, U-2) y lo avisa. Idempotente.
+	 * @return los avisos de la regularizacion (vacio si todo salio bien o no habia nada que regularizar)
+	 */
+	 java.util.List<String> mayorizacion(Long empresa, Long periodoDesde, Long periodoHasta, int proceso, String usuario) throws Throwable;
 	
 	/**
 	 * Crea un nuevo objeto en la entidad Mayorizacion

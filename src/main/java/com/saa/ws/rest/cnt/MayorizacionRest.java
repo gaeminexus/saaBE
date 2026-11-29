@@ -77,12 +77,19 @@ public class MayorizacionRest {
     @GET
     @Path("/mayorizacion/{empresa}/{periodoDesde}/{periodoHasta}/{proceso}")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response mayorizacion(@PathParam("empresa") Long empresa, @PathParam("periodoDesde") Long periodoDesde, @PathParam("periodoHasta") Long periodoHasta, @PathParam("proceso") Long proceso) {
+    public Response mayorizacion(@PathParam("empresa") Long empresa, @PathParam("periodoDesde") Long periodoDesde, @PathParam("periodoHasta") Long periodoHasta, @PathParam("proceso") Long proceso,
+            @jakarta.ws.rs.QueryParam("usuario") String usuario) {
     	System.out.println("Llega al servicio de mayorizacion - empresa: " + empresa + ", periodoDesde: " + periodoDesde + ", periodoHasta: " + periodoHasta + ", proceso: " + proceso);
     	try {
-            mayorizacionService.mayorizacion(empresa, periodoDesde, periodoHasta, proceso.intValue());
+            // L-12: con ?usuario= regulariza los redondeos del mes antes de mayorizar; los avisos van en la cabecera X-Aviso-Redondeos (sin acentos).
+            java.util.List<String> avisos = mayorizacionService.mayorizacion(empresa, periodoDesde, periodoHasta, proceso.intValue(), usuario);
             String mensaje = "OK";
-            return Response.status(Response.Status.OK).entity(mensaje).type(MediaType.APPLICATION_JSON).build();
+            Response.ResponseBuilder rb = Response.status(Response.Status.OK).entity(mensaje).type(MediaType.APPLICATION_JSON);
+            if (avisos != null && !avisos.isEmpty()) {
+                String plano = java.text.Normalizer.normalize(String.join(" | ", avisos), java.text.Normalizer.Form.NFD).replaceAll("[^\\p{ASCII}]", "").replaceAll("[\\r\\n]+", " ");
+                rb.header("X-Aviso-Redondeos", plano.length() > 1500 ? plano.substring(0, 1500) : plano);
+            }
+            return rb.build();
         } catch (Throwable e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al obtener mayorización: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }

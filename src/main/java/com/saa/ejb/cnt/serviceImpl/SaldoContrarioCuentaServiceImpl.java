@@ -321,6 +321,24 @@ public class SaldoContrarioCuentaServiceImpl implements SaldoContrarioCuentaServ
         return r;
     }
 
+    @Override
+    @jakarta.ejb.TransactionAttribute(jakarta.ejb.TransactionAttributeType.REQUIRES_NEW)
+    public ResultadoRegularizacionRedondeos regularizarRedondeosAlMayorizar(Long idEmpresa, Long anio, Long mes, String usuario) {
+        ResultadoRegularizacionRedondeos r = new ResultadoRegularizacionRedondeos();
+        r.setIdEmpresa(idEmpresa);
+        r.setAnio(anio);
+        r.setMes(mes);
+        try {
+            return regularizarRedondeos(idEmpresa, anio, mes, usuario, false);
+        } catch (Throwable e) {
+            r.setAviso("No se regularizaron los redondeos de " + anio + "-" + (mes != null ? String.format("%02d", mes) : "?") + ": "
+                    + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName())
+                    + " El control SALDO_CONTRARIO_CUENTA seguira en ERROR si hay redondeos con saldo acreedor; POST /prdo/regularizarRedondeos.");
+            System.out.println("L-12: " + r.getAviso());
+            return r;
+        }
+    }
+
     private static DetalleAsiento linea(DetallePlantilla d, double debe, double haber, String descripcion) {
         DetalleAsiento l = new DetalleAsiento();
         l.setPlanCuenta(d.getPlanCuenta());
