@@ -1,0 +1,157 @@
+package com.saa.ejb.crd.service;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import com.saa.ejb.crd.service.ReglaSolicitud.Cuota;
+import com.saa.rubros.EstadoSolicitud;
+
+/** saa.crd.solicitudesSeparadas: pruebas puras de ReglaSolicitud (sin framework; sale con 1 si algo falla). */
+public class SolicitudesPruebas {
+    private static int pruebas = 0;
+    private static int fallos = 0;
+
+    private static void verifica(String n, boolean ok) {
+        pruebas++;
+        if (!ok) {
+            fallos++;
+            System.out.println("FALLA: " + n);
+        }
+    }
+
+    private static final LocalDate HOY = LocalDate.of(2026, 11, 29);
+
+    private static List<Cuota> tabla(double total) {
+        List<Cuota> t = new ArrayList<Cuota>();
+        t.add(new Cuota(1, LocalDate.of(2026, 12, 31), 80.0, 20.0, 1.0, total));
+        t.add(new Cuota(2, LocalDate.of(2027, 1, 31), 81.0, 19.0, 1.0, total));
+        return t;
+    }
+
+    public static void main(String[] args) {
+        // ---- propiedades apagadas por defecto
+        System.clearProperty(ReglaSolicitud.PROPIEDAD);
+        System.clearProperty(ReglaSolicitud.PROPIEDAD_SOLO_CAPITAL);
+        verifica("solicitudesSeparadas apagada por defecto", !ReglaSolicitud.activa());
+        verifica("reestructuraSoloCapital apagada por defecto", !ReglaSolicitud.soloCapitalActiva());
+        System.setProperty(ReglaSolicitud.PROPIEDAD, "true");
+        verifica("solicitudesSeparadas encendida", ReglaSolicitud.activa());
+        System.clearProperty(ReglaSolicitud.PROPIEDAD);
+
+        // ---- ciclo completo: ingresada -> en aprobacion -> aprobada; y los desvios
+        verifica("1 -> 2 (enviar)", ReglaSolicitud.transicionValida(EstadoSolicitud.INGRESADA, EstadoSolicitud.EN_APROBACION));
+        verifica("1 -> 6 (desistir)", ReglaSolicitud.transicionValida(EstadoSolicitud.INGRESADA, EstadoSolicitud.DESISTIDA));
+        verifica("2 -> 4 (aprobar)", ReglaSolicitud.transicionValida(EstadoSolicitud.EN_APROBACION, EstadoSolicitud.APROBADA));
+        verifica("2 -> 5 (rechazar)", ReglaSolicitud.transicionValida(EstadoSolicitud.EN_APROBACION, EstadoSolicitud.RECHAZADA));
+        verifica("2 -> 3 (devolver)", ReglaSolicitud.transicionValida(EstadoSolicitud.EN_APROBACION, EstadoSolicitud.DEVUELTA));
+        verifica("3 -> 2 (reenviar)", ReglaSolicitud.transicionValida(EstadoSolicitud.DEVUELTA, EstadoSolicitud.EN_APROBACION));
+        verifica("3 -> 6 (desistir)", ReglaSolicitud.transicionValida(EstadoSolicitud.DEVUELTA, EstadoSolicitud.DESISTIDA));
+        verifica("1 -> 4: no se aprueba sin enviar", !ReglaSolicitud.transicionValida(EstadoSolicitud.INGRESADA, EstadoSolicitud.APROBADA));
+        verifica("1 -> 5: no se rechaza sin enviar", !ReglaSolicitud.transicionValida(EstadoSolicitud.INGRESADA, EstadoSolicitud.RECHAZADA));
+        verifica("2 -> 6: en aprobacion no desiste (§3.5)", !ReglaSolicitud.transicionValida(EstadoSolicitud.EN_APROBACION, EstadoSolicitud.DESISTIDA));
+        for (int fin : new int[] { EstadoSolicitud.APROBADA, EstadoSolicitud.RECHAZADA, EstadoSolicitud.DESISTIDA }) {
+            for (int h = 1; h <= 6; h++) {
+                verifica("el estado final " + fin + " no sale hacia " + h, !ReglaSolicitud.transicionValida(fin, h));
+            }
+        }
+        verifica("el mensaje de transicion invalida nombra los estados",
+            ReglaSolicitud.errorDeTransicion(5L, 2).contains("RECHAZADA (5)") && ReglaSolicitud.errorDeTransicion(5L, 2).contains("EN_APROBACION (2)"));
+        verifica("transicion valida: sin error", ReglaSolicitud.errorDeTransicion(1L, 2) == null);
+        verifica("solo 1 y 3 son editables", ReglaSolicitud.editable(1L) && ReglaSolicitud.editable(3L) && !ReglaSolicitud.editable(2L)
+            && !ReglaSolicitud.editable(4L) && !ReglaSolicitud.editable(null));
+
+        // ---- motivo obligatorio
+        verifica("devolver sin motivo: error", ReglaSolicitud.errorDeMotivo(EstadoSolicitud.DEVUELTA, "  ") != null);
+        verifica("rechazar sin motivo: error", ReglaSolicitud.errorDeMotivo(EstadoSolicitud.RECHAZADA, null) != null);
+        verifica("desistir sin motivo: error", ReglaSolicitud.errorDeMotivo(EstadoSolicitud.DESISTIDA, "") != null);
+        verifica("rechazar con motivo: pasa", ReglaSolicitud.errorDeMotivo(EstadoSolicitud.RECHAZADA, "no cumple") == null);
+        verifica("enviar no pide motivo", ReglaSolicitud.errorDeMotivo(EstadoSolicitud.EN_APROBACION, null) == null);
+
+        // ---- acta
+        verifica("sin numero de acta: error", ReglaSolicitud.errorDeActa(null, HOY, HOY) != null);
+        verifica("numero en blanco: error", ReglaSolicitud.errorDeActa("  ", HOY, HOY) != null);
+        verifica("sin fecha de acta: error", ReglaSolicitud.errorDeActa("A-12", null, HOY) != null);
+        verifica("fecha de acta futura: error", ReglaSolicitud.errorDeActa("A-12", HOY.plusDays(1), HOY) != null);
+        verifica("acta completa: pasa", ReglaSolicitud.errorDeActa("A-12", HOY, HOY) == null);
+        verifica("el codigo del error de acta es ACTA_OBLIGATORIA", ReglaSolicitud.errorDeActa(null, null, HOY).startsWith("ACTA_OBLIGATORIA"));
+
+        // ---- idAsoprep: el mayor de PRST y de las solicitudes migradas
+        verifica("idAsoprep: gana PRST", ReglaSolicitud.siguienteIdAsoprep(71000L, 70000L) == 71001L);
+        verifica("idAsoprep con SLPRIDAS mayor: sigue del mayor (no repite el de la solicitud migrada)", ReglaSolicitud.siguienteIdAsoprep(71000L, 71242L) == 71243L);
+        verifica("idAsoprep sin solicitudes migradas", ReglaSolicitud.siguienteIdAsoprep(71000L, null) == 71001L);
+        verifica("idAsoprep sin nada: 1", ReglaSolicitud.siguienteIdAsoprep(null, null) == 1L);
+        verifica("idAsoprep solo solicitudes", ReglaSolicitud.siguienteIdAsoprep(null, 5L) == 6L);
+
+        // ---- tabla real contra simulada
+        verifica("tablas iguales: sin diferencia", ReglaSolicitud.diferenciaDeTablas(tabla(101.0), tabla(101.0)) == null);
+        verifica("tablas a un centavo: iguales", ReglaSolicitud.diferenciaDeTablas(tabla(101.0), tabla(101.004)) == null);
+        verifica("tabla con otro total: difiere", ReglaSolicitud.diferenciaDeTablas(tabla(101.0), tabla(101.5)) != null);
+        List<Cuota> corrida = tabla(101.0);
+        corrida.set(0, new Cuota(1, LocalDate.of(2027, 1, 31), 80.0, 20.0, 1.0, 101.0));
+        verifica("la fecha corrida difiere (la causa tipica)", ReglaSolicitud.diferenciaDeTablas(tabla(101.0), corrida).contains("vence"));
+        List<Cuota> corta = tabla(101.0);
+        corta.remove(1);
+        verifica("otro numero de cuotas: difiere", ReglaSolicitud.diferenciaDeTablas(tabla(101.0), corta).contains("2 cuotas"));
+        verifica("el error pide re-simular y trae el codigo",
+            ReglaSolicitud.errorDeTablaDifiere("x").startsWith("TABLA_DIFIERE_DE_SIMULADA") && ReglaSolicitud.errorDeTablaDifiere("x").contains("simular"));
+        verifica("sin diferencia: sin error", ReglaSolicitud.errorDeTablaDifiere(null) == null);
+        verifica("dos tablas vacias son iguales", ReglaSolicitud.diferenciaDeTablas(null, new ArrayList<Cuota>()) == null);
+
+        // ---- reestructuracion sin requisitos
+        List<String> sinNada = ReglaSolicitud.faltantes(ReglaSolicitud.OPERACION_REESTRUCTURACION, true, false, null,
+            new ArrayList<String>(), false, false, null, null);
+        verifica("reestructuracion sin requisitos: faltan los dos", sinNada.size() == 2
+            && sinNada.get(0).contains("SOLICITUD FIRMADA") && sinNada.get(1).contains("DOCUMENTO DE LA CAUSA"));
+        verifica("el error de completitud trae el codigo", ReglaSolicitud.errorDeCompletitud(sinNada).startsWith("SOLICITUD_INCOMPLETA"));
+        List<String> conUno = ReglaSolicitud.faltantes(3, true, false, null, Arrays.asList("Solicitud firmada"), false, false, null, null);
+        verifica("con solo la solicitud firmada falta el documento de la causa (sin importar mayusculas)", conUno.size() == 1 && conUno.get(0).contains("CAUSA"));
+        List<String> completos = ReglaSolicitud.faltantes(3, true, false, null,
+            Arrays.asList("SOLICITUD FIRMADA", "Documento de la causa"), false, false, null, null);
+        verifica("reestructuracion con los dos requisitos: completa", completos.isEmpty() && ReglaSolicitud.errorDeCompletitud(completos) == null);
+        verifica("los requisitos se comparan sin tildes", ReglaSolicitud.normalizar("Garantía  vigente").equals("GARANTIA VIGENTE"));
+        verifica("novacion y nuevo no piden los requisitos de la causa",
+            ReglaSolicitud.faltantes(2, true, false, null, new ArrayList<String>(), false, false, null, null).isEmpty()
+            && ReglaSolicitud.faltantes(1, true, false, null, new ArrayList<String>(), false, false, null, null).isEmpty());
+        verifica("sin tabla simulada: falta", ReglaSolicitud.faltantes(1, false, false, null, null, false, false, null, null).get(0).contains("tabla simulada"));
+        verifica("prendario sin valor asegurado: falta", ReglaSolicitud.faltantes(1, true, true, 0.0, null, false, false, null, null).size() == 1);
+
+        // ---- informe legal (prendario o hipotecario, operacion 3)
+        List<String> req = Arrays.asList(ReglaSolicitud.REQ_SOLICITUD_FIRMADA, ReglaSolicitud.REQ_DOCUMENTO_CAUSA);
+        verifica("hipotecario sin informe legal: falta adjunto y las dos marcas",
+            ReglaSolicitud.faltantes(3, true, false, null, req, true, false, null, null).size() == 3);
+        verifica("informe subido pero sin marcas: faltan las dos marcas",
+            ReglaSolicitud.faltantes(3, true, false, null, req, true, true, null, null).size() == 2);
+        verifica("informe vigente pero no cubre el monto: falta una marca",
+            ReglaSolicitud.faltantes(3, true, false, null, req, true, true, 1L, 0L).size() == 1);
+        verifica("informe con las dos marcas: completa",
+            ReglaSolicitud.faltantes(3, true, false, null, req, true, true, 1L, 1L).isEmpty());
+        verifica("quirografario no pide informe legal",
+            ReglaSolicitud.faltantes(3, true, false, null, req, false, false, null, null).isEmpty());
+
+        // ---- monto de la reestructuracion
+        verifica("reestructuracion con monto sobre el capital pendiente: error",
+            ReglaSolicitud.errorDeMontoReestructuracion(3, 1050.0, 1000.0) != null);
+        verifica("reestructuracion con monto igual al capital: pasa", ReglaSolicitud.errorDeMontoReestructuracion(3, 1000.0, 1000.0) == null);
+        verifica("novacion no aplica la regla del capital", ReglaSolicitud.errorDeMontoReestructuracion(2, 1050.0, 1000.0) == null);
+
+        // ---- capacidad de pago y excepcion
+        List<String> noPasa = Arrays.asList("La cuota supera la capacidad de pago");
+        verifica("capacidad insuficiente y sin excepcion: bloquea", ReglaSolicitud.errorDeCapacidad(noPasa, false, false).startsWith("CAPACIDAD_INSUFICIENTE"));
+        verifica("capacidad insuficiente con excepcion del comite: avanza", ReglaSolicitud.errorDeCapacidad(noPasa, false, true) == null);
+        verifica("sin remuneracion y sin excepcion: bloquea", ReglaSolicitud.errorDeCapacidad(new ArrayList<String>(), true, false) != null);
+        verifica("capacidad suficiente: avanza sin excepcion", ReglaSolicitud.errorDeCapacidad(new ArrayList<String>(), false, false) == null);
+        verifica("excepcion hecha por un nivel que no es comite: rechazada",
+            ReglaSolicitud.errorDeExcepcion(ReglaSolicitud.esNivelComite("Jefatura de crédito"), "motivo").startsWith("EXCEPCION_NO_PERMITIDA"));
+        verifica("excepcion hecha por el nivel Comite: pasa", ReglaSolicitud.errorDeExcepcion(ReglaSolicitud.esNivelComite("Comité de Crédito"), "motivo") == null);
+        verifica("excepcion del comite sin motivo: error", ReglaSolicitud.errorDeExcepcion(true, " ") != null);
+        verifica("el nivel Comite se reconoce sin tildes ni mayusculas", ReglaSolicitud.esNivelComite("COMITE DE CREDITO") && ReglaSolicitud.esNivelComite("comité"));
+        verifica("otros niveles no son comite", !ReglaSolicitud.esNivelComite("Gerencia") && !ReglaSolicitud.esNivelComite(null));
+
+        System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
+        if (fallos > 0) {
+            System.exit(1);
+        }
+    }
+}

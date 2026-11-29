@@ -54,6 +54,9 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
     private PrestamoDaoService prestamoDaoService;
 
     @EJB
+    private com.saa.ejb.crd.dao.SolicitudPrestamoDaoService solicitudPrestamoDaoService;
+
+    @EJB
     private ProductoDaoService productoDaoService;
 
     @EJB
@@ -177,13 +180,22 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
 
     @Override
     public void validarAlGuardar(Prestamo nuevo) throws Throwable {
+        validarAlGuardar(nuevo, null);
+    }
+
+    @Override
+    public void validarAlGuardarSolicitud(Prestamo nuevo, Long idSolicitudExcluida) throws Throwable {
+        validarAlGuardar(nuevo, idSolicitudExcluida);
+    }
+
+    private void validarAlGuardar(Prestamo nuevo, Long idSolicitudExcluida) throws Throwable {
         System.out.println("SustitucionPrestamoService.validarAlGuardar - original: "
             + (nuevo != null ? nuevo.getIdPrestamoOriginal() : null));
         Prestamo original = cargarOriginal(nuevo);
         Producto producto = cargarProductoDe(nuevo);
         boolean novacion = tipoDeProducto(producto);
 
-        Evaluacion ev = evaluar(original, novacion, LocalDate.now(), producto, nuevo.getCodigo());
+        Evaluacion ev = evaluar(original, novacion, LocalDate.now(), producto, nuevo.getCodigo(), idSolicitudExcluida);
         if (ev.motivo != null) {
             throw new IncomeException(ev.motivo);
         }
@@ -365,6 +377,11 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
      */
     private Evaluacion evaluar(Prestamo original, boolean novacion, LocalDate hoy, Producto productoElegido,
             Long idNuevoExcluido) throws Throwable {
+        return evaluar(original, novacion, hoy, productoElegido, idNuevoExcluido, null);
+    }
+
+    private Evaluacion evaluar(Prestamo original, boolean novacion, LocalDate hoy, Producto productoElegido,
+            Long idNuevoExcluido, Long idSolicitudExcluida) throws Throwable {
         Evaluacion ev = new Evaluacion();
         ev.familia = familiaDe(original.getProducto());
 
@@ -390,6 +407,19 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
             return ev;
         }
 
+        // Modulo de solicitudes (apagado): una solicitud en 1, 2 o 3 que ya cancela este original tambien es una sustitucion en curso.
+        if (com.saa.ejb.crd.service.ReglaSolicitud.activa()) {
+            List<com.saa.model.crd.SolicitudPrestamo> solicitudes =
+                solicitudPrestamoDaoService.selectEnCursoByOriginal(original.getCodigo(), idSolicitudExcluida);
+            if (solicitudes != null && !solicitudes.isEmpty()) {
+                com.saa.model.crd.SolicitudPrestamo otra = solicitudes.get(0);
+                ev.motivo = "El préstamo " + original.getCodigo() + " ya tiene la solicitud " + otra.getCodigo() + " ("
+                    + com.saa.ejb.crd.service.ReglaSolicitud.nombreEstado(otra.getEstado())
+                    + ") que lo cancela; termínela o desístala primero.";
+                return ev;
+            }
+        }
+
         // Cobro en trámite (REGISTRADO o APROBADO): el dinero está en camino y el VS no lo ve.
         int enTramite = 0;
         for (DetalleCobroCredito detalle : detalleCobroCreditoDaoService.selectByPrestamo(original.getCodigo())) {
@@ -412,6 +442,17 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
         ev.valorSustitucion = redondear(desglose.getCapitalPendiente() + desglose.getInteresPendiente()
             + desglose.getMoraPendiente() + desglose.getDesgravamenPendiente()
             + desglose.getSeguroIncendioPendiente());
+
+        // Opcion A del lider (saa.crd.reestructuracionSoloCapital, apagada): la reestructuracion no lleva interes ni mora.
+        if (!novacion) {
+            String conInteres = com.saa.ejb.crd.service.ReglaSolicitud.errorDeInteresMora(
+                com.saa.ejb.crd.service.ReglaSolicitud.soloCapitalActiva(), desglose.getInteresPendiente(),
+                desglose.getMoraPendiente(), desglose.getDesgravamenPendiente() + desglose.getSeguroIncendioPendiente());
+            if (conInteres != null) {
+                ev.motivo = conInteres;
+                return ev;
+            }
+        }
 
         // Días de la cuota pendiente más antigua con vencimiento anterior a la fecha de la operación.
         long dias = diasVencidoMasAntiguo(original, hoy);

@@ -227,5 +227,12 @@ public class Adjunto implements Serializable {
     public void setUsuarioRegistro(String usuarioRegistro) {
         this.usuarioRegistro = usuarioRegistro;
     }
-}
 
+    /** Solicitud de la que cuelga la fila (CRD.SLPR); nulo en lo que nació como préstamo. Mientras es solicitud, PRSTCDGO va vacío. */
+    @Basic
+    @Column(name = "SLPRCDGO")
+    private Long idSolicitud;
+
+    public Long getIdSolicitud() { return idSolicitud; }
+    public void setIdSolicitud(Long idSolicitud) { this.idSolicitud = idSolicitud; }
+}

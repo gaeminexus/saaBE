@@ -29,4 +29,24 @@ public class AprobacionPrestamoDaoServiceImpl extends EntityDaoImpl<AprobacionPr
         return query.getResultList();
     }
 
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public List<AprobacionPrestamo> selectVigentesBySolicitud(Long idSolicitud) throws Throwable {
+        System.out.println("AprobacionPrestamoDaoServiceImpl - selectVigentesBySolicitud - idSolicitud: " + idSolicitud);
+        Query query = em.createQuery(
+            " select e from AprobacionPrestamo e where e.idSolicitud = :idSolicitud and e.estado = :activo order by e.orden, e.codigo");
+        query.setParameter("idSolicitud", idSolicitud);
+        query.setParameter("activo", Long.valueOf(Estado.ACTIVO));
+        return query.getResultList();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public List<AprobacionPrestamo> selectTodasBySolicitud(Long idSolicitud) throws Throwable {
+        System.out.println("AprobacionPrestamoDaoServiceImpl - selectTodasBySolicitud - idSolicitud: " + idSolicitud);
+        Query query = em.createQuery(" select e from AprobacionPrestamo e where e.idSolicitud = :idSolicitud order by e.fecha, e.codigo");
+        query.setParameter("idSolicitud", idSolicitud);
+        return query.getResultList();
+    }
 }

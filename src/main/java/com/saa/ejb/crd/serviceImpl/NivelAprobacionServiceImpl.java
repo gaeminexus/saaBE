@@ -469,4 +469,260 @@ public class NivelAprobacionServiceImpl implements NivelAprobacionService {
         }
         return null;
     }
+
+    // ------------------------------------------------------------------ solicitudes
+
+    /** La regla de la solicitud: la de sus aprobaciones vigentes (no se re-resuelve) o la que dicen sus datos. */
+    private Resolucion resolverSolicitud(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo) throws Throwable {
+        List<AprobacionPrestamo> vigentes = aprobacionDao.selectVigentesBySolicitud(solicitud.getCodigo());
+        if (!vigentes.isEmpty()) {
+            Resolucion resolucion = new Resolucion();
+            resolucion.regla = reglaDao.find(new ReglaAprobacionPrestamo(), vigentes.get(0).getIdRegla());
+            if (resolucion.regla == null) {
+                resolucion.error = "La regla " + vigentes.get(0).getIdRegla() + " de las aprobaciones de la solicitud ya no existe";
+            }
+            return resolucion;
+        }
+        Long operacion = solicitud.getOperacion() != null ? solicitud.getOperacion() : Long.valueOf(OPERACION_NUEVO);
+        return resolverPorDatos(idTipoPrestamo, solicitud.getMontoSolicitado(), solicitud.getPlazo(), operacion);
+    }
+
+    private void grabarSolicitud(com.saa.model.crd.SolicitudPrestamo solicitud, ReglaAprobacionPrestamo regla,
+            ReglaAprobacionCompleta.Nivel nivel, Long idUsuario, String usuario, long decision, String observacion,
+            String numeroActa, java.time.LocalDate fechaActa) throws Throwable {
+        AprobacionPrestamo aprobacion = new AprobacionPrestamo();
+        aprobacion.setIdSolicitud(solicitud.getCodigo());
+        aprobacion.setIdRegla(regla.getCodigo());
+        aprobacion.setIdNivel(nivel.getCodigo());
+        aprobacion.setOrden(nivel.getOrden());
+        aprobacion.setNombreNivel(nivel.getNombre());
+        aprobacion.setIdUsuario(idUsuario);
+        aprobacion.setUsuario(usuario);
+        aprobacion.setDecision(decision);
+        aprobacion.setFecha(LocalDateTime.now());
+        aprobacion.setNumeroActa(numeroActa != null ? numeroActa.trim() : null);
+        aprobacion.setFechaActa(fechaActa);
+        aprobacion.setObservacion(observacion != null && observacion.length() > 1000
+            ? observacion.substring(0, 1000) : observacion);
+        aprobacion.setEstado(Long.valueOf(Estado.ACTIVO));
+        aprobacionDao.save(aprobacion, null);
+    }
+
+    @Override
+    public com.saa.ejb.crd.service.dto.ResultadoNivelAprobacion registrarAprobacionSolicitud(
+            com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario, String usuario,
+            String observacion, String numeroActa, java.time.LocalDate fechaActa) throws Throwable {
+        System.out.println("NivelAprobacionService.registrarAprobacionSolicitud - solicitud: " + solicitud.getCodigo()
+            + " - usuario: " + usuario);
+        ResultadoNivelAprobacion resultado = new ResultadoNivelAprobacion();
+        Resolucion resolucion = resolverSolicitud(solicitud, idTipoPrestamo);
+        if (resolucion.sinReglasActivas) {
+            resultado.setConNiveles(false);
+            return resultado;
+        }
+        if (resolucion.error != null) {
+            throw new IncomeException(resolucion.error);
+        }
+        Niveles niveles = cargarNiveles(resolucion.regla);
+        if (niveles.error != null) {
+            throw new IncomeException(niveles.error);
+        }
+        List<AprobacionPrestamo> vigentes = aprobacionDao.selectVigentesBySolicitud(solicitud.getCodigo());
+        ReglaAprobacionCompleta.Nivel pendiente = nivelPendiente(niveles.completa, vigentes);
+        if (pendiente == null) {
+            throw new IncomeException("Todos los niveles de la regla '" + resolucion.regla.getNombre()
+                + "' ya aprobaron la solicitud " + solicitud.getCodigo());
+        }
+        boolean esDelNivel = false;
+        StringBuilder permitidos = new StringBuilder();
+        for (ReglaAprobacionCompleta.UsuarioNivel habilitado : pendiente.getUsuarios()) {
+            if (habilitado.getIdUsuario().equals(idUsuario)) {
+                esDelNivel = true;
+            }
+            if (permitidos.length() > 0) {
+                permitidos.append(", ");
+            }
+            permitidos.append(habilitado.getNombre());
+        }
+        if (!esDelNivel) {
+            throw new IncomeException("El nivel " + pendiente.getOrden() + " (" + pendiente.getNombre()
+                + ") lo aprueba: " + permitidos);
+        }
+        for (AprobacionPrestamo previa : vigentes) {
+            if (previa.getDecision() != null && previa.getDecision() == DECISION_APROBADO
+                    && previa.getIdUsuario().equals(idUsuario)) {
+                throw new IncomeException("El usuario " + usuario + " ya aprobó el nivel " + previa.getOrden()
+                    + " (" + previa.getNombreNivel() + ") de esta solicitud; no puede aprobar dos niveles");
+            }
+        }
+        grabarSolicitud(solicitud, resolucion.regla, pendiente, idUsuario, usuario, DECISION_APROBADO, observacion, numeroActa, fechaActa);
+
+        int total = niveles.completa.getNiveles().size();
+        ReglaAprobacionCompleta.Nivel ultimo = niveles.completa.getNiveles().get(total - 1);
+        boolean esUltimo = ultimo.getOrden().equals(pendiente.getOrden());
+        resultado.setConNiveles(true);
+        resultado.setEsUltimo(esUltimo);
+        resultado.setOrdenAprobado(pendiente.getOrden());
+        resultado.setNombreNivel(pendiente.getNombre());
+        resultado.setTotalNiveles(total);
+        resultado.setIdRegla(resolucion.regla.getCodigo());
+        resultado.setUsuario(usuario);
+        if (!esUltimo) {
+            for (ReglaAprobacionCompleta.Nivel nivel : niveles.completa.getNiveles()) {
+                if (nivel.getOrden() > pendiente.getOrden()) {
+                    resultado.setSiguienteNivel(nivel.getNombre());
+                    break;
+                }
+            }
+        }
+        return resultado;
+    }
+
+    @Override
+    public void registrarRechazoSolicitud(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario,
+            String usuario, String observacion, String numeroActa, java.time.LocalDate fechaActa) throws Throwable {
+        System.out.println("NivelAprobacionService.registrarRechazoSolicitud - solicitud: " + solicitud.getCodigo()
+            + " - usuario: " + usuario);
+        Resolucion resolucion = resolverSolicitud(solicitud, idTipoPrestamo);
+        if (resolucion.sinReglasActivas || resolucion.error != null || resolucion.regla == null) {
+            return; // sin niveles aplicables: se rechaza como hoy
+        }
+        Niveles niveles = cargarNiveles(resolucion.regla);
+        if (niveles.error != null) {
+            return;
+        }
+        boolean esDeAlgunNivel = false;
+        for (ReglaAprobacionCompleta.Nivel nivel : niveles.completa.getNiveles()) {
+            for (ReglaAprobacionCompleta.UsuarioNivel habilitado : nivel.getUsuarios()) {
+                if (habilitado.getIdUsuario().equals(idUsuario)) {
+                    esDeAlgunNivel = true;
+                }
+            }
+        }
+        if (!esDeAlgunNivel) {
+            throw new IncomeException("El usuario " + usuario + " no pertenece a ningún nivel de aprobación de la regla '"
+                + resolucion.regla.getNombre() + "'; no puede negar esta solicitud");
+        }
+        List<AprobacionPrestamo> vigentes = aprobacionDao.selectVigentesBySolicitud(solicitud.getCodigo());
+        ReglaAprobacionCompleta.Nivel nivel = nivelPendiente(niveles.completa, vigentes);
+        if (nivel == null) {
+            nivel = niveles.completa.getNiveles().get(niveles.completa.getNiveles().size() - 1);
+        }
+        grabarSolicitud(solicitud, resolucion.regla, nivel, idUsuario, usuario, DECISION_NEGADO, observacion, numeroActa, fechaActa);
+    }
+
+    @Override
+    public int invalidarAprobacionesSolicitud(Long idSolicitud, String motivo) throws Throwable {
+        System.out.println("NivelAprobacionService.invalidarAprobacionesSolicitud - solicitud: " + idSolicitud + " - motivo: " + motivo);
+        int invalidadas = 0;
+        for (AprobacionPrestamo aprobacion : aprobacionDao.selectVigentesBySolicitud(idSolicitud)) {
+            aprobacion.setEstado(Long.valueOf(Estado.INACTIVO));
+            aprobacion.setUsuarioModificacion(motivo);
+            aprobacion.setFechaModificacion(LocalDateTime.now());
+            aprobacionDao.save(aprobacion, aprobacion.getCodigo());
+            invalidadas++;
+        }
+        return invalidadas;
+    }
+
+    @Override
+    public EstadoAprobacionPrestamo estadoAprobacionSolicitud(com.saa.model.crd.SolicitudPrestamo solicitud,
+            Long idTipoPrestamo, Long idUsuario) throws Throwable {
+        System.out.println("NivelAprobacionService.estadoAprobacionSolicitud - solicitud: " + solicitud.getCodigo()
+            + " - usuario: " + idUsuario);
+        EstadoAprobacionPrestamo estado = new EstadoAprobacionPrestamo();
+        Resolucion resolucion = resolverSolicitud(solicitud, idTipoPrestamo);
+        if (resolucion.sinReglasActivas) {
+            estado.setSinNiveles(true);
+            estado.setMensaje("No hay reglas de aprobación activas: se aprueba en un solo paso.");
+            return estado;
+        }
+        if (resolucion.error != null) {
+            estado.setMensaje(resolucion.error);
+            return estado;
+        }
+        Niveles niveles = cargarNiveles(resolucion.regla);
+        EstadoAprobacionPrestamo.ReglaResumen resumen = new EstadoAprobacionPrestamo.ReglaResumen();
+        resumen.setId(resolucion.regla.getCodigo());
+        resumen.setNombre(resolucion.regla.getNombre());
+        estado.setRegla(resumen);
+        if (niveles.error != null) {
+            estado.setMensaje(niveles.error);
+            return estado;
+        }
+        List<AprobacionPrestamo> vigentes = aprobacionDao.selectVigentesBySolicitud(solicitud.getCodigo());
+        boolean yaAprobo = false;
+        for (ReglaAprobacionCompleta.Nivel nivel : niveles.completa.getNiveles()) {
+            EstadoAprobacionPrestamo.NivelEstado fila = new EstadoAprobacionPrestamo.NivelEstado();
+            fila.setIdNivel(nivel.getCodigo());
+            fila.setOrden(nivel.getOrden());
+            fila.setNombre(nivel.getNombre());
+            for (ReglaAprobacionCompleta.UsuarioNivel usuario : nivel.getUsuarios()) {
+                fila.getUsuarios().add(usuario.getNombre());
+            }
+            AprobacionPrestamo decision = decisionDe(vigentes, nivel.getOrden());
+            if (decision != null) {
+                fila.setAprobadoPor(decision.getUsuario());
+                fila.setFecha(decision.getFecha());
+                fila.setDecision(decision.getDecision());
+            }
+            estado.getNiveles().add(fila);
+        }
+        estado.setTotalNiveles(estado.getNiveles().size());
+        ReglaAprobacionCompleta.Nivel pendiente = nivelPendiente(niveles.completa, vigentes);
+        if (pendiente != null) {
+            estado.setNivelPendiente(pendiente.getOrden());
+            boolean aprobable = solicitud.getEstado() != null && solicitud.getEstado() == com.saa.rubros.EstadoSolicitud.EN_APROBACION;
+            boolean esDelNivel = false;
+            for (ReglaAprobacionCompleta.UsuarioNivel usuario : pendiente.getUsuarios()) {
+                if (usuario.getIdUsuario().equals(idUsuario)) {
+                    esDelNivel = true;
+                }
+            }
+            for (AprobacionPrestamo aprobacion : vigentes) {
+                if (aprobacion.getDecision() != null && aprobacion.getDecision() == DECISION_APROBADO
+                        && aprobacion.getIdUsuario().equals(idUsuario)) {
+                    yaAprobo = true;
+                }
+            }
+            estado.setPuedeAprobar(aprobable && esDelNivel && !yaAprobo);
+        }
+        return estado;
+    }
+
+    @Override
+    public boolean usuarioEsDeNivelComite(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario)
+            throws Throwable {
+        Resolucion resolucion = resolverSolicitud(solicitud, idTipoPrestamo);
+        if (resolucion.sinReglasActivas || resolucion.error != null || resolucion.regla == null) {
+            return false;
+        }
+        for (ReglaAprobacionCompleta.Nivel nivel : armar(resolucion.regla).getNiveles()) {
+            if (com.saa.ejb.crd.service.ReglaSolicitud.esNivelComite(nivel.getNombre())) {
+                for (ReglaAprobacionCompleta.UsuarioNivel habilitado : nivel.getUsuarios()) {
+                    if (habilitado.getIdUsuario().equals(idUsuario)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean usuarioEsDeAlgunNivel(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario)
+            throws Throwable {
+        Resolucion resolucion = resolverSolicitud(solicitud, idTipoPrestamo);
+        if (resolucion.sinReglasActivas || resolucion.error != null || resolucion.regla == null) {
+            return true;
+        }
+        for (ReglaAprobacionCompleta.Nivel nivel : armar(resolucion.regla).getNiveles()) {
+            for (ReglaAprobacionCompleta.UsuarioNivel habilitado : nivel.getUsuarios()) {
+                if (habilitado.getIdUsuario().equals(idUsuario)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 }
