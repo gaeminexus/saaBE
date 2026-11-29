@@ -64,7 +64,8 @@ public class EjecucionReporte implements Serializable {
 
     /**
      * Estado general de la ejecución.
-     * 1 = En proceso, 2 = Con novedades, 3 = Completo.
+     * 1 = En proceso, 2 = Con novedades, 3 = Completo (generada y sin ERROR de validación),
+     * 4 = Con errores de validación (generada, pero la validación previa dio algún ERROR o no pudo correr).
      */
     @Basic
     @Column(name = "EJRCESTD")

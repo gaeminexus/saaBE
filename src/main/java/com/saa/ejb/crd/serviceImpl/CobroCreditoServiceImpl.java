@@ -425,6 +425,8 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 ? correccion.getFechaAfectacion() : cobro.getFechaAfectacion();
         solicitudValidacion.setFechaAfectacion(fechaAfectacionEfectiva);
         solicitudValidacion.setObservacion(correccion.getObservacion());
+        solicitudValidacion.setOmitirControlDuplicado(correccion.getOmitirControlDuplicado());
+        solicitudValidacion.setMotivoOmision(correccion.getMotivoOmision());
         solicitudValidacion.setUsuario(usuario);
         solicitudValidacion.setDetalles(correccion.getDetalles());
         // referenciaOriginal = la que YA tiene guardada este cobro (recortada) — si la corrección
@@ -437,6 +439,8 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         // de más abajo (:372) lee de `correccion`, un objeto DISTINTO. Sin este propagado, la
         // referencia se guardaría sin recortar y divergiría del valor ya validado como único.
         correccion.setReferencia(solicitudValidacion.getReferencia());
+        // L-9: la constancia de una omision de cobro duplicado quedo en la observacion validada: es la que se guarda.
+        correccion.setObservacion(solicitudValidacion.getObservacion());
 
         // ¿Hace falta rehacer el asiento? Solo si cambia el monto o la cuenta bancaria — el
         // DEBE del asiento transitorio depende de las dos. Referencia/observación/respaldo no
@@ -998,6 +1002,25 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             System.out.println("CobroCreditoService - " + texto);
         }
         cobro.setObservacion(truncarPorLaIzquierda(observacionCobro, 2000));
+    }
+
+    /**
+     * L-9: resuelve una coincidencia de cobro duplicado con referencia exenta. Sin omision: rechaza con el mensaje. Con omision y motivo: deja constancia con el marcador
+     * {@link #MARCA_OMISION_COBRO_DUPLICADO} en la observacion de la solicitud (que pasa a CBCROBSR al guardar el cobro, el mismo lugar de la omision c45-1 al procesar).
+     * Con omision sin motivo: OMISION_SIN_MOTIVO.
+     */
+    private void resuelveDuplicado(SolicitudRegistroCobro solicitud, String mensajeRechazo, String descripcionCoincidencia) {
+        switch (com.saa.ejb.crd.service.ReglaCobroDuplicado.decidir(true, solicitud.getOmitirControlDuplicado(), solicitud.getMotivoOmision())) {
+            case RECHAZA:
+                throw new IncomeException(mensajeRechazo);
+            case OMITE_SIN_MOTIVO:
+                throw new IncomeException("OMISION_SIN_MOTIVO: para registrar el cobro omitiendo el control de cobro duplicado hay que indicar el motivo de la omisión (motivoOmision).");
+            default:
+                String texto = com.saa.ejb.crd.service.ReglaCobroDuplicado.constancia(MARCA_OMISION_COBRO_DUPLICADO, descripcionCoincidencia, solicitud.getUsuario(), solicitud.getMotivoOmision());
+                String actual = solicitud.getObservacion() != null ? solicitud.getObservacion() : "";
+                solicitud.setObservacion(truncarPorLaIzquierda(actual + (actual.isEmpty() ? "" : "\n") + texto, 2000));
+                System.out.println("CobroCreditoService - " + texto);
+        }
     }
 
     /** Recorta por la izquierda hasta que el texto quepa en {@code maxBytes} UTF-8 (CBCROBSR es VARCHAR2(2000) en bytes). */
@@ -2034,16 +2057,39 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                     solicitud.getValor(), idCobroExcluido);
             if (mismoDeposito != null && !mismoDeposito.isEmpty()) {
                 CobroCredito existente = mismoDeposito.get(0);
-                throw new IncomeException("POSIBLE_COBRO_DUPLICADO: el cobro " + existente.getCodigo()
+                // L-9: con omitirControlDuplicado = true y un motivo, se registra igual y queda constancia en la observacion del cobro.
+                resuelveDuplicado(solicitud, "POSIBLE_COBRO_DUPLICADO: el cobro " + existente.getCodigo()
                         + " (estado " + textoEstado(existente.getEstado()) + ") ya registra un depósito sin"
                         + " referencia de la misma entidad, en la misma cuenta, del " + solicitud.getFecha()
                         + " y por " + solicitud.getValor() + ". Si es el mismo dinero, no lo registre otra vez;"
                         + " si es un segundo depósito real, regístrelo con el número de su comprobante en"
-                        + " lugar de '9'/'09'.");
+                        + " lugar de '9'/'09', o con omitirControlDuplicado = true y su motivo.",
+                        "depósito de la entidad " + solicitud.getIdEntidad() + ", cuenta " + solicitud.getIdCuentaBancaria() + ", del " + solicitud.getFecha()
+                        + " por " + solicitud.getValor() + " coincide con el cobro " + existente.getCodigo());
             }
         }
 
         validarFechaAfectacion(solicitud.getFechaAfectacion(), solicitud.getFecha(), cuentaBancariaValidacion);
+
+        // L-9: el mismo pago al MISMO préstamo (valor de la línea y fecha de afectación) en otro cobro sin referencia real, en cualquier cuenta bancaria. Se suma al criterio
+        // de DS-01 de arriba; se omite igual (omitirControlDuplicado + motivo).
+        if (exento && solicitud.getFechaAfectacion() != null && solicitud.getDetalles() != null) {
+            for (DetalleRegistroCobroDTO lineaDup : solicitud.getDetalles()) {
+                if (lineaDup == null || lineaDup.getIdPrestamo() == null || lineaDup.getIdTipoAporte() != null || lineaDup.getValor() == null || lineaDup.getValor() <= 0.0) {
+                    continue;
+                }
+                List<Object[]> mismos = cobroCreditoDaoService.selectExentosMismoPrestamoValorYAfectacion(lineaDup.getIdPrestamo(), lineaDup.getValor(),
+                        solicitud.getFechaAfectacion(), idCobroExcluido);
+                if (mismos != null && !mismos.isEmpty()) {
+                    Object[] otro = mismos.get(0);
+                    resuelveDuplicado(solicitud, "POSIBLE_COBRO_DUPLICADO: el cobro " + otro[0] + " (estado " + textoEstado(otro[1] != null ? ((Number) otro[1]).longValue() : null)
+                            + ") ya registra, sin referencia real ('9'/'09'), una línea del préstamo " + lineaDup.getIdPrestamo() + " por " + lineaDup.getValor()
+                            + " con la misma fecha de afectación " + solicitud.getFechaAfectacion() + " (cuenta bancaria " + otro[2] + "). Si es el mismo dinero, no lo registre otra vez;"
+                            + " si es otro pago, regístrelo con el número de su comprobante o con omitirControlDuplicado = true y su motivo.",
+                            "préstamo " + lineaDup.getIdPrestamo() + " por " + lineaDup.getValor() + " con fecha de afectación " + solicitud.getFechaAfectacion() + " coincide con el cobro " + otro[0]);
+                }
+            }
+        }
 
         if (solicitud.getDetalles() == null || solicitud.getDetalles().isEmpty()) {
             throw new IncomeException("El cobro debe tener al menos una línea de detalle");
