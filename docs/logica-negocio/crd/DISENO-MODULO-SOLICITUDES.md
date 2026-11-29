@@ -339,3 +339,16 @@ El FE y el BE la completan al medir.
   el Java las mapea. El bloque 0 del `428` tiene que confirmar que ninguna de esas tablas tiene filas de las 132
   antes de borrar.
 - **Los códigos `SLPR`, `SLDT` y `SLEV` están libres** (bloque 7 vacío).
+
+## 14. Decisiones del líder (2026-11-29, segunda ronda)
+
+1. **Intereses y mora de la reestructuración: opción A.** El monto no puede pasar del capital pendiente. Si la
+   operación tiene interés o mora exigible sin pagar, la reestructuración se rechaza y hay que pagarlos antes. Hoy
+   la regla RN7 (monto == valor de sustitución) los capitaliza, así que esto **cambia el comportamiento de hoy**.
+   Va detrás de su propia propiedad, que nace apagada: apagada, se comporta como hoy.
+2. **Histórico de solicitudes aprobadas:** las `SLPR` APROBADA solo se crean para los préstamos que nacieron en el
+   sistema nuevo, los de noviembre de 2026 (los 27 en 14 y los de 2026 en 2 y estados posteriores que salieron del
+   ciclo nuevo). No se crean para el histórico 2005-2025.
+3. **El garante no es obligatorio siempre:** por eso hay una sola fila en `GRPR`. La regla de capacidad del garante
+   (literal g) se aplica **cuando la solicitud tiene garante**, y la exigencia de garante sigue siendo la del
+   producto, como hoy.
