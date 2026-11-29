@@ -149,6 +149,9 @@ public class AdjuntoRest {
         System.out.println("LLEGA AL SERVICIO DELETE - ADJUNTO");
         try {
             Adjunto existente = adjuntoDaoService.find(new Adjunto(), id);
+            if (existente != null && existente.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(existente.getIdSolicitud());
+            }
             if (existente != null
                     && existente.getEstado() != null && existente.getEstado() == Estado.ACTIVO
                     && existente.getTipoAdjunto() != null
@@ -170,6 +173,10 @@ public class AdjuntoRest {
             adjuntoDaoService.remove(elimina, id);
             return Response.status(Response.Status.NO_CONTENT).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al eliminar adjunto: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }

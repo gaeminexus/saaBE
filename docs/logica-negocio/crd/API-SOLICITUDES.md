@@ -704,7 +704,7 @@ Parámetros (todos opcionales): `desde`, `hasta` (`yyyy-MM-dd`; vacío = ausente
 
 ### 4. Las hijas por solicitud: qué REST aceptan `SLPRCDGO`
 
-**Validación (decisión del árbitro):** con `saa.crd.solicitudesSeparadas` encendida y **solo cuando el cuerpo trae `idSolicitud`**, `POST/PUT` de `/rqpr`, `/adjn`, `/prec`, `/dtsp` y `/cmnt` exigen que la solicitud exista (`404 SOLICITUD_NO_ENCONTRADA`) y esté **INGRESADA (1) o DEVUELTA (3)**; si no, **`409 SOLICITUD_NO_EDITABLE`**, con el cuerpo de error de siempre `{exito, etapa, mensaje, error}`. Sin `idSolicitud` en el cuerpo, o con la propiedad apagada, todo queda idéntico (el `DELETE` no valida). `POST/PUT /prec` sin `entidad` responde `400 PARAMETRO_INVALIDO`.
+**Validación (decisión del árbitro):** con `saa.crd.solicitudesSeparadas` encendida y **solo cuando el cuerpo trae `idSolicitud`**, `POST/PUT` de `/rqpr`, `/adjn`, `/prec`, `/dtsp` y `/cmnt` exigen que la solicitud exista (`404 SOLICITUD_NO_ENCONTRADA`) y esté **INGRESADA (1) o DEVUELTA (3)**; si no, **`409 SOLICITUD_NO_EDITABLE`**, con el cuerpo de error de siempre `{exito, etapa, mensaje, error}`. Sin `idSolicitud` en el cuerpo, o con la propiedad apagada, todo queda idéntico (el `DELETE` valida igual: si la fila tiene `idSolicitud` y la solicitud no está en 1 o 3, `409 SOLICITUD_NO_EDITABLE`; así no se borra el informe legal de una solicitud aprobada). `POST/PUT /prec` sin `entidad` responde `400 PARAMETRO_INVALIDO`.
 
 Verificado en entidad, REST y servicio de cada una. Resumen:
 

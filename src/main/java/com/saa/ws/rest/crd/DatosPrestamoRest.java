@@ -132,10 +132,18 @@ public class DatosPrestamoRest {
     public Response delete(@PathParam("id") Long id) {
         System.out.println("LLEGA AL SERVICIO DELETE - DTSP");
         try {
+            DatosPrestamo previa = datosPrestamoDaoService.find(new DatosPrestamo(), id);
+            if (previa != null && previa.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(previa.getIdSolicitud());
+            }
             DatosPrestamo elimina = new DatosPrestamo();
             datosPrestamoDaoService.remove(elimina, id);
             return Response.status(Response.Status.NO_CONTENT).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al eliminar datos de préstamo: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }

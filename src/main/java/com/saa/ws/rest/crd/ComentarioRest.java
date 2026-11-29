@@ -133,10 +133,18 @@ public class ComentarioRest {
     public Response delete(@PathParam("id") Long id) {
         System.out.println("LLEGA AL SERVICIO DELETE - COMENTARIO");
         try {
+            Comentario previa = comentarioDaoService.find(new Comentario(), id);
+            if (previa != null && previa.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(previa.getIdSolicitud());
+            }
             Comentario elimina = new Comentario();
             comentarioDaoService.remove(elimina, id);
             return Response.status(Response.Status.NO_CONTENT).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al eliminar comentario: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
