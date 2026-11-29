@@ -1332,6 +1332,24 @@ public class AporteDaoServiceImpl extends EntityDaoImpl<Aporte> implements Aport
 	}
 
 	@Override
+	public java.time.LocalDate selectFechaPrimerAporte(Long codigoEntidad) {
+		System.out.println("AporteDaoServiceImpl.selectFechaPrimerAporte - Entidad: " + codigoEntidad);
+		try {
+			// Mismo criterio de vigencia y misma columna de fecha que las sumas de la G42 (selectSumaPersonalPorEntidad y hermanas).
+			Query query = em.createQuery(
+				" select min(a.fechaTransaccion) from Aporte a " +
+				" where  a.entidad.codigo = :codigoEntidad " +
+				"   and  " + VIGENTE_JPQL);
+			query.setParameter("codigoEntidad", codigoEntidad);
+			List<?> resultado = query.getResultList();
+			return resultado.isEmpty() || resultado.get(0) == null ? null : ((LocalDateTime) resultado.get(0)).toLocalDate();
+		} catch (Exception e) {
+			System.out.println("AporteDaoServiceImpl.selectFechaPrimerAporte - error absorbido: " + e.getMessage());
+			return null;
+		}
+	}
+
+	@Override
 	public LocalDateTime selectFechaPrimerAporteVigente(Long idEntidad) throws Throwable {
 		System.out.println("AporteDaoServiceImpl.selectFechaPrimerAporteVigente - Entidad: " + idEntidad);
 		Query query = em.createQuery(
