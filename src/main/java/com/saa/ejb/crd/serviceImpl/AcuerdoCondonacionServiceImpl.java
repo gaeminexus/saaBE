@@ -451,7 +451,7 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
         // de lo cobrado, tipo 2, por su pago; el tipo 9 no tiene pago y se busca por origen e idOrigen).
         if (acuerdo.getEmpresa() != null) {
             provisionInteresService.reProvisionarCondonacion(idAcuerdo, acuerdo.getEmpresa().getCodigo(),
-                    fecha != null ? fecha.toLocalDate() : LocalDate.now(), usuario);
+                    com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(fecha != null ? fecha.toLocalDate() : null, "la reapertura del acuerdo por reverso"), usuario);
         }
         acuerdo.setEstado(Long.valueOf(CrdEstadoAcuerdoCondonacion.VIGENTE));
         // Desenganchar el evento aplicado (aplicarAcuerdo:588 lo enlaza) — ese evento queda

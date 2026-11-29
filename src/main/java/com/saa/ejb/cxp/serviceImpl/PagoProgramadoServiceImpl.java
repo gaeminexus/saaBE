@@ -2079,7 +2079,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		// C6 (FECHA-CONTABLE-REPROCESO.md): la fecha de respuesta del banco es la fecha contable
 		// del pago (asiento y movimiento bancario salen de PGTRFRSP en contabilizarSegunOrigen).
 		// Por defecto hoy; explícita para re-procesar un lote de un mes pasado. Nunca futura.
-		LocalDate fechaRespuestaEfectiva = (fechaRespuesta != null) ? fechaRespuesta : LocalDate.now();
+		LocalDate fechaRespuestaEfectiva = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(fechaRespuesta, "la respuesta del banco");
 		if (fechaRespuestaEfectiva.isAfter(LocalDate.now())) {
 			throw new IncomeException("FECHA_CONTABLE_FUTURA: la fecha de respuesta del banco "
 					+ fechaRespuestaEfectiva + " es futura.");
@@ -3085,8 +3085,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
 		Long idCuentaBancaria = (pago.getCuentaBancaria() != null)
 				? pago.getCuentaBancaria().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null)
-				? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 		Cheque cheque = pago.getCheque();
 		String notaCheque = (cheque != null)
@@ -3299,8 +3298,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		}
 
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null)
-				? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 
 		// Sin desglose no hay contabilidad, y no es un error: es el caso previsto en el que la
@@ -3424,7 +3422,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 			throws Throwable {
 
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null) ? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 
 		com.saa.model.tsr.MovimientoCajaChica movimiento =
@@ -3512,7 +3510,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 			boolean emitirMovimientoCheque) throws Throwable {
 
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null) ? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 
 		com.saa.model.rhh.AnticipoEmpleado anticipo =
@@ -3746,7 +3744,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 			return;
 		}
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null) ? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		String advertencia = prestamoService.activarPorDesembolso(pago.getIdOrigen(), fecha, idEmpresa,
 				usuarioNombre(idUsuario));
 		if (advertencia != null) {
@@ -3976,8 +3974,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
 		Long idCuentaBancaria = (pago.getCuentaBancaria() != null)
 				? pago.getCuentaBancaria().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null)
-				? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 		Cheque cheque = pago.getCheque();
 		String notaCheque = (cheque != null)

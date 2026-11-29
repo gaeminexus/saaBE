@@ -222,7 +222,7 @@ public class GarantiaOrdenPrestamoServiceImpl implements GarantiaOrdenPrestamoSe
      */
     private boolean terminaPorPagosPosteriores(Prestamo prestamo, LocalDate fecha, LocalDateTime pagosHasta)
             throws Throwable {
-        LocalDate dia = fecha != null ? fecha : LocalDate.now();
+        LocalDate dia = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(fecha, "la baja de la garantia");
         if (pagosHasta.toLocalDate().isAfter(dia)) {
             dia = pagosHasta.toLocalDate();
         }
