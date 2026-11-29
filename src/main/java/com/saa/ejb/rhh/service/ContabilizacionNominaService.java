@@ -264,4 +264,14 @@ public interface ContabilizacionNominaService {
             List<Long> idsEmpleados, Double total, LocalDate fecha, String descripcion, String usuario)
             throws Throwable;
 
+    /**
+     * N-10 / D-202: igual que {@link #contabilizarBajaProvisionBeneficioSocial(Long, int, List, Double, java.time.LocalDate, String, String)},
+     * con lo que se le paga a cada empleado ({@code pagoPorEmpleado}: codigo de empleado -> valor) para el control del tope POR EMPLEADO.
+     * Con {@code null} no se calcula nada. El control no cambia el asiento (modo AVISO, por defecto): solo lo dice en la glosa; con
+     * {@code saa.rhh.bajaProvisionTopePorEmpleado=RECHAZO} rechaza el pago con la lista de empleados; con {@code NO} no hace nada.
+     */
+    Asiento contabilizarBajaProvisionBeneficioSocial(Long idEmpresa, int tipoBeneficio,
+            List<Long> idsEmpleados, Double total, java.time.LocalDate fecha, String descripcion, String usuario,
+            java.util.Map<Long, Double> pagoPorEmpleado) throws Throwable;
+
 }

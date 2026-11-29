@@ -398,7 +398,12 @@ public class OrdenBeneficioSocialServiceImpl implements OrdenBeneficioSocialServ
         List<LiquidacionBeneficioSocial> liquidaciones = liquidacionBeneficioSocialDaoService
                 .selectByOrden(idOrden);
         List<Long> idsEmpleados = new ArrayList<Long>();
+        // N-10 / D-202: lo que se le paga a cada empleado, para el control del tope por empleado.
+        Map<Long, Double> pagoPorEmpleado = new LinkedHashMap<Long, Double>();
         for (LiquidacionBeneficioSocial liquidacion : liquidaciones) {
+            if (liquidacion.getEmpleado() != null && liquidacion.getValor() != null) {
+                pagoPorEmpleado.merge(liquidacion.getEmpleado().getCodigo(), liquidacion.getValor(), Double::sum);
+            }
             liquidacion.setValorPagado(liquidacion.getValor());
             liquidacion.setFechaPago(fecha);
             liquidacion.setEstado(Long.valueOf(LQBS_PAGADA));
@@ -413,7 +418,7 @@ public class OrdenBeneficioSocialServiceImpl implements OrdenBeneficioSocialServ
                 idEmpresa, orden.getTipoBeneficio().intValue(), idsEmpleados, orden.getTotal(), fecha,
                 "Pago " + textoTipoBeneficio(orden.getTipoBeneficio()) + " " + orden.getAnio()
                         + " orden " + orden.getNumero(),
-                usuario);
+                usuario, pagoPorEmpleado);
 
         String advertenciaRecalculo = crearNovedadesDecimoAcumulado(orden, liquidaciones, fecha, usuario);
 
