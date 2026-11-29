@@ -91,6 +91,23 @@ public class ComparacionesSemaforoPruebas {
         verifica("saldo acreedor de una cuenta sin movimiento = 0", ComparacionesSemaforo.saldoAcreedor(null).signum() == 0);
         verifica("saldo deudor (suma positiva) sale negativo: no iguala a la G44", "ADVERTENCIA".equals(ComparacionesSemaforo.estadoTresCifras(ComparacionesSemaforo.saldoAcreedor(d("10.00")), d("10.00"), d("10.00"), false)));
 
+        System.out.println("(f) JUBILADOS_CUENTA_VS_MODULO y lo que queda fuera de la G44 (lote 54)");
+        verifica("cuenta = modulo (septiembre del cuadre): OK", "OK".equals(ComparacionesSemaforo.estadoDosCifras(d("4262062.27"), d("4262062.27"))));
+        verifica("un centavo de diferencia: ERROR", "ERROR".equals(ComparacionesSemaforo.estadoDosCifras(d("4262062.28"), d("4262062.27"))));
+        verifica("medio centavo o menos: OK", "OK".equals(ComparacionesSemaforo.estadoDosCifras(d("100.004"), d("100.00"))));
+        verifica("cifra nula: ADVERTENCIA", "ADVERTENCIA".equals(ComparacionesSemaforo.estadoDosCifras(null, d("1"))));
+        verifica("la G44 menor que la cuenta no es diferencia de la cuenta contra el modulo (septiembre: 4.262.062,27 contra G44 4.190.398,04)",
+                "OK".equals(ComparacionesSemaforo.estadoDosCifras(d("4262062.27"), d("4262062.27"))) && !ComparacionesSemaforo.iguales(d("4262062.27"), d("4190398.04")));
+        verifica("nombre del estado 7 y 5", "jubilado pasivo".equals(ComparacionesSemaforo.nombreEstadoEntidad(7)) && "cesante fallecido".equals(ComparacionesSemaforo.nombreEstadoEntidad(5)));
+        verifica("estado desconocido", "estado 99".equals(ComparacionesSemaforo.nombreEstadoEntidad(99)));
+        java.util.List<Object[]> fuera = new java.util.ArrayList<Object[]>();
+        fuera.add(new Object[] { 1L, 1L, d("1000.00") });
+        fuera.add(new Object[] { 7L, 7L, d("50000.50") });
+        String texto = ComparacionesSemaforo.textoFueraDeG44(fuera);
+        verifica("el texto lista estados, cantidades y el total", texto.contains("1 entidad en activo (1000.00)") && texto.contains("7 entidades en jubilado pasivo (50000.50)")
+                && texto.contains("total 8 entidades, 51000.50"));
+        verifica("sin entidades fuera: texto vacio", ComparacionesSemaforo.textoFueraDeG44(new java.util.ArrayList<Object[]>()).isEmpty());
+
         System.out.println();
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {

@@ -310,9 +310,73 @@ public class ControlSemaforoCompletoServiceImpl implements ControlSemaforoComple
                 c.setDetalle(cifras);
             } else {
                 c.setEstado(ComparacionesSemaforo.ESTADO_ERROR.equals(estado) ? ControlCierre.ERROR : ControlCierre.ADVERTENCIA);
-                c.setDetalle(cifras + " Las tres cifras deben ser iguales."
+                c.setDetalle(cifras + " Las tres cifras deben ser iguales." + fueraDeG44(corte)
                         + (nivelError ? "" : " (ADVERTENCIA: el cuadre aun confirma que la cuenta de la plantilla " + PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO + " iguala a la G44; con "
                                 + PROPIEDAD_CJBM_NIVEL_ERROR + "=true sale en ERROR.)"));
+            }
+            return c;
+        } catch (Throwable e) {
+            return noSeMide("B17_G", codigo, desc, mensaje(e));
+        }
+    }
+
+    /** Lote 54: entidades con saldo tipo 23 vigente en un estado distinto de jubilado complementario (3), por estado: lo que la G44 y el CJBM no toman. */
+    @SuppressWarnings("unchecked")
+    private String fueraDeG44(LocalDate corte) {
+        try {
+            Query q = em.createNativeQuery(" SELECT e.ENTDIDST, COUNT(*), SUM(x.s) FROM (SELECT a.ENTDCDGO, SUM(NVL(a.APRTVLRR, 0)) s FROM CRD.APRT a WHERE a.TPAPCDGO = 23 AND "
+                    + com.saa.ejb.crd.daoImpl.AporteVigenteSql.VIGENTE_SQL + " AND a.APRTFCTR < :corteSig GROUP BY a.ENTDCDGO HAVING ABS(SUM(NVL(a.APRTVLRR, 0))) > 0.004) x "
+                    + " JOIN CRD.ENTD e ON e.ENTDCDGO = x.ENTDCDGO WHERE NVL(e.ENTDIDST, 0) <> 3 GROUP BY e.ENTDIDST ORDER BY e.ENTDIDST");
+            q.setParameter("corteSig", java.sql.Date.valueOf(corte.plusDays(1)));
+            return ComparacionesSemaforo.textoFueraDeG44(q.getResultList());
+        } catch (Throwable e) {
+            return " (No se pudo medir lo que queda fuera de la G44: " + mensaje(e) + ")";
+        }
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public ControlCierre controlJubiladosCuentaVsModulo(Long idEmpresa, LocalDate corte) {
+        System.out.println("Ingresa al metodo controlJubiladosCuentaVsModulo de ControlSemaforoCompletoService - empresa: " + idEmpresa + " - corte: " + corte);
+        final String codigo = "JUBILADOS_CUENTA_VS_MODULO";
+        final String desc = "Cuenta de jubilados (plantilla " + PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO + ") = aportes tipo 23 vigentes del modulo";
+        try {
+            Long idPlantilla = plantillaService.codigoByAlterno(PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO, idEmpresa);
+            if (idPlantilla == null || idPlantilla.longValue() == 0L) {
+                return noSeMide("B17_G", codigo, desc, "no existe la plantilla contable con codigo alterno " + PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO
+                        + " (cuentas de control del semaforo) para la empresa " + idEmpresa + ". Correr docs/logica-negocio/cnt/sql/417_PLANTILLA_CUENTAS_CONTROL_SEMAFORO.sql.");
+            }
+            DetallePlantilla linea = detallePlantillaDaoService.selectByPlantillaYAuxiliares(idPlantilla, PlantillasContabilidad.CONTROL_CUENTA_JUBILADOS, 0);
+            if (linea == null || linea.getPlanCuenta() == null || linea.getPlanCuenta().getCuentaContable() == null) {
+                return noSeMide("B17_G", codigo, desc, "la plantilla " + PlantillasContabilidad.CUENTAS_CONTROL_SEMAFORO + " no define la cuenta del papel "
+                        + PlantillasContabilidad.CONTROL_CUENTA_JUBILADOS + " (cuenta de jubilados).");
+            }
+            String cuenta = linea.getPlanCuenta().getCuentaContable().trim();
+            Query qc = em.createNativeQuery(" SELECT SUM(NVL(d.DTASDBEE, 0)) - SUM(NVL(d.DTASHBRR, 0)) FROM CNT.DTAS d JOIN CNT.ASNT a ON a.ASNTCDGO = d.ASNTCDGO "
+                    + " WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < :corteSig AND d.DTASCNTA LIKE :cuenta");
+            qc.setParameter("empresa", idEmpresa);
+            qc.setParameter("corteSig", java.sql.Date.valueOf(corte.plusDays(1)));
+            qc.setParameter("cuenta", cuenta + "%");
+            Object o = qc.getSingleResult();
+            BigDecimal contable = ComparacionesSemaforo.saldoAcreedor(o == null ? null : new BigDecimal(o.toString())).setScale(2, java.math.RoundingMode.HALF_UP);
+            // El modulo: la misma lectura de la G44 y del CJBM (APRT tipo 23 vigentes al corte), SIN filtrar por el estado de la entidad.
+            Query qm = em.createNativeQuery(" SELECT SUM(NVL(a.APRTVLRR, 0)) FROM CRD.APRT a WHERE a.TPAPCDGO = 23 AND " + com.saa.ejb.crd.daoImpl.AporteVigenteSql.VIGENTE_SQL
+                    + " AND a.APRTFCTR < :corteSig");
+            qm.setParameter("corteSig", java.sql.Date.valueOf(corte.plusDays(1)));
+            Object om = qm.getSingleResult();
+            BigDecimal modulo = (om == null ? BigDecimal.ZERO : new BigDecimal(om.toString())).setScale(2, java.math.RoundingMode.HALF_UP);
+
+            ControlCierre c = new ControlCierre("B17_G", codigo, desc);
+            c.setValor(contable.doubleValue());
+            c.setEsperado(modulo.doubleValue());
+            c.setDiferencia(contable.subtract(modulo).doubleValue());
+            String cifras = "Cuenta " + cuenta + " (saldo acreedor) " + contable + "; aportes tipo 23 vigentes del modulo (todos los estados de la entidad) " + modulo + " al " + corte + ".";
+            if (ComparacionesSemaforo.ESTADO_OK.equals(ComparacionesSemaforo.estadoDosCifras(contable, modulo))) {
+                c.setEstado(ControlCierre.OK);
+                c.setDetalle(cifras);
+            } else {
+                c.setEstado(ControlCierre.ERROR);
+                c.setDetalle(cifras + " Deben ser iguales: diferencia " + contable.subtract(modulo) + ".");
             }
             return c;
         } catch (Throwable e) {
