@@ -188,6 +188,43 @@ public class ValidacionSqlPruebas {
         String aviso = "REGENERADA SIN PEDIRLO: la ejecucion 890 tenia errores de validacion. " + "ñ".repeat(600);
         verifica("el aviso C50/L-3 largo con tildes tambien cabe", TextoBytes.bytesUtf8(TextoBytes.truncarBytes(aviso, 490)) <= 490);
 
+        System.out.println("(g) prod-1130c: la regla ASCII sin rango de regex");
+        String cond = com.saa.ejb.rpr.util.CondicionAscii.fueraDeAscii("x.COL");
+        verifica("la condicion no trae '[^ -~]'", !cond.contains("[^ -~]"));
+        verifica("ni un '-' dentro de corchetes (rango)", !java.util.regex.Pattern.compile("\\[[^\\]]*-[^\\]]*\\]").matcher(cond.replace("[[:cntrl:]]", "")).find());
+        verifica("tiene ASCIISTR, REPLACE(..., '\\') y [[:cntrl:]]", cond.contains("ASCIISTR(") && cond.contains("REPLACE(x.COL, '\\')") && cond.contains("[[:cntrl:]]"));
+        verifica("sus parentesis estan balanceados", ValidacionEstructurasGServiceImpl.parentesisBalanceados(cond));
+        for (String valorAscii : new String[] { "true", "false" }) {
+            System.setProperty(ValidacionEstructurasGServiceImpl.PROPIEDAD_SOLO_ASCII, valorAscii);
+            Falsa va = new Falsa();
+            va.evaluarReglas(2026, 7, detalles(1000), detalles(2000));
+            long conAscii = va.capturadas.stream().filter(s -> s.startsWith("select count(*)") && s.contains("ASCIISTR(REPLACE(x.")).count();
+            boolean sinRegex = va.capturadas.stream().noneMatch(s -> s.contains("[^ -~]"));
+            verifica("ascii=" + valorAscii + ": la regla ASCII usa CondicionAscii (" + conAscii + " consultas) y ninguna trae '[^ -~]'", conAscii > 0 && sinRegex);
+        }
+        System.clearProperty(ValidacionEstructurasGServiceImpl.PROPIEDAD_SOLO_ASCII);
+        verifica("noSePudoEvaluar con ADVERTENCIA da ADVERTENCIA",
+                ObservacionValidacionG.ADVERTENCIA.equals(ValidacionEstructurasGServiceImpl.noSePudoEvaluar("G46", ObservacionValidacionG.ADVERTENCIA, "r", "m").getNivel()));
+        verifica("noSePudoEvaluar con ERROR da ERROR",
+                ObservacionValidacionG.ERROR.equals(ValidacionEstructurasGServiceImpl.noSePudoEvaluar("G46", ObservacionValidacionG.ERROR, "r", new RuntimeException("x")).getNivel()));
+        Falsa adv = new Falsa();
+        List<ObservacionValidacionG> o3 = new ArrayList<>();
+        adv.ejecutaRegla(o3, "G46", ObservacionValidacionG.ADVERTENCIA, "regla advertencia", " from RPR.CG46 x where not (a = 1", "x.CG46NMOP");
+        verifica("una regla ADVERTENCIA con SQL mal armado agrega ADVERTENCIA, no ERROR", o3.size() == 1 && ObservacionValidacionG.ADVERTENCIA.equals(o3.get(0).getNivel()));
+        Falsa adv2 = new Falsa();
+        adv2.fallarSi = "from RPR.CG46 x";
+        List<ObservacionValidacionG> o4 = new ArrayList<>();
+        adv2.ejecutaRegla(o4, "G46", ObservacionValidacionG.ADVERTENCIA, "regla advertencia", " from RPR.CG46 x where x.A = 1", "x.CG46NMOP");
+        verifica("una regla ADVERTENCIA cuya consulta falla agrega ADVERTENCIA, no ERROR", o4.size() == 1 && ObservacionValidacionG.ADVERTENCIA.equals(o4.get(0).getNivel()));
+        // La ejecucion sin gSoloAscii: si todo falla en la regla ASCII, ningun ERROR (la ejecucion no queda en 4 por ella).
+        Falsa sinAscii = new Falsa();
+        sinAscii.fallarSi = "ASCIISTR(";
+        List<ObservacionValidacionG> o5 = sinAscii.evaluarReglas(2026, 7, detalles(1000), detalles(2000));
+        verifica("con gSoloAscii apagada, que falle la regla ASCII no da ningun ERROR 'no se pudo evaluar'",
+                o5.stream().noneMatch(o -> ObservacionValidacionG.ERROR.equals(o.getNivel()) && o.getRegla().contains("no se pudo evaluar")));
+        verifica("pero si deja ADVERTENCIA 'no se pudo evaluar'",
+                o5.stream().anyMatch(o -> ObservacionValidacionG.ADVERTENCIA.equals(o.getNivel()) && o.getRegla().contains("no se pudo evaluar")));
+
         System.out.println();
         System.out.println("Pruebas: " + pruebas + ", fallos: " + fallos);
         if (fallos > 0) {
