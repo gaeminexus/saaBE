@@ -77,6 +77,9 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
     private CobroCreditoService cobroCreditoService;
 
     @EJB
+    private com.saa.ejb.crd.service.CuentaPorCobrarHerederosService cuentaPorCobrarService;
+
+    @EJB
     private UsuarioValidacionService usuarioValidacionService;
 
     @EJB
@@ -287,9 +290,11 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         ReglaDesgravamenFallecimiento.Reparto r = reparto[0];
         exige(ReglaDesgravamenFallecimiento.errorDeDesactualizado(d.getValorADeceso(), r.valorADeceso));
         exige(ReglaDesgravamenFallecimiento.errorDeFlujoNoDisponible(r, d.getDestinoExceso()));
-        if (r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA) {
-            // El tercer componente de la precancelación (faltante a la cuenta por cobrar) llega en la pieza siguiente.
-            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_FLUJO + ": la aplicación del faltante a la cuenta por cobrar a los herederos todavía no está programada.");
+        if (r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA
+                && ReglaDesgravamenFallecimiento.TRATAMIENTO_GARANTE.equalsIgnoreCase(d.getTratamientoFaltante() == null ? "" : d.getTratamientoFaltante().trim())) {
+            // Decisión del líder: con garante el préstamo queda vivo por el faltante y vuelve a generar interés y mora (sin retroactividad). La propuesta está en revisión.
+            throw new IncomeException(ReglaDesgravamenFallecimiento.CODIGO_FLUJO + ": el tratamiento " + ReglaDesgravamenFallecimiento.TRATAMIENTO_GARANTE
+                + " (el préstamo queda vivo a cargo del garante) todavía no está programado; use " + ReglaDesgravamenFallecimiento.TRATAMIENTO_CXC + ".");
         }
 
         // El cobro de precancelación: lo recibido es el depósito; lo que falte sale de la cuenta individual (cesantía, jubilación).
@@ -306,6 +311,8 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         DetalleRegistroCobroDTO linea = new DetalleRegistroCobroDTO();
         linea.setIdPrestamo(d.getIdPrestamo());
         linea.setValor(r.aplicadoDesgravamen);
+        // El faltante que ni lo recibido ni la cuenta individual cubren: tercer componente de la precancelación (cuenta por cobrar a los herederos).
+        linea.setValorPorCobrarHerederos(r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA ? r.porCobrar : null);
         List<DesgloseAporte> aportes = new ArrayList<DesgloseAporte>();
         if (r.desdeCesantia > ReglaDesgravamenFallecimiento.TOLERANCIA) {
             aportes.add(renglon(ReglaFallecimiento.TIPO_APORTE_CESANTIA, r.desdeCesantia));
@@ -330,6 +337,16 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         }
 
         d.setIdCobro(registrado.getIdCobro());
+        if (r.porCobrar > ReglaDesgravamenFallecimiento.TOLERANCIA) {
+            // La cuenta por cobrar nace con el desgravamen, en la misma transacción: empresa de la cuenta bancaria, asiento definitivo del cobro.
+            com.saa.model.tsr.CuentaBancaria cuentaBanco = cuentaBancariaDaoService.selectById(d.getIdCuentaBancaria(), com.saa.model.tsr.NombreEntidadesTesoreria.CUENTA_BANCARIA);
+            if (cuentaBanco == null || cuentaBanco.getPlanCuenta() == null || cuentaBanco.getPlanCuenta().getEmpresa() == null) {
+                throw new IncomeException("La cuenta bancaria " + d.getIdCuentaBancaria() + " no tiene cuenta contable/empresa asignada.");
+            }
+            com.saa.model.crd.CobroCredito cobroProcesado = em.find(com.saa.model.crd.CobroCredito.class, registrado.getIdCobro());
+            Long idAsientoCobro = cobroProcesado != null && cobroProcesado.getAsientoDefinitivo() != null ? cobroProcesado.getAsientoDefinitivo().getCodigo() : null;
+            cuentaPorCobrarService.crear(d, r.porCobrar, d.getFechaCredito(), cuentaBanco.getPlanCuenta().getEmpresa().getCodigo(), idAsientoCobro, usuario);
+        }
         if (r.exceso > ReglaDesgravamenFallecimiento.TOLERANCIA) {
             aplicarExceso(d, r, usuario);
         }
@@ -783,6 +800,10 @@ public class DesgravamenFallecimientoServiceImpl implements DesgravamenFallecimi
         }
         if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdAsiento() != null) {
             asientoService.anulaAsiento(d.getIdAsiento(), usuario, motivo.trim());
+        }
+        if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getTipoRegistro() != null && d.getTipoRegistro() == ReglaDesgravamenFallecimiento.TIPO_DESGRAVAMEN) {
+            // La cuenta por cobrar a los herederos (si el registro la creó) se anula primero; con movimientos vigentes no se puede anular el registro.
+            cuentaPorCobrarService.anularPorRegistro(d.getCodigo(), usuario, motivo.trim());
         }
         if (d.getEstado() == ReglaDesgravamenFallecimiento.ESTADO_APROBADO && d.getIdCobroExceso() != null) {
             cobroCreditoService.reversarProceso(d.getIdCobroExceso(), usuario, motivo.trim());
