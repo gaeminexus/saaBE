@@ -1685,8 +1685,10 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             if (op.getIdTipoPrestamo() == null) {
                 continue;
             }
-            requeridaPorTipo.merge(op.getIdTipoPrestamo(), Double.valueOf(op.getProvisionRequerida()), Double::sum);
-            requeridaTotal += op.getProvisionRequerida();
+            // L-8: con saa.cartera.provisionRedondeadaPorOperacion la provision de cada operacion se redondea a centavos antes de sumar (como la G48 la guarda).
+            double provisionOperacion = com.saa.ejb.crd.service.RedondeoProvision.valorParaElPaso8(op.getProvisionRequerida());
+            requeridaPorTipo.merge(op.getIdTipoPrestamo(), Double.valueOf(provisionOperacion), Double::sum);
+            requeridaTotal += provisionOperacion;
         }
         // Tipos de la plantilla aunque hoy no tengan cartera: su provisión vieja se reversa.
         for (long tipo = 1L; tipo <= 3L; tipo++) {

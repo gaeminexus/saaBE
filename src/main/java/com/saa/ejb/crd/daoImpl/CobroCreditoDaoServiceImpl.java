@@ -191,6 +191,28 @@ public class CobroCreditoDaoServiceImpl extends EntityDaoImpl<CobroCredito>
     }
 
     @Override
+    public List<Object[]> selectExentosMismoPrestamoValorYAfectacion(Long idPrestamo, Double valorLinea, LocalDate fechaAfectacion, Long idCobroExcluido) throws Throwable {
+        System.out.println("Ingresa al metodo selectExentosMismoPrestamoValorYAfectacion de CobroCredito - prestamo: " + idPrestamo + " - valor: " + valorLinea + " - afectacion: " + fechaAfectacion);
+        Query query = em.createQuery(
+                " select distinct c.codigo, c.estado, c.cuentaBancaria.codigo from CobroCredito c, DetalleCobroCredito d " +
+                " where  d.cobroCredito = c " +
+                " and    d.prestamo.codigo = :idPrestamo " +
+                " and    d.valor between :valorMin and :valorMax " +
+                " and    c.fechaAfectacion = :fechaAfectacion " +
+                " and    TRIM(c.referencia) in ('9', '09') " +
+                " and    (:idCobroExcluido is null or c.codigo <> :idCobroExcluido) " +
+                " and    c.estado <> :estadoAnulado " +
+                " order by c.codigo");
+        query.setParameter("idPrestamo", idPrestamo);
+        query.setParameter("valorMin", valorLinea - 0.005);
+        query.setParameter("valorMax", valorLinea + 0.005);
+        query.setParameter("fechaAfectacion", fechaAfectacion);
+        query.setParameter("idCobroExcluido", idCobroExcluido);
+        query.setParameter("estadoAnulado", Long.valueOf(CrdEstadoCobro.ANULADO));
+        return query.getResultList();
+    }
+
+    @Override
     public List<Object[]> selectEventosSinCobroCoincidentes(Long idPrestamo, LocalDate fecha, Double valor)
             throws Throwable {
         System.out.println("Ingresa al metodo selectEventosSinCobroCoincidentes - prestamo: " + idPrestamo

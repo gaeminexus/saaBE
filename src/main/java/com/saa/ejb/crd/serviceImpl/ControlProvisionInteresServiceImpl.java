@@ -256,10 +256,43 @@ public class ControlProvisionInteresServiceImpl implements ControlProvisionInter
     @Override
     public ResultadoControlProvision controlParaCierreContable(Long idEmpresa, LocalDate corte) throws Throwable {
         ResultadoControlProvision resultado = calcular(idEmpresa, corte, null);
-        if (resultado.isAplica() && !resultado.isCuadra()) {
-            agregaExcepciones(resultado);
+        if (!resultado.isAplica()) {
+            return resultado;
+        }
+        // L-8: el bloqueo de /prdo/cerrar mira la CONTABILIDAD de hoy, con todos los asientos vigentes del mes (incluido el D206 que el contador hace despues del
+        // cierre de cartera): 1.4.02 contra 1.4.99.05 por grupo de cuentas y en total (la regla del contador). NO la comparacion contra el libro MVIC de la corrida
+        // (cuadra de calcular): un asiento manual no esta en el libro y la dejaria en «descuadrado» para siempre.
+        boolean cuadraContable = Math.abs(resultado.getDifTotal()) <= TOLERANCIA;
+        List<String> faltas = new ArrayList<>();
+        for (ResultadoControlProvision.Grupo g : resultado.getPorGrupo()) {
+            if (!g.isCuadra()) {
+                cuadraContable = false;
+                faltas.add(textoGrupo(g));
+            }
+        }
+        if (!cuadraContable && faltas.isEmpty()) {
+            faltas.add("Total: 1.4.02 " + resultado.getTotalContable1402() + " contra 1.4.99.05 " + resultado.getTotalContable149905() + ", diferencia " + resultado.getDifTotal()
+                + ". " + queFalta(resultado.getDifTotal()));
+        }
+        resultado.setCuadra(cuadraContable);
+        resultado.getExcepciones().clear();
+        if (!cuadraContable) {
+            resultado.getExcepciones().addAll(faltas);
         }
         return resultado;
+    }
+
+    /** Texto de un grupo de cuentas que no cuadra: las cuentas, los saldos, la diferencia y el asiento que falta. */
+    private static String textoGrupo(ResultadoControlProvision.Grupo g) {
+        return "1.4.02 " + g.getCuentas1402() + " saldo " + g.getContable1402() + " contra 1.4.99.05 " + g.getCuentas149905() + " saldo " + g.getContable149905()
+            + ", diferencia " + g.getDiferencia() + ". " + queFalta(g.getDiferencia());
+    }
+
+    /** Diferencia = 1.4.02 - 1.4.99.05. Positiva: la provision esta corta; negativa: al devengo de la 1.4.02 le falta interes (D-206). */
+    private static String queFalta(double diferencia) {
+        return diferencia > 0
+            ? "Falta un asiento de provision (D gasto de provision / H 1.4.99.05) por " + redondear(diferencia) + " o bajar la 1.4.02 en ese valor."
+            : "Falta un asiento de devengo (D 1.4.02 / H ingreso de interes) por " + redondear(-diferencia) + " o reducir la 1.4.99.05 en ese valor (ajuste D-206).";
     }
 
     // =====================================================================
