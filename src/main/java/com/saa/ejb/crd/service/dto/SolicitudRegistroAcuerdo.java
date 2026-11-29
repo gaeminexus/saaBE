@@ -62,6 +62,17 @@ public class SolicitudRegistroAcuerdo {
      */
     private List<DesgloseAporte> aportes;
 
+    /** D15 (b): CRD.GRPR del garante que paga con SUS aportes (opcional; solo con saa.acuerdo.vigentesYGarante). Exige rutaDocumentoGarante y valorPagarAportes > 0. */
+    private Long idGarante;
+
+    /** D15 (b): ruta del documento de aceptacion del garante (archivo ya subido con POST file/upload/custom). Obligatoria con idGarante. */
+    private String rutaDocumentoGarante;
+
+    public Long getIdGarante() { return idGarante; }
+    public void setIdGarante(Long idGarante) { this.idGarante = idGarante; }
+    public String getRutaDocumentoGarante() { return rutaDocumentoGarante; }
+    public void setRutaDocumentoGarante(String rutaDocumentoGarante) { this.rutaDocumentoGarante = rutaDocumentoGarante; }
+
     /**
      * Parte de la suma de {@code detalles.valorPagado} que se cubre con depósito o
      * transferencia — la ÚNICA que genera {@code CobroCredito} y pasa por la aprobación de

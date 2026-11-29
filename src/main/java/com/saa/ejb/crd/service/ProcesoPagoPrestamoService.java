@@ -193,6 +193,12 @@ public interface ProcesoPagoPrestamoService {
      * @throws Throwable {@code ERR_DESGLOSE_INVALIDO}, {@code ERR_TIPO_APORTE_NO_VIGENTE} o
      *                    {@code ERR_SALDO_APORTES_INSUFICIENTE} según cuál falle
      */
+    /**
+     * D15 (b): valida al garante para pagar con SUS aportes (GRPR existe, activo, de ESE prestamo, con partícipe; documento de respaldo obligatorio) y devuelve su entidad.
+     * La misma validacion de {@code pagarConAportes} y de la precancelacion con aportes del garante, expuesta para el acuerdo de condonacion.
+     */
+    com.saa.model.crd.Entidad validarGaranteParaAcuerdo(Long idGarante, String rutaDocumentoGarante, com.saa.model.crd.Prestamo prestamo) throws Throwable;
+
     double validarDesgloseAportes(List<com.saa.ejb.crd.service.dto.DesgloseAporte> aportes,
             com.saa.model.crd.Entidad entidad) throws Throwable;
 

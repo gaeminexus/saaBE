@@ -769,6 +769,11 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
         return validarGarantePagoConAportes(solicitud.getIdGarante(), solicitud.getRutaDocumentoRespaldo(), prestamo);
     }
 
+    @Override
+    public Entidad validarGaranteParaAcuerdo(Long idGarante, String rutaDocumentoGarante, Prestamo prestamo) throws Throwable {
+        return validarGarantePagoConAportes(idGarante, rutaDocumentoGarante, prestamo);
+    }
+
     /** Misma validación, con los datos sueltos: la usan el pago con aportes y la precancelación con aportes del garante. */
     private Entidad validarGarantePagoConAportes(Long idGarante, String rutaDocumentoRespaldo, Prestamo prestamo)
             throws Throwable {
