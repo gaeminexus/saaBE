@@ -1,27 +1,38 @@
-# D18 (P3-e1) — Descuento indebido y pago de más de una carga Petro/ARCH
+# D18 (P3-e1, corregido en P5) — Descuento indebido y pago de más de una carga Petro/ARCH
 
-Equipo omen-saa-1 · 2026-11-29 · rama `omen1-p4-d18`. Propiedad **`saa.petro.descuentoIndebido`, apagada por defecto** (apagada = no se lista ni se marca nada; nada cambia en la carga). Nada corrió contra base ni servidor.
+Equipo omen-saa-1 · 2026-11-29 · rama `omen1-p5-destino-pago-de-mas`. Propiedades **`saa.petro.descuentoIndebido`** y **`saa.petro.descuentoIndebido.tresDestinos`, apagadas por defecto** (apagada la primera = no se lista ni se marca nada). Nada corrió contra base ni servidor.
+
+## Qué corrige respecto de la primera versión (P3-e1, nunca encendida)
+- El pago de más iba D 1.4.90.15.09 (cuenta por cobrar) / H puente: al revés. Es un **pasivo** con el partícipe. Las líneas 62 y 63 de la plantilla 21 **se retiraron** (el `crd/sql/423` quedó solo como control de la línea 61).
+- Ahora las dos marcas devuelven por la **línea 61** (2.3.01.15.04 DEVOLUCIÓN POR COBRO EN EXCESO PARTÍCIPES, D-151) y crean la **orden de pago** en Tesorería.
+- El valor se valida contra lo que quedó **sin aplicar** en la fila, no contra el total descontado.
+- El asiento va con `TipoAsientos.CREDITOS` y, como todo el módulo crd, `ModuloSistema.CUENTAS_POR_COBRAR` (no existe un `ModuloSistema` de créditos; ningún asiento de crd usa otro).
+- La marca se puede anular y el reproceso de la carga anula los asientos D18 y las órdenes no pagadas.
 
 ## Qué hace
-El usuario revisa las filas de una carga y, a mano, marca cada una con su destino. No toca la aplicación de pagos ni los asientos de la carga (`CargaArchivoPetroServiceImpl`, `ProcesoCargaPetroServiceImpl` y `GeneracionArchivoPetroServiceImpl` **no cambian**): reclasifica un valor que ya está en la puente del producto de la fila.
+El usuario revisa las filas de una carga y marca cada una con su **causa** (`DESCUENTO_INDEBIDO` o `PAGO_DE_MAS`) y su **forma** de destino (la misma para las dos causas). No toca la aplicación de pagos ni los asientos de la carga: parte de un valor que ya está en la puente del producto de la fila (aux1 3 aportes, producto `AH`; aux1 4 cuotas). Fecha del asiento = fin del mes de afectación de la carga. Cuentas por plantilla 21, nunca en el código.
 
-| Destino | Asiento (fecha = fin del mes de afectación de la carga) |
-|---|---|
-| `DESCUENTO_INDEBIDO` | D puente del producto / H **línea 62** de la plantilla 21 (hoy 2.3.90.90.10 socios por pagar) |
-| `PAGO_DE_MAS` | D **línea 63** de la plantilla 21 (1.4.90.15.09) / H puente del producto |
+| Forma | Efecto | Asiento |
+|---|---|---|
+| `DEVOLUCION` (la única con `tresDestinos` apagada) | orden de pago CXP, origen `CRD_DEVOL_DESCUENTO_FILA`, `idOrigen` = PXCACDGO, producto del parámetro rubro 237 detalle 4 verificado contra la línea 61 | D puente / H línea 61 |
+| `SIGUIENTE_CUOTA` | el motor aplica el valor al préstamo (el indicado, o el vigente/en mora con la cuota pendiente más antigua); si no cabe entero, no se registra nada | D puente / H componentes del PGPR (`haberDesdePagos`, plantilla 21) + reverso de provisión por lo cobrado |
+| `APORTE` | APRT pagado `EXCEDENTE_PETRO`, sin devengo, con la marca `[Entrada Petro XX]`; tipo 9 o 11 que el partícipe tenga (vigencia o aportes previos) | D puente / H línea 50 (cesantía) o 51 (jubilación) |
 
-Puente del producto: **aux1 3** (aportes, producto `AH`) o **aux1 4** (cuotas de préstamo). Las líneas 62/63 son **nuevas** (no se reusa la 61, que es de la devolución/excedente de precancelación). Cuentas por plantilla, nunca en el código. **Pendiente de contabilidad:** la dirección del asiento de pago de más (D 1.4.90.15.09 / H puente) sigue literalmente la decisión; revisarla antes de encender.
+`SIGUIENTE_CUOTA` y `APORTE` exigen que la carga ya tenga su asiento de aplicación (si no, el pago o aporte se sumaría a ese asiento).
 
 ## Reglas
-Una sola marca por fila (no se remarca); `valor` > 0 y no mayor a lo descontado en la fila (sin `valor`, se usa todo lo descontado); `motivo` y `usuario` (validado) obligatorios; la carga debe tener mes y año de afectación y empresa resoluble por sus transferencias. Rastro en la fila: destino, usuario, fecha, valor, asiento y motivo (6 columnas de `CRD.PXCA`).
+Una sola marca por fila (para cambiarla, se anula primero); `valor` > 0 y ≤ **sin aplicar de la fila**; `motivo` y `usuario` (validado) obligatorios; la carga debe tener mes y año de afectación y empresa resoluble. **Sin aplicar** = descontado − (PGPR vigentes de la carga sobre el préstamo de la fila, o APRT vigentes de la carga del partícipe en filas AH) − lo que el destino del sobrante (DSSB) llevó fuera de eso. Es una aproximación por (carga, préstamo) y (carga, partícipe): la fila no tiene vínculo directo con sus pagos; en una fila PH con HS el HS cuenta como aplicado y el sin aplicar puede salir menor.
+Rastro en la fila (`CRD.PXCA`): causa, forma, tipo de aporte, préstamo, usuario, fecha, valor, asiento, orden de pago y motivo.
+**Anular**: solo la devolución con la orden sin pagar (anula la orden y el asiento, limpia la marca). Siguiente cuota y aporte ya movieron dinero: se corrigen con el reproceso de la carga. **Reproceso**: anula los asientos D18 y las órdenes no pagadas de la carga (con la propiedad encendida); una devolución ya pagada por Tesorería queda viva.
 
 ## Contrato REST (FE) — base `/SaaBE/rest/crar`
-- `GET /descuentoIndebido/{idCarga}?todas=false` → lista de `{idFila, codigoPetro, producto, aporte, totalDescontado, conPrestamo, novedadesCarga, novedadesFinancieras, destino, valorDestino, usuarioDestino, fechaDestino, asiento, motivo}`. Candidatas = filas con algo descontado y (sin préstamo, o con novedades de carga/financieras) más las ya marcadas; `todas=true` lista toda fila descontada. Sin nombres de partícipes (rol de Petro y código de fila). Solo lectura.
-- `POST /descuentoIndebido/marcar` con `{idFila, destino: "DESCUENTO_INDEBIDO"|"PAGO_DE_MAS", valor?, motivo, usuario}` → la fila marcada con su `asiento`. 409 con el motivo si no procede (propiedad apagada, ya marcada, valor excedido, falta la línea 62/63 en la plantilla), 400 si el usuario no es válido.
+- `GET /descuentoIndebido/{idCarga}?todas=false` → `[{idFila, codigoPetro, producto, aporte, totalDescontado, conPrestamo, novedadesCarga, novedadesFinancieras, sinAplicar, destino, forma, tipoAporte, prestamo, ordenPago, ordenPagada, anulable, valorDestino, usuarioDestino, fechaDestino, asiento, motivo}]`. Candidatas = filas con algo descontado y (sin préstamo, o con novedades) más las ya marcadas; `todas=true` lista toda fila descontada. `sinAplicar` es el máximo marcable. Sin nombres de partícipes. Solo lectura.
+- `POST /descuentoIndebido/marcar` con `{idFila, destino: "DESCUENTO_INDEBIDO"|"PAGO_DE_MAS", forma?: "DEVOLUCION"|"SIGUIENTE_CUOTA"|"APORTE" (por defecto DEVOLUCION), tipoAporte? (9|11, solo con APORTE), idPrestamo? (solo con SIGUIENTE_CUOTA), valor? (por defecto todo lo sin aplicar), motivo, usuario}` → la fila marcada. 409 con el motivo si no procede (propiedad apagada, forma no habilitada, ya marcada, valor excedido, tipo que el partícipe no tiene, falta una línea de la plantilla…), 400 si el usuario no es válido.
+- `POST /descuentoIndebido/anular/{idFila}?usuario=&motivo=` → la fila sin marca. 409 si la orden ya está pagada o la forma no es devolución.
 
 ## Antes de encender
-1. `crd/sql/422` (6 columnas de `CRD.PXCA`) **antes del WAR**: la entidad las mapea. 2. `crd/sql/423` (líneas 62 y 63, por empresa). 3. Revisión contable de la dirección del pago de más.
-No se anula la marca desde aquí: se corrige con un asiento manual contrario (no hay reverso automático en esta entrega).
+1. `crd/sql/422` y `crd/sql/425` (10 columnas de `CRD.PXCA`) **antes del WAR/EAR**: la entidad las mapea y sin ellas toda lectura de PXCA falla. 2. `crd/sql/423` ahora solo controla la línea 61 y las puentes/aportes de la plantilla 21. 3. Parámetro rubro 237 detalle 4 (producto de pago de la devolución) resuelto. 4. `crd/sql/426` (solo lectura) para comparar la carga con las propiedades apagadas y encendidas.
+`CRD_DEVOL_DESCUENTO_FILA` (24 caracteres) cabe en PGTRORGN (length 30) y CXP no valida el origen contra ningún catálogo (es una etiqueta opaca; sin resolutor registrado, la bandeja muestra la clave), así que no hay semilla. Es un origen aparte de `CRD_DEVOLUCION_DESCUENTO` (DSSB) porque CXP no admite dos órdenes vivas del mismo (origen, idOrigen).
 
 ## Pruebas
-`tools/pruebas/correr-pruebas-p3d18.sh` (`P3D18Pruebas`): reglas puras. No cubre el EJB (necesita base).
+`tools/pruebas/correr-pruebas-p3d18.sh` (`P3D18Pruebas`, 35 verificaciones): reglas puras (propiedades, formas, valor contra lo sin aplicar, 30,00 pasa y 30,01 no, anulable). No cubre el EJB (necesita base).

@@ -3,23 +3,44 @@ package com.saa.ejb.crd.service;
 import com.saa.rubros.CrdLineaAsiento;
 
 /**
- * D18 (P3-e1, decisiones del usuario 2026-11-29): destino de una fila de la carga Petro/ARCH que el usuario confirma a mano.
+ * D18 (P3-e1, corregido en P5, 2026-11-29): destino de una fila de la carga Petro/ARCH que el usuario confirma a mano.
+ *
+ * <p>Dos CAUSAS (qué pasó): {@link #DESCUENTO_INDEBIDO} (Petro descontó lo que no correspondía) y {@link #PAGO_DE_MAS}
+ * (el partícipe pagó de más). Las dos tienen las mismas tres FORMAS de destino, que Crédito elige al marcar:</p>
  * <ul>
- * <li>{@link #DESCUENTO_INDEBIDO}: Petro descontó lo que no correspondía: se reclasifica de la puente del producto de la fila a socios por pagar (D puente / H línea 62 de la plantilla 21, 2.3.90.90.10).</li>
- * <li>{@link #PAGO_DE_MAS}: el partícipe pagó de más: D línea 63 de la plantilla 21 (1.4.90.15.09) / H puente del producto de la fila.</li>
+ * <li>{@link #DEVOLUCION}: D puente del producto / H línea 61 de la plantilla 21 (2.3.01.15.04 DEVOLUCIÓN POR COBRO EN EXCESO
+ * PARTÍCIPES), más la orden de pago en Tesorería. Es la misma cuenta para las dos causas. <b>Es la única forma con la propiedad
+ * {@code saa.petro.descuentoIndebido.tresDestinos} apagada.</b></li>
+ * <li>{@link #SIGUIENTE_CUOTA}: el motor de pagos aplica el valor al préstamo del partícipe; asiento propio D puente / H los
+ * componentes del PGPR por la plantilla.</li>
+ * <li>{@link #APORTE}: un APRT sin devengo del tipo elegido (9 jubilación o 11 cesantía) que el partícipe tenga; D puente / H
+ * línea del tipo (50 / 51).</li>
  * </ul>
- * La puente es la de APORTES (aux1 3) si la fila es del producto de aportes, y la de PRÉSTAMOS (aux1 4) si es una cuota. Las cuentas salen de la plantilla, nunca del código.
- * Propiedad apagada por defecto: sin ella el servicio no lista ni marca.
+ * La puente es la de APORTES (aux1 3) si la fila es del producto de aportes, y la de PRÉSTAMOS (aux1 4) si es una cuota. Las
+ * cuentas salen de la plantilla, nunca del código. El valor no puede pasar de lo que quedó SIN APLICAR en la fila (lo descontado
+ * menos lo ya aplicado). Propiedad {@code saa.petro.descuentoIndebido} apagada por defecto: sin ella el servicio no lista ni marca.
+ *
+ * <p>Corrige la versión anterior (P3-e1): el pago de más iba D 1.4.90.15.09 (una cuenta por cobrar) / H puente, al revés de lo
+ * que corresponde (es un pasivo con el partícipe), y las líneas 62/63 de la plantilla ya no se usan.</p>
  */
 public final class ReglaDescuentoIndebidoPetro {
 
     public static final String PROPIEDAD = "saa.petro.descuentoIndebido";
+    /** Habilita siguiente cuota y aportes además de devolución. Apagada: solo devolución. */
+    public static final String PROPIEDAD_TRES_DESTINOS = "saa.petro.descuentoIndebido.tresDestinos";
 
     public static final String DESCUENTO_INDEBIDO = "DESCUENTO_INDEBIDO";
     public static final String PAGO_DE_MAS = "PAGO_DE_MAS";
 
+    public static final String DEVOLUCION = "DEVOLUCION";
+    public static final String SIGUIENTE_CUOTA = "SIGUIENTE_CUOTA";
+    public static final String APORTE = "APORTE";
+
     /** Código de Petro del producto de aportes (el resto de productos son cuotas de préstamo). */
     public static final String PRODUCTO_APORTES = "AH";
+
+    private static final long TIPO_APORTE_JUBILACION = 9L;
+    private static final long TIPO_APORTE_CESANTIA = 11L;
 
     private ReglaDescuentoIndebidoPetro() {
     }
@@ -28,9 +49,22 @@ public final class ReglaDescuentoIndebidoPetro {
         return Boolean.parseBoolean(System.getProperty(PROPIEDAD, "false").trim());
     }
 
-    /** ¿El destino es uno de los dos válidos? */
-    public static boolean destinoValido(String destino) {
-        return DESCUENTO_INDEBIDO.equals(destino) || PAGO_DE_MAS.equals(destino);
+    public static boolean tresDestinosActiva() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_TRES_DESTINOS, "false").trim());
+    }
+
+    /** ¿La causa es una de las dos válidas? */
+    public static boolean causaValida(String causa) {
+        return DESCUENTO_INDEBIDO.equals(causa) || PAGO_DE_MAS.equals(causa);
+    }
+
+    /** Forma efectiva: sin forma, devolución (lo que había antes de los tres destinos). */
+    public static String formaEfectiva(String forma) {
+        return forma == null || forma.trim().isEmpty() ? DEVOLUCION : forma.trim();
+    }
+
+    public static boolean formaValida(String forma) {
+        return DEVOLUCION.equals(forma) || SIGUIENTE_CUOTA.equals(forma) || APORTE.equals(forma);
     }
 
     /** ¿La fila es del producto de aportes? */
@@ -43,23 +77,48 @@ public final class ReglaDescuentoIndebidoPetro {
         return esAporte(codigoProducto) ? CrdLineaAsiento.APORTES_POR_APLICAR : CrdLineaAsiento.PRESTAMOS_POR_APLICAR;
     }
 
-    /** Línea (aux1) de la contrapartida del destino (la que lleva la cuenta propia del destino). */
-    public static int lineaDestino(String destino) {
-        return DESCUENTO_INDEBIDO.equals(destino) ? CrdLineaAsiento.DESCUENTO_INDEBIDO_POR_PAGAR : CrdLineaAsiento.PAGO_DE_MAS_POR_COBRAR;
+    /** Línea (aux1) de la contrapartida de la devolución: la 61 (2.3.01.15.04), igual para las dos causas. */
+    public static int lineaDevolucion() {
+        return CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE;
     }
 
-    /** ¿La puente va al DEBE? Descuento indebido: D puente / H por pagar. Pago de más: D 1.4.90.15.09 / H puente. */
-    public static boolean puenteAlDebe(String destino) {
-        return DESCUENTO_INDEBIDO.equals(destino);
+    /** Lo que quedó sin aplicar en la fila: descontado menos lo aplicado (préstamos + aportes + devuelto), a centavos y sin negativos. */
+    public static double saldoSinAplicar(Double totalDescontado, double aplicadoPrestamos, double aplicadoAportes, double devuelto) {
+        double total = totalDescontado != null ? totalDescontado : 0.0;
+        double saldo = Math.round((total - aplicadoPrestamos - aplicadoAportes - devuelto) * 100.0) / 100.0;
+        return saldo > 0.0 ? saldo : 0.0;
     }
 
-    /** Error de la solicitud de marca, o {@code null} si es válida. */
-    public static String errorDeMarca(String destino, Double valor, Double totalDescontado, String motivo, String usuario, boolean yaMarcada) {
+    /** ¿Se puede anular la marca? Solo la devolución, y solo si su orden de pago no está pagada. */
+    public static boolean esAnulable(String forma, boolean ordenPagada) {
+        return DEVOLUCION.equals(formaEfectiva(forma)) && !ordenPagada;
+    }
+
+    /**
+     * Error de la solicitud de marca, o {@code null} si es válida. {@code sinAplicar} es lo que quedó sin aplicar en la fila;
+     * {@code tipoAporte} solo cuenta con la forma APORTE.
+     */
+    public static String errorDeMarca(String causa, String forma, Double valor, Double sinAplicar, String motivo, String usuario,
+            boolean yaMarcada, Long tipoAporte) {
         if (!activa()) {
             return "DESCUENTO_INDEBIDO_NO_HABILITADO: el destino de descuento indebido / pago de más está apagado (" + PROPIEDAD + ").";
         }
-        if (!destinoValido(destino)) {
+        if (!causaValida(causa)) {
             return "destino debe ser " + DESCUENTO_INDEBIDO + " o " + PAGO_DE_MAS + ".";
+        }
+        String f = formaEfectiva(forma);
+        if (!formaValida(f)) {
+            return "forma debe ser " + DEVOLUCION + ", " + SIGUIENTE_CUOTA + " o " + APORTE + ".";
+        }
+        if (!DEVOLUCION.equals(f) && !tresDestinosActiva()) {
+            return "TRES_DESTINOS_NO_HABILITADO: solo se admite la forma " + DEVOLUCION + " (" + PROPIEDAD_TRES_DESTINOS + " apagada).";
+        }
+        if (APORTE.equals(f)) {
+            if (tipoAporte == null || (tipoAporte.longValue() != TIPO_APORTE_JUBILACION && tipoAporte.longValue() != TIPO_APORTE_CESANTIA)) {
+                return "tipoAporte debe ser 9 (jubilación) u 11 (cesantía) con la forma " + APORTE + ".";
+            }
+        } else if (tipoAporte != null) {
+            return "tipoAporte solo va con la forma " + APORTE + ".";
         }
         if (usuario == null || usuario.trim().isEmpty()) {
             return "usuario es obligatorio.";
@@ -70,11 +129,11 @@ public final class ReglaDescuentoIndebidoPetro {
         if (valor == null || valor <= 0.0) {
             return "valor debe ser mayor que cero.";
         }
-        if (totalDescontado == null || valor > totalDescontado + 0.005) {
-            return "valor (" + valor + ") no puede superar lo descontado en la fila (" + totalDescontado + ").";
+        if (sinAplicar == null || valor > sinAplicar + 0.005) {
+            return "valor (" + valor + ") no puede superar lo que quedó sin aplicar en la fila (" + sinAplicar + ").";
         }
         if (yaMarcada) {
-            return "la fila ya tiene destino confirmado; no se vuelve a marcar.";
+            return "la fila ya tiene destino confirmado; no se vuelve a marcar (anule la marca primero).";
         }
         return null;
     }

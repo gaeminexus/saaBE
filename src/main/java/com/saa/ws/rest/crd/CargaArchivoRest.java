@@ -231,4 +231,23 @@ public class CargaArchivoRest {
         }
     }
 
+    /** P5 / D18: POST /crar/descuentoIndebido/anular/{idFila}?usuario=&motivo=. Anula la marca de una devolución cuya orden de pago no está pagada (anula asiento y orden). 409 con el motivo si no procede. */
+    @POST
+    @Path("/descuentoIndebido/anular/{idFila}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response descuentoIndebidoAnular(@PathParam("idFila") Long idFila, @jakarta.ws.rs.QueryParam("usuario") String usuario,
+            @jakarta.ws.rs.QueryParam("motivo") String motivo) {
+        System.out.println("REST: DESCUENTO INDEBIDO ANULAR - Fila: " + idFila);
+        try {
+            return Response.ok(descuentoIndebidoPetroService.anular(idFila, usuario, motivo)).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST).entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (IncomeException e) {
+            return Response.status(Response.Status.CONFLICT).entity(new FileResponse(false, e.getMessage(), null)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            e.printStackTrace();
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(new FileResponse(false, "Error al anular: " + e.getMessage(), null)).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
 }

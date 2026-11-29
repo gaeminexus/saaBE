@@ -295,16 +295,13 @@ public interface CrdLineaAsiento {
 
 	/**
 	 * Devolución al partícipe del sobrante de un descuento Petro/ARCH (B8, DSSB destino 3), plantilla 21. Pasivo
-	 * «socios por pagar», hoy {@code 2.3.90.90.10}. La puente contraria es el aux1 3 (dinero entrado por aportes) o el
-	 * aux1 4 (por préstamos). Semilla en {@code crd/sql/357}.
+	 * «devolución por cobro en exceso a partícipes», hoy {@code 2.3.01.15.04} (D-151; antes apuntaba a
+	 * {@code 2.3.90.90.10}). La puente contraria es el aux1 3 (dinero entrado por aportes) o el aux1 4 (por préstamos).
+	 * Semilla en {@code crd/sql/357}; repuntada a la cuenta actual por D-151. La usan el destino del sobrante (DSSB 3) y la
+	 * devolución de D18 (descuento indebido y pago de más). Las líneas 62 y 63 que D18 sembró en {@code crd/sql/423} (nunca
+	 * corrido) se retiraron: ambas marcas devuelven por la 61.
 	 */
 	public static final int DEVOLUCION_DESCUENTO_PARTICIPE = 61;
-
-	/** D18 (P3-e1): descuento INDEBIDO de Petro llevado a socios por pagar (HABER; cuenta por plantilla, semilla crd/sql/423). */
-	public static final int DESCUENTO_INDEBIDO_POR_PAGAR = 62;
-
-	/** D18 (P3-e1): PAGO DE MAS (DEBE; cuenta por plantilla, semilla crd/sql/423). */
-	public static final int PAGO_DE_MAS_POR_COBRAR = 63;
 
 	/**
 	 * Línea de la plantilla 21 (aplicación Petro/ARCH y liquidaciones) para un tipo de aporte

@@ -175,11 +175,38 @@ public class ParticipeXCargaArchivo implements Serializable {
     @Column(name = "PXCAMTDI", length = 500)
     private String motivoDestinoDescuento;
 
+    /** D18 (P5): hacia dónde se llevó lo marcado: DEVOLUCION, SIGUIENTE_CUOTA o APORTE (crd/sql/425). */
+    @Basic
+    @Column(name = "PXCAFMDI", length = 20)
+    private String formaDestinoDescuento;
 
+    /** D18 (P5): tipo de aporte (9 jubilación, 11 cesantía) cuando la forma es APORTE. */
+    @Basic
+    @Column(name = "PXCATADI")
+    private Long tipoAporteDestinoDescuento;
+
+    /** D18 (P5): orden de pago (CXP.PGPR... pago programado) de la devolución. */
+    @Basic
+    @Column(name = "PXCAPGDI")
+    private Long ordenPagoDestinoDescuento;
+
+    /** D18 (P5): préstamo al que se aplicó la siguiente cuota. */
+    @Basic
+    @Column(name = "PXCAPRDI")
+    private Long prestamoDestinoDescuento;
 
     // ============================================================
     // GETTERS Y SETTERS
     // ============================================================
+
+    public String getFormaDestinoDescuento() { return formaDestinoDescuento; }
+    public void setFormaDestinoDescuento(String v) { this.formaDestinoDescuento = v; }
+    public Long getTipoAporteDestinoDescuento() { return tipoAporteDestinoDescuento; }
+    public void setTipoAporteDestinoDescuento(Long v) { this.tipoAporteDestinoDescuento = v; }
+    public Long getOrdenPagoDestinoDescuento() { return ordenPagoDestinoDescuento; }
+    public void setOrdenPagoDestinoDescuento(Long v) { this.ordenPagoDestinoDescuento = v; }
+    public Long getPrestamoDestinoDescuento() { return prestamoDestinoDescuento; }
+    public void setPrestamoDestinoDescuento(Long v) { this.prestamoDestinoDescuento = v; }
 
     public String getDestinoDescuento() { return destinoDescuento; }
     public void setDestinoDescuento(String v) { this.destinoDescuento = v; }
