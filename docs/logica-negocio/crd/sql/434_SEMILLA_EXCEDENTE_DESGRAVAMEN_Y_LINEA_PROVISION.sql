@@ -17,17 +17,23 @@
 -- BLOQUE 0 - CONTROL ANTES.
 -- 0.1 el tipo de aporte no existe. ESPERADO: 0 filas.
 SELECT TPAPCDGO, TPAPNMBR, TPAPIDST FROM CRD.TPAP WHERE UPPER(TRIM(TPAPNMBR)) = 'EXCEDENTE DE DESGRAVAMEN POR ENTREGAR';
--- 0.2 la secuencia del tipo de aporte existe. ESPERADO: 1 fila.
-SELECT SEQUENCE_NAME FROM ALL_SEQUENCES WHERE SEQUENCE_OWNER = 'CRD' AND SEQUENCE_NAME = 'SQ_TPAPCDGO';
+-- 0.2 como se genera TPAPCDGO. NO hay secuencia SQ_TPAPCDGO (corregido 2026-11-30): la entidad TipoAporte usa IDENTITY.
+--     1 fila = columna IDENTITY -> usar el BLOQUE 1 (opcion A). 0 filas = sin identidad -> usar la opcion B (comentada).
+SELECT COLUMN_NAME, GENERATION_TYPE FROM ALL_TAB_IDENTITY_COLS WHERE OWNER = 'CRD' AND TABLE_NAME = 'TPAP';
 -- 0.3 la cuenta de pasivo propuesta existe (solo si se va a configurar la CTAP). ESPERADO: 1 fila por jerarquia.
 SELECT n.PLNNCDGO, n.PLNNCNTA, n.PLNNNMBR, n.PJRQCDGO FROM CNT.PLNN n WHERE REPLACE(n.PLNNCNTA, '.', '') = '23909011' ORDER BY n.PJRQCDGO;
 -- 0.4 las lineas 89 y 92 de la plantilla 21 no existen. ESPERADO: 0 filas.
 SELECT d.DTPLCDGO, d.DTPLAXL1, d.DTPLDSCR FROM CNT.DTPL d JOIN CNT.PLNS s ON s.PLNSCDGO = d.PLNSCDGO WHERE s.PLNSCDAL = 21 AND d.DTPLAXL1 IN (89, 92);
 
 -- BLOQUE 1 - A) EL TIPO DE APORTE (activo, sin familia SBS ni producto de pago: igual que el del sepelio). Idempotente.
-INSERT INTO CRD.TPAP (TPAPCDGO, TPAPNMBR, TPAPCSBC, TPAPIDST, TPAPPRDP)
-SELECT CRD.SQ_TPAPCDGO.NEXTVAL, 'EXCEDENTE DE DESGRAVAMEN POR ENTREGAR', NULL, 1, NULL FROM DUAL
+-- Opcion A (0.2 devolvio 1 fila, columna IDENTITY): el codigo lo pone Oracle.
+INSERT INTO CRD.TPAP (TPAPNMBR, TPAPCSBC, TPAPIDST, TPAPPRDP)
+SELECT 'EXCEDENTE DE DESGRAVAMEN POR ENTREGAR', NULL, 1, NULL FROM DUAL
  WHERE NOT EXISTS (SELECT 1 FROM CRD.TPAP t WHERE UPPER(TRIM(t.TPAPNMBR)) = 'EXCEDENTE DE DESGRAVAMEN POR ENTREGAR');
+-- Opcion B (0.2 devolvio 0 filas): MAX+1, como preve sql/231.
+-- INSERT INTO CRD.TPAP (TPAPCDGO, TPAPNMBR, TPAPCSBC, TPAPIDST, TPAPPRDP)
+-- SELECT (SELECT NVL(MAX(TPAPCDGO), 0) + 1 FROM CRD.TPAP), 'EXCEDENTE DE DESGRAVAMEN POR ENTREGAR', NULL, 1, NULL FROM DUAL
+--  WHERE NOT EXISTS (SELECT 1 FROM CRD.TPAP t WHERE UPPER(TRIM(t.TPAPNMBR)) = 'EXCEDENTE DE DESGRAVAMEN POR ENTREGAR');
 
 -- BLOQUE 2 - A) SU CUENTA EN CRD.CTAP  ⛔ COMENTADO: la cuenta la confirma el contador. Propuesta: 2.3.90.90.11 (la del sepelio).
 -- Sin esta fila, aprobar la recepcion de este tipo responde 409 nombrando el tipo y la empresa (no adivina ninguna cuenta).
