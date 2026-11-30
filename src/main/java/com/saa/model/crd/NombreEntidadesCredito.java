@@ -76,6 +76,9 @@ public interface NombreEntidadesCredito {
 	String DESGRAVAMEN_FALLECIMIENTO = "DesgravamenFallecimiento";
 	String CUENTA_POR_COBRAR_HEREDEROS = "CuentaPorCobrarHerederos";
 	String MOVIMIENTO_CUENTA_POR_COBRAR_HEREDEROS = "MovimientoCuentaPorCobrarHerederos";
+	String SOLICITUD_PRESTAMO = "SolicitudPrestamo";
+	String SOLICITUD_DETALLE = "SolicitudDetalle";
+	String SOLICITUD_EVENTO = "SolicitudEvento";
 	String REGLA_APROBACION_PRESTAMO = "ReglaAprobacionPrestamo";
 	String NIVEL_APROBACION_PRESTAMO = "NivelAprobacionPrestamo";
 	String USUARIO_NIVEL_APROBACION = "UsuarioNivelAprobacion";

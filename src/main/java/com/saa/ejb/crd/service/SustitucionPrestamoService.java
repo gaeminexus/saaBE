@@ -54,6 +54,12 @@ public interface SustitucionPrestamoService {
     void validarAlGuardar(Prestamo nuevo) throws Throwable;
 
     /**
+     * Igual que {@link #validarAlGuardar(Prestamo)} para una SOLICITUD (módulo de solicitudes): {@code nuevo} no está guardado y
+     * la solicitud {@code idSolicitudExcluida} no cuenta como «sustitución en curso» de sí misma.
+     */
+    void validarAlGuardarSolicitud(Prestamo nuevo, Long idSolicitudExcluida) throws Throwable;
+
+    /**
      * Al aprobar: recalcula el VS, revalida y aplica RN7 y RN8.
      *
      * @throws com.saa.basico.util.IncomeException con el motivo

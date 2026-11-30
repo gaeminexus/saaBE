@@ -34,6 +34,12 @@ public class EstadoAprobacionPrestamo {
 
         public Long getIdNivel() { return idNivel; }
         public void setIdNivel(Long idNivel) { this.idNivel = idNivel; }
+        /** El nivel es el Comité (NVAP.NVAPCMTE = 1): el único que puede registrar la excepción de capacidad. Solo se llena en las solicitudes. */
+        private boolean esComite;
+
+        public boolean isEsComite() { return esComite; }
+        public void setEsComite(boolean esComite) { this.esComite = esComite; }
+
         public Long getOrden() { return orden; }
         public void setOrden(Long orden) { this.orden = orden; }
         public String getNombre() { return nombre; }
@@ -57,6 +63,15 @@ public class EstadoAprobacionPrestamo {
     private int totalNiveles;
     /** {@code true} si el usuario de la consulta ({@code idUsuario}) puede aprobar hoy el nivel pendiente. */
     private boolean puedeAprobar;
+
+    /**
+     * Solo solicitudes: el usuario que consulta puede registrar la excepción de capacidad (es de un nivel Comité, la evaluación no pasa y todavía no hay una
+     * excepción). El FE muestra el botón solo cuando es {@code true}.
+     */
+    private boolean puedeExcepcion;
+
+    public boolean isPuedeExcepcion() { return puedeExcepcion; }
+    public void setPuedeExcepcion(boolean puedeExcepcion) { this.puedeExcepcion = puedeExcepcion; }
     private String mensaje;
     /**
      * Si el préstamo genera orden de desembolso y el socio no tiene cuenta bancaria activa única, el motivo (el último nivel

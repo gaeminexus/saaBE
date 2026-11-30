@@ -13,12 +13,17 @@ package com.saa.rubros;
 
 /**
  * @author GaemiSoft
- *         Interfaz del rubro Alertas (137)
+ *         Estados de la solicitud de préstamo (CRD.SLPR, SLPRESTD). Constantes planas: no se leen del catálogo de rubros (DISENO-MODULO-SOLICITUDES.md §3.5)
  */
 public interface EstadoSolicitud {
 
 	// Ids de los elementos hijos
 	public static final int RAIZ = 0;
 	public static final int INGRESADA = 1;
+	public static final int EN_APROBACION = 2;
+	public static final int DEVUELTA = 3;
+	public static final int APROBADA = 4;
+	public static final int RECHAZADA = 5;
+	public static final int DESISTIDA = 6;
 	
 }

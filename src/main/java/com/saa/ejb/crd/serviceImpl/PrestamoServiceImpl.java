@@ -60,6 +60,9 @@ public class PrestamoServiceImpl implements PrestamoService {
     @EJB
     private PrestamoDaoService prestamoDaoService;
 
+    @EJB
+    private com.saa.ejb.crd.dao.SolicitudPrestamoDaoService solicitudPrestamoDaoService;
+
     /** C17: mes cerrado para cartera / contabilidad (CIERRES-BLOQUEANTES.md). */
     @jakarta.ejb.EJB
     private com.saa.ejb.cnt.service.EstadoCierreService estadoCierreService;
@@ -168,6 +171,11 @@ public class PrestamoServiceImpl implements PrestamoService {
     @Override
     public Prestamo saveSingle(Prestamo prestamo) throws Throwable {
         System.out.println("saveSingle - Prestamo");
+        // Modulo de solicitudes (saa.crd.solicitudesSeparadas, apagada): el prestamo nuevo nace de una solicitud aprobada.
+        if (prestamo.getCodigo() == null && com.saa.ejb.crd.service.ReglaSolicitud.activa()) {
+            throw new IncomeException(com.saa.ejb.crd.service.ReglaSolicitud.CODIGO_USAR_SOLICITUDES
+                + ": un préstamo nuevo se ingresa como solicitud (POST /rest/slpr); el préstamo nace al aprobar el último nivel.");
+        }
         
         // U6.4: el idAsoprep ya no lo manda el cliente, lo asigna aprobar(). Se resuelve ANTES
         // del merge: el merge pisaría la instancia gestionada con lo que mandó el cliente.
@@ -428,6 +436,22 @@ public class PrestamoServiceImpl implements PrestamoService {
     @Override
     public com.saa.ejb.crd.service.dto.ResultadoAprobacionPrestamo aprobarConNiveles(Long idPrestamo, String usuario,
             String observacion, Long idEmpresa, Long idUsuario, LocalDate fechaContable) throws Throwable {
+        return aprobarInterno(idPrestamo, usuario, observacion, idEmpresa, idUsuario, fechaContable, false);
+    }
+
+    /**
+     * Aprobación de lo que nació de una solicitud aprobada en su último nivel (DISENO-MODULO-SOLICITUDES.md §4.4): los niveles
+     * y la evaluación del otorgamiento ya se resolvieron sobre la solicitud (con su foto y su excepción), así que aquí no se
+     * repiten; todo lo demás es el aprobar de siempre y en la misma transacción.
+     */
+    @Override
+    public com.saa.ejb.crd.service.dto.ResultadoAprobacionPrestamo aprobarDesdeSolicitud(Long idPrestamo, String usuario,
+            String observacion, Long idEmpresa, LocalDate fechaContable) throws Throwable {
+        return aprobarInterno(idPrestamo, usuario, observacion, idEmpresa, null, fechaContable, true);
+    }
+
+    private com.saa.ejb.crd.service.dto.ResultadoAprobacionPrestamo aprobarInterno(Long idPrestamo, String usuario,
+            String observacion, Long idEmpresa, Long idUsuario, LocalDate fechaContable, boolean desdeSolicitud) throws Throwable {
         System.out.println("Aprobando préstamo ID: " + idPrestamo + " - Usuario: " + usuario
             + " - Fecha contable: " + fechaContable);
         // U-2: lo primero, el usuario.
@@ -496,7 +520,9 @@ public class PrestamoServiceImpl implements PrestamoService {
         // B2: capacidad de pago (≤ 50 % de la remuneración) y cupo (≤ 100 % de la cuenta individual) bloquean la
         // aprobación; sin remuneración tampoco se aprueba. ANTES de numerar y de tocar nada. No aplica a la
         // reestructuración de un préstamo en mora. IncomeException → 422.
-        evaluacionOtorgamientoService.validarAlAprobar(prestamo);
+        if (!desdeSolicitud) {
+            evaluacionOtorgamientoService.validarAlAprobar(prestamo);
+        }
 
         // Primera cuota en el mes de inicio con el archivo Petro de ese mes ya generado: 422 pidiendo regenerar la tabla.
         // En cada nivel, ANTES de registrar la aprobación.
@@ -506,8 +532,9 @@ public class PrestamoServiceImpl implements PrestamoService {
         // último el préstamo sigue GENERADO y no se toca nada más. Si es el último, sigue el aprobar de siempre en ESTA
         // misma transacción: si algo falla más abajo, la aprobación del nivel se revierte con todo. Sin reglas activas
         // no registra nada y se aprueba como hoy, en un paso.
-        com.saa.ejb.crd.service.dto.ResultadoNivelAprobacion nivel =
-            nivelAprobacionService.registrarAprobacion(prestamo, idUsuario, usuario, observacion);
+        com.saa.ejb.crd.service.dto.ResultadoNivelAprobacion nivel = desdeSolicitud
+            ? new com.saa.ejb.crd.service.dto.ResultadoNivelAprobacion()
+            : nivelAprobacionService.registrarAprobacion(prestamo, idUsuario, usuario, observacion);
         if (nivel.isConNiveles() && !nivel.isEsUltimo()) {
             com.saa.ejb.crd.service.dto.ResultadoAprobacionPrestamo parcial =
                 new com.saa.ejb.crd.service.dto.ResultadoAprobacionPrestamo();
@@ -532,7 +559,10 @@ public class PrestamoServiceImpl implements PrestamoService {
         // transacción y el rollback se lo lleva. Si ya trae número no se renumera (U6.5).
         if (prestamo.getIdAsoprep() == null) {
             Long maximo = prestamoDaoService.selectMaxIdAsoprep();
-            Long idAsoprepNuevo = (maximo != null ? maximo : 0L) + 1L;
+            // Modulo de solicitudes (apagado): una solicitud migrada que ya consumio un numero (SLPRIDAS) no se vuelve a entregar.
+            Long idAsoprepNuevo = com.saa.ejb.crd.service.ReglaSolicitud.activa()
+                ? com.saa.ejb.crd.service.ReglaSolicitud.siguienteIdAsoprep(maximo, solicitudPrestamoDaoService.selectMaxIdAsoprepHistorico())
+                : (maximo != null ? maximo : 0L) + 1L;
             prestamo.setIdAsoprep(idAsoprepNuevo);
             try {
                 em.flush();
@@ -645,6 +675,25 @@ public class PrestamoServiceImpl implements PrestamoService {
                 : "Préstamo aprobado, pendiente de desembolso: pasa a VIGENTE cuando tesorería confirme el pago");
         }
         return completo;
+    }
+
+    /**
+     * El préstamo que nace de una solicitud al aprobar su último nivel (DISENO-MODULO-SOLICITUDES.md §4.4): la fila de PRST con
+     * los datos de la solicitud y su tabla REAL (el mismo generador de siempre), que queda en GENERADO (1) lista para
+     * {@link #aprobarDesdeSolicitud}. No pasa por saveSingle (esa vía responde USAR_SOLICITUDES con el módulo encendido); las
+     * reglas del guardado ya corrieron sobre la solicitud.
+     */
+    @Override
+    public Prestamo crearDesdeSolicitud(Prestamo nuevo, Long tieneCuotaCero) throws Throwable {
+        System.out.println("PrestamoServiceImpl.crearDesdeSolicitud - monto: " + nuevo.getMontoSolicitado());
+        nuevo.setCodigo(null);
+        nuevo.setIdAsoprep(null);
+        nuevo.setIdEstado(Long.valueOf(EstadoPrestamo.PENDIENTE_DE_APROBACION));
+        if (nuevo.getTasa() != null) {
+            nuevo.setInteresNominal(nuevo.getTasa());
+        }
+        Prestamo creado = prestamoDaoService.save(nuevo, null);
+        return generarTablaAmortizacion(creado.getCodigo(), tieneCuotaCero, false);
     }
 
     @Override
@@ -1464,6 +1513,20 @@ public class PrestamoServiceImpl implements PrestamoService {
     private List<DetallePrestamo> generarAmortizacion(Prestamo prestamo, Long tieneCuotaCero, long tipoAmortizacion)
             throws Throwable {
 
+        ParametrosAmortizacion params = armarParametros(prestamo, tieneCuotaCero, tipoAmortizacion);
+
+        List<CuotaProyectada> tabla = calculadoraAmortizacionService.calcular(params);
+
+        List<DetallePrestamo> detalles = new ArrayList<>();
+        for (CuotaProyectada proyectada : tabla) {
+            detalles.add(construirDetalle(prestamo, proyectada));
+        }
+        return detalles;
+    }
+
+    /** Los parametros de la calculadora desde el prestamo: los usan el generador real y la simulacion de la solicitud (una sola fuente). */
+    private ParametrosAmortizacion armarParametros(Prestamo prestamo, Long tieneCuotaCero, long tipoAmortizacion)
+            throws Throwable {
         ParametrosAmortizacion params = new ParametrosAmortizacion();
         params.setMonto(prestamo.getMontoSolicitado());
         params.setTasaAnual(prestamo.getTasa());
@@ -1487,14 +1550,28 @@ public class PrestamoServiceImpl implements PrestamoService {
         // El seguro de incendio queda en 0 DELIBERADAMENTE: no se cobra mientras no exista la
         // póliza que lo respalde (decisión U1). No es un pendiente por implementar.
         params.setSeguroIncendioPorCuota(0.0);
+        return params;
+    }
 
-        List<CuotaProyectada> tabla = calculadoraAmortizacionService.calcular(params);
-
-        List<DetallePrestamo> detalles = new ArrayList<>();
-        for (CuotaProyectada proyectada : tabla) {
-            detalles.add(construirDetalle(prestamo, proyectada));
+    @Override
+    public List<CuotaProyectada> simularTabla(Prestamo prestamo, Long tieneCuotaCero) throws Throwable {
+        System.out.println("PrestamoServiceImpl.simularTabla - monto: " + prestamo.getMontoSolicitado() + " - plazo: " + prestamo.getPlazo());
+        if (prestamo.getTipoAmortizacion() == null || (prestamo.getTipoAmortizacion() != 1L && prestamo.getTipoAmortizacion() != 2L)) {
+            throw new IncomeException("Tipo de amortización no válido. Use 1 para Francesa o 2 para Alemana");
         }
-        return detalles;
+        if (prestamo.getPlazo() == null || prestamo.getPlazo() <= 0) {
+            throw new IncomeException("La solicitud no tiene definido un plazo válido");
+        }
+        if (prestamo.getTasa() == null || prestamo.getTasa() <= 0) {
+            throw new IncomeException("La solicitud no tiene definida una tasa válida");
+        }
+        if (prestamo.getMontoSolicitado() == null || prestamo.getMontoSolicitado() <= 0) {
+            throw new IncomeException("La solicitud no tiene definido un monto válido");
+        }
+        if (prestamo.getFechaInicio() == null) {
+            throw new IncomeException("La solicitud no tiene definida una fecha de inicio");
+        }
+        return calculadoraAmortizacionService.calcular(armarParametros(prestamo, tieneCuotaCero, prestamo.getTipoAmortizacion()));
     }
 
     /** Mapea una fila pura de la calculadora a una entidad DTPR con TODOS los campos del invariante llenos. */

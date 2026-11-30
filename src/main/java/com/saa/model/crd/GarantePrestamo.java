@@ -124,4 +124,12 @@ public class GarantePrestamo implements Serializable {
     public void setUsuarioModificacion(String usuarioModificacion) { this.usuarioModificacion = usuarioModificacion; }
     public LocalDateTime getFechaModificacion() { return fechaModificacion; }
     public void setFechaModificacion(LocalDateTime fechaModificacion) { this.fechaModificacion = fechaModificacion; }
+
+    /** Solicitud de la que cuelga la fila (CRD.SLPR); nulo en lo que nació como préstamo. Mientras es solicitud, PRSTCDGO va vacío. */
+    @Basic
+    @Column(name = "SLPRCDGO")
+    private Long idSolicitud;
+
+    public Long getIdSolicitud() { return idSolicitud; }
+    public void setIdSolicitud(Long idSolicitud) { this.idSolicitud = idSolicitud; }
 }

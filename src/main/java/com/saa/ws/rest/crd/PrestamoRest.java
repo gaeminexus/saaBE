@@ -727,7 +727,8 @@ public class PrestamoRest {
 
     private boolean esRechazoDeSustitucion(Prestamo registro, Throwable e) {
         return registro != null && registro.getIdPrestamoOriginal() != null
-                && e instanceof com.saa.basico.util.IncomeException;
+                && e instanceof com.saa.basico.util.IncomeException
+                && !(e.getMessage() != null && e.getMessage().startsWith(com.saa.ejb.crd.service.ReglaSolicitud.CODIGO_USAR_SOLICITUDES));
     }
 
     /**
@@ -2163,7 +2164,8 @@ public class PrestamoRest {
 
     /** Códigos de negocio que se responden como 409 CONFLICT */
     private static final List<String> CODIGOS_409 = Arrays.asList(
-        "ESTADO_NO_PERMITE", "EVENTO_YA_ANULADO", "EVENTO_POSTERIOR_VIGENTE", "PAGO_POSTERIOR_VIGENTE", "PAGOS_SOBRE_TABLA_RECALCULADA", "ACCION_NO_HABILITADA");
+        "ESTADO_NO_PERMITE", "EVENTO_YA_ANULADO", "EVENTO_POSTERIOR_VIGENTE", "PAGO_POSTERIOR_VIGENTE", "PAGOS_SOBRE_TABLA_RECALCULADA", "ACCION_NO_HABILITADA",
+        "USAR_SOLICITUDES", "INTERES_MORA_PENDIENTE");
 
     /** Códigos de negocio que se responden como 400 BAD REQUEST */
     private static final List<String> CODIGOS_400 = Arrays.asList(

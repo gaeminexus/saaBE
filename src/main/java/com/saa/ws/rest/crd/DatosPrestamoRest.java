@@ -31,6 +31,9 @@ public class DatosPrestamoRest {
     @EJB
     private DatosPrestamoService datosPrestamoService;
 
+    @EJB
+    private com.saa.ejb.crd.service.SolicitudPrestamoService solicitudPrestamoService;
+
     @Context
     private UriInfo context;
 
@@ -69,9 +72,16 @@ public class DatosPrestamoRest {
     public Response put(DatosPrestamo registro) {
         System.out.println("LLEGA AL SERVICIO PUT - DTSP");
         try {
+            if (registro != null && registro.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(registro.getIdSolicitud());
+            }
             DatosPrestamo resultado = datosPrestamoService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al actualizar datos de préstamo: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
@@ -82,9 +92,16 @@ public class DatosPrestamoRest {
     public Response post(DatosPrestamo registro) {
         System.out.println("LLEGA AL SERVICIO POST - DTSP");
         try {
+            if (registro != null && registro.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(registro.getIdSolicitud());
+            }
             DatosPrestamo resultado = datosPrestamoService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al crear datos de préstamo: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
@@ -115,10 +132,18 @@ public class DatosPrestamoRest {
     public Response delete(@PathParam("id") Long id) {
         System.out.println("LLEGA AL SERVICIO DELETE - DTSP");
         try {
+            DatosPrestamo previa = datosPrestamoDaoService.find(new DatosPrestamo(), id);
+            if (previa != null && previa.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(previa.getIdSolicitud());
+            }
             DatosPrestamo elimina = new DatosPrestamo();
             datosPrestamoDaoService.remove(elimina, id);
             return Response.status(Response.Status.NO_CONTENT).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al eliminar datos de préstamo: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }

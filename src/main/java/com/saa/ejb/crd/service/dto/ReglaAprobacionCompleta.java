@@ -27,6 +27,7 @@ public class ReglaAprobacionCompleta {
         private Long codigo;
         private Long orden;
         private String nombre;
+        private boolean comite;
         private List<UsuarioNivel> usuarios = new ArrayList<>();
 
         public Long getCodigo() { return codigo; }
@@ -35,6 +36,8 @@ public class ReglaAprobacionCompleta {
         public void setOrden(Long orden) { this.orden = orden; }
         public String getNombre() { return nombre; }
         public void setNombre(String nombre) { this.nombre = nombre; }
+        public boolean isComite() { return comite; }
+        public void setComite(boolean comite) { this.comite = comite; }
         public List<UsuarioNivel> getUsuarios() { return usuarios; }
         public void setUsuarios(List<UsuarioNivel> usuarios) { this.usuarios = usuarios; }
     }
