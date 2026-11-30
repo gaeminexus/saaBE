@@ -94,3 +94,55 @@ Clasificación: **IMP** = implementable; **DEF** = necesita definición de créd
 - Semilla: los 24 códigos por `TPRQCDGO` (más 25 y 26), solo donde el código está vacío; el bloque compara el conteo (26 o 0 si ya corrió) y no confirma si no cuadra. **No toca valores, nombres ni estados.**
 - Ojo del orden: Hibernate incluye toda columna mapeada en el `SELECT`; en la fase 2 este DDL corre **antes** del EAR, aunque la propiedad esté apagada.
 - Verificado con la suite de sintaxis (`ScriptsSqlPruebas`, ahora hasta el 438). No se probó contra Oracle.
+
+---
+
+## 7. Fase 2: lo implementado y el memorando de crédito (2026-11-30)
+
+**Respondidas por crédito, memo 2026-11-30** (mandan sobre los supuestos de arriba): Q4 (regla 3), Q7 y la regla 6, Q12 (regla 19), Q13 (regla 21), Q5 (reglas 4, 15 y 16 en lo que toca al activo), Q9 en parte (regla 10), Q15 en parte (reglas 23 y 24), y Q16 (aceptado por el árbitro).
+
+| # | Regla | Estado final | Qué evalúa el código |
+|---|---|---|---|
+| 1 | `CONTRATO_ACTIVO` | DEF (Q2) | no se evalúa |
+| 2 | `SOLICITUD_PENDIENTE` | **IMP** | *supuesto vigente hasta que crédito responda Q3*: cuenta cualquier solicitud (INGRESADA, EN_APROBACION, DEVUELTA; solo si `solicitudesSeparadas` está encendida) o préstamo (GENERADO, PENDIENTE_DE_APROBACION) del partícipe, excluyendo la actual |
+| 3 | `MINIMO_APORTACIONES` | **IMP (memo)** | solo activo: meses SEGUIDOS con aporte hacia atrás desde el último mes cerrado (el anterior al de hoy). Reemplaza Q4. Los aportes son los mismos que cuenta la solicitud |
+| 4 | `PORCENTAJE_ENDEUDAMIENTO` | **IMP (memo)** | solo activo; ver §7.1 |
+| 5, 7, 8, 9, 13, 15, 16, 17, 18, 20, 22 | | DEF | se listan como «no evaluada», sin inventar semántica |
+| 6 | `MINIMO_MESES_TRABAJO` | **IMP (memo)** | solo activo: meses desde `fechaIngresoTrabajo`. *Supuesto vigente hasta que crédito responda Q7*: sin fecha no se evalúa, sale un aviso (no bloquea) |
+| 10 | `CUOTAS_PAGADAS_QUIROGRAFARIO_NOVACION` | **IMP (memo)** | novación: cuotas SEGUIDAS pagadas del préstamo que se nova (estado PAGADA con fecha de pago; la parcial NO cuenta) |
+| 11, 12 | `CUOTAS_PAGADAS_HIPOTECARIO/PRENDARIO_NOVACION` | **IMP** | igual, contando las pagadas (el memo es solo del quirografario). Tipo del original: tipo de préstamo de su producto (la fuente que ya usa la solicitud para la garantía real); un tipo no reconocido (p. ej. emergente) sale «no evaluada». *Supuesto vigente hasta que crédito responda Q9* |
+| 14 | `PRESTAMO_NOVACION` | DUP | ya lo valida la sustitución |
+| 19 | `EDAD_MAXIMA` | **IMP (memo)** | activo y jubilado, todas las operaciones: edad cumplida + plazo/12 ≤ valor (75), se mide al vencimiento (responde Q12). Sin fecha de nacimiento o sin plazo: no se evalúa (aviso) |
+| 21 | `CUOTAS_VENCIDAS` | **IMP (memo)** | activo y jubilado, no la reestructuración: CERO cuotas vencidas impagas (vencimiento anterior a hoy), sin días de gracia, en todos los préstamos vivos del partícipe, incluido el que se nova. Reemplaza Q13 |
+| 23 | `MONTO_CREDITO_JUBILADO` | **DEF** | falta saber qué tipo(s) de aporte forman «la cuenta individual de pensión complementaria»: el código tiene los saldos por tipo de aporte (`saldosPorEntidad`) pero ningún tipo está marcado como complementario. **Pregunta: ¿qué tipo(s) de aporte (o cuál rubro) suman esa cuenta?** |
+| 24 | `MONTO_CUOTA_JUBILADO` | **IMP (memo)** | solo jubilado: la pensión complementaria es el `valorPension` del último período de CRD.PGPC no rechazado ni anulado. Reemplaza a la capacidad para el jubilado. *Supuesto*: cuota nueva + cuotas vigentes (sin la que se nova) ≤ 80 % de esa pensión |
+| nueva | `PLAZO_MAXIMO` (84) | **IMP (memo)** | activo y jubilado, todas las operaciones: el plazo no pasa de 84 cuotas |
+| nueva | `EXCEPCION_CAPACIDAD` (70) | parámetro | no se evalúa sola: ver §7.1 |
+
+**Quién manda sobre el plazo.** No existe hoy ningún tope de plazo que se haga cumplir: `ReglaAprobacionPrestamo.plazoMaximo` solo sirve para ELEGIR qué regla de aprobación aplica a la solicitud, y `TasaPrestamo.plazoMaximo` es una columna que ningún servicio lee (medido). Por eso `PLAZO_MAXIMO` no duplica nada y es el único tope.
+
+### 7.1 Capacidad de pago (regla 4), con `saa.crd.reglasOtorgamiento` encendida
+
+- **Activo, con salario neto en el perfil económico de la solicitud** (el último perfil vigente por código; `PerfilEconomico.salarioNeto`): capacidad = porcentaje de la tabla (50) × (salario neto + cuota anterior que se cancela). Se compara la cuota nueva contra eso. El neto del rol ya viene sin los descuentos del rol (cuotas vigentes incluidas), por eso **no** se suman las cuotas vigentes; y en la novación se suma de vuelta la cuota del préstamo que se nova: resta la anterior y suma la nueva. Es la fórmula del memo («cuota ≤ 50 % del ingreso neto, sueldo menos deducciones del rol») con los datos que existen.
+- **Activo sin perfil o con salario neto vacío:** cae a la remuneración unificada (como hoy: cuota nueva + cuotas vigentes ≤ porcentaje × remuneración) con un aviso en `avisos` y en el mensaje.
+- **Lo que se llena hoy:** `salarioNeto`, `salarioFijo` y `gastosMensuales` no los escribe ningún código del backend (medido: ningún `set` fuera del modelo); los llena el FE al guardar el perfil. «Rol del último mes» no se puede verificar: el perfil no guarda el mes del rol, así que se toma el último perfil vigente. `gastosMensuales` no se usa: el neto ya contiene los descuentos.
+- **Jubilado:** regla 24 (pensión × 80 %), no la 4.
+- **Excepción del Comité con tope:** si la capacidad no alcanza y la cuota pasa del 70 % de la remuneración fija (`salarioFijo` del perfil; si no, la remuneración unificada), `excedeTopeExcepcion = true`: la excepción no se puede registrar (`CAPACIDAD_INSUFICIENTE`) y, si ya estaba registrada, igual bloquea. Es solo del activo.
+- **Hoy ya resta la cuota del préstamo que se nova** (medido: `evaluar` excluye el original de `cuotasVigentes`); lo que faltaba era el caso del neto, resuelto arriba.
+- Con la propiedad **apagada**, el mensaje y el 50 % quedan idénticos.
+
+### 7.2 Comité
+
+Con la propiedad encendida, `usuarioEsDeNivelComite` ya no mira la regla que resuelve la solicitud: el usuario es «de comité» si está en CUALQUIER nivel con `NVAPCMTE = 1` de cualquier regla activa (la solicitud de 5.000 cae en la regla del Jefe de Crédito, que no tiene nivel comité). Apagada: igual que hoy. Prueba pura: `usuarioEnAlgunNivelComite`.
+
+### 7.3 Documentos obligatorios
+
+`TPDJ` lleva `TPDJOBNV`/`TPDJOBNC`/`TPDJOBRS` y `TPDJAPLC` (A activo, J jubilado, T todos). `faltantes` con la propiedad encendida: los dos requisitos de la reestructuración dejan de exigirse por nombre y entran los adjuntos con marca de la operación y de la condición del partícipe; para «SOLICITUD FIRMADA» y «DOCUMENTO DE LA CAUSA» vale también el requisito validado del mismo código (Q16). El script 438 **no siembra** el checklist del préstamo nuevo: lo carga crédito desde la pantalla. Los tipos «cuando aplique» no se marcan como obligatorios.
+
+### 7.4 Script 438 (ajustado)
+
+Agrega `TPDJAPLC`, los valores oficiales (4: 80→50, 19: 81→75, 23: 40→80, 24: 40→80, cada UPDATE con el valor anterior en la condición), las filas nuevas `PLAZO_MAXIMO` (84) y `EXCEPCION_CAPACIDAD` (70), y el conteo final de 28 filas con código alterno. En la cabecera, el diagnóstico del contador IDENTITY de TPRQ y TPDJ (`ALL_TAB_IDENTITY_COLS`) y el `ALTER ... START WITH LIMIT VALUE` comentado.
+
+### 7.5 Puntos de la copia (no probado contra base ni servidor)
+
+La consulta de aportes, de cuotas vencidas, la pensión y el perfil; el mapeo de `TPRQCDAL`/`TPDJ*`; el efecto de pasar la capacidad de 50 % sobre la remuneración a 50 % sobre el neto (cambia a quién se aprueba); y que `GET /slpr/reglas/{id}` y la foto de la evaluación traigan lo esperado.

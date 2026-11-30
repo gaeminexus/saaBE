@@ -924,3 +924,40 @@ El EJB y el REST no tienen prueba automática (necesitan base). `tools/pruebas/c
 
 ## Comportamiento de pago del comité
 De las cuotas (≥ 1) de todos los préstamos desembolsados del partícipe cuyo **vencimiento cae en los últimos 12 o 24 meses** (hasta hoy). **La fecha de pago sale de los pagos vigentes (`CRD.PGPR`), no de la cuota**: `DTPRFCPG` está en nulo en miles de cuotas PAGADAS (restos de la migración; ver `CierreCarteraDaoService`). Una cuota PAGADA o CANCELADA_ANTICIPADA se juzga por la fecha de su **último** pago vigente: «a tiempo» si es ≤ vencimiento + días de gracia (`saa.crd.comportamientoPago.diasGracia`, por defecto 5: Petro descuenta a fin de mes), «atrasada» si no. Una cuota pagada **sin ningún pago registrado** se cuenta aparte (`sinFechaDePago`) y no entra al porcentaje. Una cuota impaga cuyo vencimiento más la gracia ya pasó es «vencida impaga». La regla es pura (`ReglaComportamientoPago`, con prueba).
+
+## Reglas de otorgamiento y documentos obligatorios (`GET /slpr/reglas/{id}`)
+
+Detrás de `saa.crd.reglasOtorgamiento` (apagada por defecto). Solo lectura: calcula en el momento y **no guarda nada**. Con la propiedad apagada responde `activa: false` y las listas vacías. Requiere `saa.crd.solicitudesSeparadas` como el resto de `/slpr`. Los errores siguen el contrato de siempre (400/404/409).
+
+```json
+{
+  "idSolicitud": 123,
+  "activa": true,
+  "operacion": 1,
+  "operacionNombre": "NUEVO",
+  "condicion": "ACTIVO",
+  "reglas": [
+    { "codigo": "MINIMO_APORTACIONES", "nombre": "Mínimo de aportaciones", "valorExigido": 6, "valorParticipe": 4.0,
+      "estado": "NO_CUMPLE", "motivo": "tiene 4 aportaciones seguidas hasta el último mes cerrado; se exigen 6" },
+    { "codigo": "EDAD_MAXIMA", "nombre": "Edad máxima", "valorExigido": 75, "valorParticipe": 66.0, "estado": "CUMPLE", "motivo": null },
+    { "codigo": "MINIMO_MESES_TRABAJO", "nombre": "Mínimo de meses de trabajo", "valorExigido": 12, "valorParticipe": null,
+      "estado": "NO_EVALUADA", "motivo": "el partícipe no tiene fecha de ingreso al trabajo" },
+    { "codigo": "CXC_PENDIENTE", "nombre": "Cuentas por cobrar pendientes", "valorExigido": null, "valorParticipe": null,
+      "estado": "NO_EVALUADA", "motivo": "pendiente de definición de crédito: todavía no se evalúa" }
+  ],
+  "mensajes": ["Regla «Mínimo de aportaciones»: tiene 4 aportaciones seguidas hasta el último mes cerrado; se exigen 6."],
+  "avisos": ["Regla «Mínimo de meses de trabajo» sin evaluar: el partícipe no tiene fecha de ingreso al trabajo."],
+  "excedeTopeExcepcion": false,
+  "documentosFaltantes": ["el adjunto «ROL DE PAGOS»"],
+  "documentos": [
+    { "idTipoAdjunto": 4, "codigo": "ROL_PAGOS", "nombre": "ROL DE PAGOS", "presente": false, "cubiertoPorRequisito": false }
+  ]
+}
+```
+
+- `reglas[].estado`: `CUMPLE`, `NO_CUMPLE` o `NO_EVALUADA`. `valorExigido` es el valor de la tabla (null si la regla no lleva valor; las de «cero» salen con 0). `valorParticipe` es el dato medido (null si no se pudo medir). `motivo`: en `NO_CUMPLE` es el texto que bloquea; en `NO_EVALUADA`, por qué (no aplica a la operación o al partícipe, pendiente de definición, falta un dato); en `CUMPLE`, null.
+- **Quién bloquea:** los `NO_CUMPLE` también están en `mensajes` y bloquean igual que la capacidad (avanzar o aprobar solo con una excepción del Comité). `avisos` no bloquea. `excedeTopeExcepcion = true`: ni la excepción del Comité salva la capacidad (la cuota pasa del tope en % de la remuneración fija).
+- **Dónde más sale:** la foto de la evaluación (`capacidadDeudor` del comité y la que devuelve `evaluar`) trae los mismos campos `reglas`, `avisos`, `porcentajeCapacidad`, `excedeTopeExcepcion` y `condicion`.
+- `documentos` lista los adjuntos obligatorios de la operación y de la condición del partícipe; `presente` = hay un adjunto activo de ese tipo; `cubiertoPorRequisito` solo para los dos documentos de la reestructuración (el requisito validado del mismo código los cubre mientras crédito no retire la transición).
+- Una fila activa de la tabla que el código no evalúa sale `NO_EVALUADA` («pendiente de definición de crédito»): el FE puede ocultarla o mostrarla en gris. `EXCEPCION_CAPACIDAD` no sale como regla (es un parámetro); solo aparece, `NO_CUMPLE`, cuando la cuota pasa del tope.
+- La excepción del Comité (`POST /slpr/excepcion/{id}`) con la propiedad encendida: la registra un usuario de CUALQUIER nivel Comité de cualquier regla activa, y se rechaza si `excedeTopeExcepcion`.
