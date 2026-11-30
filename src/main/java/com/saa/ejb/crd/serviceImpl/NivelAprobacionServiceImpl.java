@@ -696,6 +696,20 @@ public class NivelAprobacionServiceImpl implements NivelAprobacionService {
     @Override
     public boolean usuarioEsDeNivelComite(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario)
             throws Throwable {
+        if (com.saa.ejb.crd.service.ReglaOtorgamiento.activa()) {
+            // Con saa.crd.reglasOtorgamiento: de comité = en CUALQUIER nivel marcado Comité de CUALQUIER regla activa (la solicitud chica cae en la regla del Jefe de Crédito).
+            java.util.List<Long> usuarios = new java.util.ArrayList<Long>();
+            for (com.saa.model.crd.ReglaAprobacionPrestamo regla : reglaDao.selectActivas()) {
+                for (ReglaAprobacionCompleta.Nivel nivel : armar(regla).getNiveles()) {
+                    if (nivel.isComite()) {
+                        for (ReglaAprobacionCompleta.UsuarioNivel habilitado : nivel.getUsuarios()) {
+                            usuarios.add(habilitado.getIdUsuario());
+                        }
+                    }
+                }
+            }
+            return com.saa.ejb.crd.service.ReglaOtorgamiento.usuarioEnAlgunNivelComite(idUsuario, usuarios);
+        }
         Resolucion resolucion = resolverSolicitud(solicitud, idTipoPrestamo);
         if (resolucion.sinReglasActivas || resolucion.error != null || resolucion.regla == null) {
             return false;

@@ -256,6 +256,15 @@ public class SolicitudPrestamoRest {
         return ejecutar(() -> solicitudService.resumen(fecha("desde", desde), fecha("hasta", hasta), idFilial, idProducto), Response.Status.OK);
     }
 
+    /** El resultado de las reglas de otorgamiento y de los documentos obligatorios de la solicitud (solo lectura; no guarda nada). */
+    @GET
+    @Path("/reglas/{id}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response reglas(@PathParam("id") Long id) {
+        System.out.println("LLEGA AL SERVICIO GET - SLPR reglas: " + id);
+        return ejecutar(() -> solicitudService.reglas(id), Response.Status.OK);
+    }
+
     /** El agregado de la pantalla del comité, en una sola llamada (solo lectura). */
     @GET
     @Path("/comite/{id}")

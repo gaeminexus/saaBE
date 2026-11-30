@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,13 +29,16 @@ import com.saa.ejb.crd.service.NivelAprobacionService;
 import com.saa.ejb.crd.service.PrestamoService;
 import com.saa.ejb.crd.service.ReglaAvaluoHipotecario;
 import com.saa.ejb.crd.service.ReglaComportamientoPago;
+import com.saa.ejb.crd.service.ReglaOtorgamiento;
 import com.saa.ejb.crd.service.ReglaSolicitud;
 import com.saa.ejb.crd.service.SaldoAporteService;
 import com.saa.ejb.crd.service.SolicitudPrestamoService;
 import com.saa.ejb.crd.service.SustitucionPrestamoService;
 import com.saa.ejb.crd.service.dto.CuotaProyectada;
 import com.saa.ejb.crd.service.dto.EstadoAprobacionPrestamo;
+import com.saa.ejb.crd.service.dto.ContextoReglas;
 import com.saa.ejb.crd.service.dto.EvaluacionOtorgamiento;
+import com.saa.ejb.crd.service.dto.ReglasSolicitud;
 import com.saa.ejb.crd.service.dto.ResultadoAprobacionPrestamo;
 import com.saa.ejb.crd.service.dto.ResultadoNivelAprobacion;
 import com.saa.ejb.crd.service.dto.SaldoPrestamoResumen;
@@ -136,6 +140,9 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
 
     @EJB
     private EvaluacionOtorgamientoService evaluacionOtorgamientoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.TipoAdjuntoDaoService tipoAdjuntoDaoService;
 
     @EJB
     private SustitucionPrestamoService sustitucionPrestamoService;
@@ -412,7 +419,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         r.idSolicitud = s.getCodigo();
         r.fecha = LocalDateTime.now();
         r.deudor = evaluacionOtorgamientoService.evaluar(s.getIdEntidad(), s.getMontoSolicitado(), cuotaUno, null,
-            s.getIdPrestamoOriginal(), codigoPetroDe(comoPrestamo));
+            s.getIdPrestamoOriginal(), codigoPetroDe(comoPrestamo), new ContextoReglas((int) operacionDe(s, comoPrestamo), s.getCodigo(), s.getPlazo()));
         // Literal g de la politica: la capacidad del garante se evalua solo cuando la solicitud tiene garante.
         for (GarantePrestamo g : garantesActivos(s.getCodigo())) {
             EvaluacionGarante eg = new EvaluacionGarante();
@@ -426,7 +433,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         }
         boolean sinRemuneracion = r.deudor.getRemuneracion() == null || r.deudor.getRemuneracion() <= 0.0;
         r.hayExcepcion = s.getExcepcionUsuario() != null;
-        r.impedimento = ReglaSolicitud.errorDeCapacidad(r.deudor.getMensajes(), sinRemuneracion, r.hayExcepcion);
+        r.impedimento = ReglaSolicitud.errorDeCapacidad(r.deudor.getMensajes(), sinRemuneracion, r.hayExcepcion, Boolean.TRUE.equals(r.deudor.getExcedeTopeExcepcion()));
         r.pasa = r.deudor.getMensajes().isEmpty() && !sinRemuneracion;
         s.setFotoDeudor(aJson(r.deudor));
         s.setFotoGarantes(aJson(r.garantes));
@@ -486,6 +493,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         List<String> faltan = ReglaSolicitud.faltantes((int) operacion, !detalleDao.selectBySolicitud(s.getCodigo()).isEmpty(),
             garantiaReal, s.getValorAsegurado(), requisitos, garantiaReal, hayInforme, s.getInformeLegalVigente(),
             s.getInformeLegalCubre());
+        faltan = conDocumentosObligatorios(faltan, s, operacion);
         exige(ReglaSolicitud.errorDeCompletitud(faltan));
 
         // Opcion A (saa.crd.reestructuracionSoloCapital): el monto no pasa del capital pendiente.
@@ -660,6 +668,10 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         }
         boolean esComite = nivelAprobacionService.usuarioEsDeNivelComite(s, tipoPrestamoId(productoDe(s)), idUsuario);
         exige(ReglaSolicitud.errorDeExcepcion(esComite, motivo));
+        if (ReglaOtorgamiento.activa()) {
+            EvaluacionOtorgamiento foto = desdeJson(s.getFotoDeudor(), EvaluacionOtorgamiento.class);
+            exige(ReglaSolicitud.errorDeExcepcionTope(foto != null && Boolean.TRUE.equals(foto.getExcedeTopeExcepcion())));
+        }
         s.setExcepcionUsuario(usuario);
         s.setExcepcionFecha(LocalDateTime.now());
         s.setExcepcionMotivo(truncar(motivo, 1000));
@@ -877,7 +889,8 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             pasa = foto.getMensajes().isEmpty() && foto.getRemuneracion() != null && foto.getRemuneracion() > 0.0;
         }
         boolean esComite = idUsuario != null && nivelAprobacionService.usuarioEsDeNivelComite(s, tipoPrestamoId(productoDe(s)), idUsuario);
-        e.setPuedeExcepcion(ReglaSolicitud.puedeExcepcion(esComite, s.getEstado(), pasa, s.getExcepcionUsuario() != null));
+        e.setPuedeExcepcion(ReglaSolicitud.puedeExcepcion(esComite, s.getEstado(), pasa, s.getExcepcionUsuario() != null,
+            foto != null && Boolean.TRUE.equals(foto.getExcedeTopeExcepcion())));
         return e;
     }
 
@@ -1132,6 +1145,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         long operacion = s.getOperacion() != null ? s.getOperacion() : ReglaSolicitud.OPERACION_NUEVO;
         List<String> faltan = ReglaSolicitud.faltantes((int) operacion, !t.cuotas.isEmpty(), gr.aplica, s.getValorAsegurado(), cumplidos,
             gr.aplica, gr.hayInformeLegal, s.getInformeLegalVigente(), s.getInformeLegalCubre());
+        faltan = conDocumentosObligatorios(faltan, s, operacion);
         if (faltan.isEmpty()) {
             c.alertas.add(new Alerta("COMPLETITUD", "VERDE", "La solicitud está completa."));
         } else {
@@ -1415,6 +1429,104 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             throw new IncomeException(CODIGO_NO_ENCONTRADA + ": no existe la solicitud " + id);
         }
         return s;
+    }
+
+    // ------------------------------------------------------------------ reglas de otorgamiento y documentos obligatorios (saa.crd.reglasOtorgamiento)
+
+    @Override
+    public ReglasSolicitud reglas(Long idSolicitud) throws Throwable {
+        exigeActiva();
+        System.out.println("SolicitudPrestamoService.reglas - solicitud: " + idSolicitud);
+        SolicitudPrestamo s = cargar(idSolicitud);
+        Prestamo comoPrestamo = comoPrestamo(s);
+        long operacion = operacionDe(s, comoPrestamo);
+        ReglasSolicitud r = new ReglasSolicitud();
+        r.idSolicitud = s.getCodigo();
+        r.activa = ReglaOtorgamiento.activa();
+        r.operacion = operacion;
+        r.operacionNombre = nombreOperacion(operacion);
+        if (!r.activa) {
+            return r;
+        }
+        Double cuotaUno = null;
+        for (SolicitudDetalle d : detalleDao.selectBySolicitud(s.getCodigo())) {
+            if (d.getNumeroCuota() != null && d.getNumeroCuota() == 1.0) {
+                cuotaUno = d.getTotal() != null ? d.getTotal() : nvl(d.getCapital()) + nvl(d.getInteres()) + nvl(d.getDesgravamen()) + nvl(d.getOtros());
+            }
+        }
+        EvaluacionOtorgamiento ev = evaluacionOtorgamientoService.evaluar(s.getIdEntidad(), s.getMontoSolicitado(), cuotaUno, null,
+            s.getIdPrestamoOriginal(), codigoPetroDe(comoPrestamo), new ContextoReglas((int) operacion, s.getCodigo(), s.getPlazo()));
+        r.condicion = ev.getCondicion();
+        r.reglas = ev.getReglas();
+        r.mensajes = ev.getMensajes();
+        r.avisos = ev.getAvisos();
+        r.excedeTopeExcepcion = Boolean.TRUE.equals(ev.getExcedeTopeExcepcion());
+        List<ReglaOtorgamiento.Documento> obligatorios = documentosObligatorios();
+        Set<Long> presentes = tiposAdjuntoPresentes(s);
+        Set<String> requisitos = requisitosValidadosPorCodigo(s);
+        for (ReglaOtorgamiento.Documento d : obligatorios) {
+            if (!d.obligatorioEn((int) operacion) || !d.aplicaA(ev.getCondicion())) {
+                continue;
+            }
+            ReglasSolicitud.DocumentoObligatorio o = new ReglasSolicitud.DocumentoObligatorio();
+            o.idTipoAdjunto = d.id;
+            o.codigo = d.codigo;
+            o.nombre = d.nombre;
+            o.presente = presentes.contains(d.id);
+            o.cubiertoPorRequisito = !o.presente && ReglaOtorgamiento.cubiertoPorRequisito(d, requisitos);
+            r.documentos.add(o);
+        }
+        r.documentosFaltantes = ReglaOtorgamiento.documentosFaltantes((int) operacion, ev.getCondicion(), obligatorios, presentes, requisitos);
+        return r;
+    }
+
+    /**
+     * Con {@code saa.crd.reglasOtorgamiento}: los dos requisitos de la reestructuración dejan de exigirse por nombre y entran los adjuntos obligatorios de la operación
+     * (según la condición del partícipe); apagada, la lista queda igual.
+     */
+    private List<String> conDocumentosObligatorios(List<String> faltan, SolicitudPrestamo s, long operacion) throws Throwable {
+        if (!ReglaOtorgamiento.activa()) {
+            return faltan;
+        }
+        List<String> resultado = new ArrayList<String>(ReglaOtorgamiento.sinRequisitosPorNombre(faltan));
+        Entidad e = s.getIdEntidad() != null ? entidadDaoService.find(new Entidad(), s.getIdEntidad()) : null;
+        String condicion = e != null ? ReglaSolicitud.condicionParticipe(e.getIdEstado()) : null;
+        resultado.addAll(ReglaOtorgamiento.documentosFaltantes((int) operacion, condicion, documentosObligatorios(), tiposAdjuntoPresentes(s), requisitosValidadosPorCodigo(s)));
+        return resultado;
+    }
+
+    private List<ReglaOtorgamiento.Documento> documentosObligatorios() throws Throwable {
+        List<ReglaOtorgamiento.Documento> lista = new ArrayList<ReglaOtorgamiento.Documento>();
+        for (com.saa.model.crd.TipoAdjunto ta : tipoAdjuntoDaoService.selectObligatorios()) {
+            lista.add(new ReglaOtorgamiento.Documento(ta.getCodigo(), ta.getCodigoAlterno(), ta.getNombre(), un(ta.getObligatorioNuevo()), un(ta.getObligatorioNovacion()),
+                un(ta.getObligatorioReestructuracion()), ta.getAplicacion()));
+        }
+        return lista;
+    }
+
+    private static boolean un(Long marca) {
+        return marca != null && marca == 1L;
+    }
+
+    private Set<Long> tiposAdjuntoPresentes(SolicitudPrestamo s) throws Throwable {
+        Set<Long> ids = new java.util.HashSet<Long>();
+        for (Adjunto a : solicitudDao.selectAdjuntos(s.getCodigo())) {
+            if (a.getTipoAdjunto() != null && (a.getEstado() == null || a.getEstado() == Estado.ACTIVO)) {
+                ids.add(a.getTipoAdjunto().getCodigo());
+            }
+        }
+        return ids;
+    }
+
+    private Set<String> requisitosValidadosPorCodigo(SolicitudPrestamo s) throws Throwable {
+        Set<String> codigos = new java.util.HashSet<String>();
+        for (RequisitosPrestamo r : solicitudDao.selectRequisitos(s.getCodigo())) {
+            if (r.getValidado() != null && r.getValidado() == 1L && r.getTipoRequisito() != null && r.getTipoRequisito().getCodigoAlterno() != null
+                    && (r.getEstado() == null || r.getEstado() == Estado.ACTIVO)) {
+                codigos.add(r.getTipoRequisito().getCodigoAlterno().trim().toUpperCase());
+            }
+        }
+        return codigos;
     }
 
     private Producto productoDe(SolicitudPrestamo s) throws Throwable {

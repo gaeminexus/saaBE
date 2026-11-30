@@ -85,6 +85,12 @@ public interface SolicitudPrestamoService extends EntityService<SolicitudPrestam
     /** Dashboard: conteos por estado, montos y tiempos desde SLEV, en [desde, hasta]. */
     ResumenSolicitudes resumen(LocalDate desde, LocalDate hasta, Long idFilial, Long idProducto) throws Throwable;
 
+    /**
+     * El resultado de las reglas de otorgamiento (CRD.TPRQ) y de los documentos obligatorios (CRD.TPDJ) de la solicitud, calculado en el momento (no guarda nada).
+     * Con {@code saa.crd.reglasOtorgamiento} apagada: {@code activa = false} y listas vacías.
+     */
+    com.saa.ejb.crd.service.dto.ReglasSolicitud reglas(Long idSolicitud) throws Throwable;
+
     /** El agregado de la pantalla del comité (solo lectura). */
     ComiteSolicitud comite(Long idSolicitud, Long idUsuario) throws Throwable;
 

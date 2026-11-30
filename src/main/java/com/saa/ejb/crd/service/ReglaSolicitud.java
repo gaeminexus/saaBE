@@ -170,6 +170,22 @@ public final class ReglaSolicitud {
         return CODIGO_CAPACIDAD + ": " + detalle + ". Solo avanza con una excepción de un usuario del nivel Comité.";
     }
 
+    /**
+     * Igual que {@link #errorDeCapacidad(List, boolean, boolean)} y, con {@code saa.crd.reglasOtorgamiento}, la cuota que pasa del tope de la excepción
+     * (EXCEPCION_CAPACIDAD, % de la remuneración fija) NO se salva con la excepción del Comité: bloquea siempre.
+     */
+    public static String errorDeCapacidad(List<String> mensajes, boolean sinRemuneracion, boolean hayExcepcion, boolean excedeTopeExcepcion) {
+        if (excedeTopeExcepcion && mensajes != null && !mensajes.isEmpty()) {
+            return CODIGO_CAPACIDAD + ": " + String.join(" ", mensajes) + ". La cuota pasa del tope que admite excepción: ni el Comité la salva.";
+        }
+        return errorDeCapacidad(mensajes, sinRemuneracion, hayExcepcion);
+    }
+
+    /** El motivo por el que la excepción no se puede registrar porque la cuota pasa del tope; {@code null} si se puede. */
+    public static String errorDeExcepcionTope(boolean excedeTopeExcepcion) {
+        return excedeTopeExcepcion ? CODIGO_CAPACIDAD + ": la cuota pasa del tope que admite excepción; ni el Comité la salva." : null;
+    }
+
     // ------------------------------------------------------------------ completitud
 
     /**
@@ -337,6 +353,10 @@ public final class ReglaSolicitud {
      * ¿Se muestra el botón de la excepción de capacidad? El usuario es de un nivel Comité, la solicitud admite excepción (INGRESADA, EN_APROBACION o DEVUELTA),
      * la evaluación guardada NO pasa ({@code null} = nunca se evaluó: no se puede saber, no se muestra) y todavía no hay una excepción registrada.
      */
+    public static boolean puedeExcepcion(boolean usuarioEsComite, Long estadoSolicitud, Boolean evaluacionPasa, boolean hayExcepcion, boolean excedeTopeExcepcion) {
+        return !excedeTopeExcepcion && puedeExcepcion(usuarioEsComite, estadoSolicitud, evaluacionPasa, hayExcepcion);
+    }
+
     public static boolean puedeExcepcion(boolean usuarioEsComite, Long estadoSolicitud, Boolean evaluacionPasa, boolean hayExcepcion) {
         boolean admite = estadoSolicitud != null && (estadoSolicitud == 1L || estadoSolicitud == 2L || estadoSolicitud == 3L);
         return usuarioEsComite && admite && evaluacionPasa != null && !evaluacionPasa && !hayExcepcion;
