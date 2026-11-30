@@ -160,6 +160,25 @@ public class ReglasOtorgamientoPruebas {
         verifica("la excepcion no se puede registrar sobre el tope", ReglaSolicitud.errorDeExcepcionTope(true) != null && ReglaSolicitud.errorDeExcepcionTope(false) == null);
         verifica("puedeExcepcion: sobre el tope no se muestra el boton", !ReglaSolicitud.puedeExcepcion(true, 2L, false, false, true) && ReglaSolicitud.puedeExcepcion(true, 2L, false, false, false));
 
+        // ---- TPDJ: las columnas NOT NULL del 438 nunca viajan en null (ORA-01400)
+        com.saa.model.crd.TipoAdjunto nuevoTipo = new com.saa.model.crd.TipoAdjunto();
+        verifica("un TipoAdjunto nuevo ya trae 0/0/0 y T", nuevoTipo.getObligatorioNuevo() == 0L && nuevoTipo.getObligatorioNovacion() == 0L && nuevoTipo.getObligatorioReestructuracion() == 0L && "T".equals(nuevoTipo.getAplicacion()));
+        nuevoTipo.setObligatorioNuevo(null);
+        nuevoTipo.setObligatorioNovacion(null);
+        nuevoTipo.setObligatorioReestructuracion(null);
+        nuevoTipo.setAplicacion(null);
+        nuevoTipo.normalizar();
+        verifica("un JSON con null explicito se normaliza a 0/0/0 y T", nuevoTipo.getObligatorioNuevo() == 0L && nuevoTipo.getObligatorioNovacion() == 0L && nuevoTipo.getObligatorioReestructuracion() == 0L && "T".equals(nuevoTipo.getAplicacion()));
+        nuevoTipo.setAplicacion("  ");
+        nuevoTipo.normalizar();
+        verifica("la aplicacion en blanco es T", "T".equals(nuevoTipo.getAplicacion()));
+        nuevoTipo.setObligatorioNuevo(1L);
+        nuevoTipo.setAplicacion("J");
+        nuevoTipo.normalizar();
+        verifica("los valores puestos no se pisan", nuevoTipo.getObligatorioNuevo() == 1L && "J".equals(nuevoTipo.getAplicacion()));
+        com.saa.model.crd.TipoRequisitoPrestamo requisito = new com.saa.model.crd.TipoRequisitoPrestamo();
+        verifica("TPRQCDAL es opcional: un requisito sin codigo alterno es valido", requisito.getCodigoAlterno() == null);
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);
