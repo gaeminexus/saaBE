@@ -1,0 +1,35 @@
+package com.saa.ejb.crd.service.dto;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Respuesta de {@code GET /slpr/reglas/{id}}: el resultado de las reglas de otorgamiento y de los documentos obligatorios de una solicitud. No guarda nada. */
+public class ReglasSolicitud {
+
+    public Long idSolicitud;
+    /** {@code false} = {@code saa.crd.reglasOtorgamiento} apagada: no hay reglas ni documentos por marca (la solicitud sigue como siempre). */
+    public boolean activa;
+    public Long operacion;
+    public String operacionNombre;
+    public String condicion;
+    public List<ResultadoRegla> reglas = new ArrayList<ResultadoRegla>();
+    /** Lo que bloquea (los mensajes de la evaluación: capacidad, cupo y reglas incumplidas). Vacío = pasa. */
+    public List<String> mensajes = new ArrayList<String>();
+    /** Lo que no bloquea (una regla que no se pudo medir por falta de un dato). */
+    public List<String> avisos = new ArrayList<String>();
+    /** {@code true} = la capacidad no alcanza y la cuota pasa del tope que admite excepción: ni el Comité la salva. */
+    public boolean excedeTopeExcepcion;
+    /** Lo que falta de los documentos obligatorios (texto listo para mostrar). */
+    public List<String> documentosFaltantes = new ArrayList<String>();
+    public List<DocumentoObligatorio> documentos = new ArrayList<DocumentoObligatorio>();
+
+    public static class DocumentoObligatorio {
+        public Long idTipoAdjunto;
+        public String codigo;
+        public String nombre;
+        /** Hay un adjunto activo de este tipo en la solicitud. */
+        public boolean presente;
+        /** Para «SOLICITUD FIRMADA» y «DOCUMENTO DE LA CAUSA»: cubierto por el requisito validado del mismo código (transición, Q16). */
+        public boolean cubiertoPorRequisito;
+    }
+}

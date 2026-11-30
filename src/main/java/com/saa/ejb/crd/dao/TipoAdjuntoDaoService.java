@@ -21,4 +21,7 @@ public interface TipoAdjuntoDaoService extends EntityDao<TipoAdjunto> {
      * @throws Throwable Si ocurre un error
      */
     List<TipoAdjunto> selectByNombre(String nombre) throws Throwable;
+
+    /** Los tipos ACTIVOS con alguna marca de obligatorio (TPDJOBNV, TPDJOBNC o TPDJOBRS en 1). Necesita el script 438. */
+    List<TipoAdjunto> selectObligatorios() throws Throwable;
 }

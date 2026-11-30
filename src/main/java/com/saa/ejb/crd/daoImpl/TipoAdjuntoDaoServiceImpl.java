@@ -30,4 +30,11 @@ public class TipoAdjuntoDaoServiceImpl extends EntityDaoImpl<TipoAdjunto> implem
         query.setParameter("activo", (long) Estado.ACTIVO);
         return query.getResultList();
     }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public List<TipoAdjunto> selectObligatorios() throws Throwable {
+        return em.createQuery("select t from TipoAdjunto t where t.estado = :activo and (t.obligatorioNuevo = 1 or t.obligatorioNovacion = 1 or t.obligatorioReestructuracion = 1) order by t.codigo")
+            .setParameter("activo", (long) Estado.ACTIVO).getResultList();
+    }
 }

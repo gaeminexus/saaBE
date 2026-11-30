@@ -47,6 +47,31 @@ public class TipoAdjunto implements Serializable {
     @Column(name = "TPDJIDST")
     private Long estado;
 
+    /** Código alterno (TPDJCDAL, script 438). */
+    @Basic
+    @Column(name = "TPDJCDAL", length = 40)
+    private String codigoAlterno;
+
+    /** Obligatorio en el préstamo nuevo (TPDJOBNV): 1 sí, 0 no. */
+    @Basic
+    @Column(name = "TPDJOBNV")
+    private Long obligatorioNuevo;
+
+    /** Obligatorio en la novación (TPDJOBNC): 1 sí, 0 no. */
+    @Basic
+    @Column(name = "TPDJOBNC")
+    private Long obligatorioNovacion;
+
+    /** Obligatorio en la reestructuración (TPDJOBRS): 1 sí, 0 no. */
+    @Basic
+    @Column(name = "TPDJOBRS")
+    private Long obligatorioReestructuracion;
+
+    /** A quién se exige (TPDJAPLC, script 438): A = activo, J = jubilado, T = todos. */
+    @Basic
+    @Column(name = "TPDJAPLC", length = 1)
+    private String aplicacion;
+
     // ============================================================
     // Getters y Setters
     // ============================================================
@@ -98,5 +123,15 @@ public class TipoAdjunto implements Serializable {
     public void setEstado(Long estado) {
         this.estado = estado;
     }
-}
 
+    public String getCodigoAlterno() { return codigoAlterno; }
+    public void setCodigoAlterno(String codigoAlterno) { this.codigoAlterno = codigoAlterno; }
+    public Long getObligatorioNuevo() { return obligatorioNuevo; }
+    public void setObligatorioNuevo(Long obligatorioNuevo) { this.obligatorioNuevo = obligatorioNuevo; }
+    public Long getObligatorioNovacion() { return obligatorioNovacion; }
+    public void setObligatorioNovacion(Long obligatorioNovacion) { this.obligatorioNovacion = obligatorioNovacion; }
+    public Long getObligatorioReestructuracion() { return obligatorioReestructuracion; }
+    public void setObligatorioReestructuracion(Long obligatorioReestructuracion) { this.obligatorioReestructuracion = obligatorioReestructuracion; }
+    public String getAplicacion() { return aplicacion; }
+    public void setAplicacion(String aplicacion) { this.aplicacion = aplicacion; }
+}

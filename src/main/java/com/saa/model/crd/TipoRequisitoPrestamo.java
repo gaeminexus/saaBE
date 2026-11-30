@@ -54,6 +54,13 @@ public class TipoRequisitoPrestamo implements Serializable {
     @Column(name = "TPRQESTD")
     private Long estado;
 
+    /**
+     * Código alterno de la regla de otorgamiento (TPRQCDAL, script 438). El código busca cada regla por este valor, nunca por el nombre.
+     */
+    @Basic
+    @Column(name = "TPRQCDAL", length = 40)
+    private String codigoAlterno;
+
     // ============================================================
     // Getters y Setters
     // ============================================================
@@ -89,5 +96,12 @@ public class TipoRequisitoPrestamo implements Serializable {
     public void setEstado(Long estado) {
         this.estado = estado;
     }
-}
 
+    public String getCodigoAlterno() {
+        return codigoAlterno;
+    }
+
+    public void setCodigoAlterno(String codigoAlterno) {
+        this.codigoAlterno = codigoAlterno;
+    }
+}
