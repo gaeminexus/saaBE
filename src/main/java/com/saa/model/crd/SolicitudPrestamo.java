@@ -409,4 +409,11 @@ public class SolicitudPrestamo implements Serializable {
 
     public String getNombreNivelPendiente() { return nombreNivelPendiente; }
     public void setNombreNivelPendiente(String nombreNivelPendiente) { this.nombreNivelPendiente = nombreNivelPendiente; }
+
+    /** Solo en la bandeja: {@code true} si el nivel pendiente es el de comite; nulo si no hay nivel pendiente. No se guarda. */
+    @jakarta.persistence.Transient
+    private Boolean nivelPendienteEsComite;
+
+    public Boolean getNivelPendienteEsComite() { return nivelPendienteEsComite; }
+    public void setNivelPendienteEsComite(Boolean nivelPendienteEsComite) { this.nivelPendienteEsComite = nivelPendienteEsComite; }
 }

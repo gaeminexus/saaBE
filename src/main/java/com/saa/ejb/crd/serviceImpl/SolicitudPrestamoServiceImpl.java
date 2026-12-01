@@ -928,6 +928,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
                     for (EstadoAprobacionPrestamo.NivelEstado ne : e.getNiveles()) {
                         if (e.getNivelPendiente().equals(ne.getOrden())) {
                             s.setNombreNivelPendiente(ne.getNombre());
+                            s.setNivelPendienteEsComite(Boolean.valueOf(ne.isEsComite()));
                         }
                     }
                 }
