@@ -58,7 +58,7 @@ public class TipoRequisitoPrestamo implements Serializable {
      * Código alterno de la regla de otorgamiento (TPRQCDAL, script 438). El código busca cada regla por este valor, nunca por el nombre.
      */
     @Basic
-    @Column(name = "TPRQCDAL", length = 40)
+    @Column(name = "TPRQCDAL", length = 60)
     private String codigoAlterno;
 
     // ============================================================

@@ -51,7 +51,7 @@ public class TipoAdjunto implements Serializable {
 
     /** Código alterno (TPDJCDAL, script 438). */
     @Basic
-    @Column(name = "TPDJCDAL", length = 40)
+    @Column(name = "TPDJCDAL", length = 60)
     private String codigoAlterno;
 
     /** Obligatorio en el préstamo nuevo (TPDJOBNV): 1 sí, 0 no. */
