@@ -11,7 +11,7 @@ Tablas nuevas `CNT.CCSS` y `CNT.CCIV` y una columna de centro de costo en las ca
 | `saa.cxp.ivaPorCentroCosto` | Si el centro + tarifa tienen cuenta (CNT.CCIV), el IVA va a esa cuenta; si no, a la de PGS.TSRI tabla 17 como hoy. |
 
 Apagadas, todo se comporta como antes. Centro sin códigos configurados = comportamiento de hoy (sustento automático).
-`GET /rest/cnct/activas` → `{"sustentoPorCentro": true|false, "ivaPorCentro": true|false}`: la pantalla muestra u oculta el selector de sustento con eso.
+`GET /rest/ccsi/activas` → `{"sustentoPorCentro": true|false, "ivaPorCentro": true|false}`: la pantalla muestra u oculta el selector de sustento con eso.
 
 ## 1. Registrar documentos: dos campos nuevos en la cabecera
 
@@ -43,7 +43,7 @@ El sustento guardado es el que usa el ATS (`GeneradorAtsServiceImpl` toma el gua
 
 ## 2. Sustentos permitidos para un centro
 
-`GET /rest/cnct/sustentosPermitidos/{idCentroCosto}?conIva=true`
+`GET /rest/ccsi/sustentosPermitidos/{idCentroCosto}?conIva=true`
 
 ```json
 {
@@ -62,17 +62,17 @@ El sustento guardado es el que usa el ATS (`GeneradorAtsServiceImpl` toma el gua
 - `automatico` aquí es la regla base (IVA + centro con crédito, rubro 251). La excepción por grupo de producto (activo fijo, inventario, reembolso) necesita las líneas del documento y no entra en este GET.
 - `conIva=false` para un documento sin IVA (el automático es `02`).
 
-## 3. Configuración por centro (CRUD) — `/rest/cnct`
+## 3. Configuración por centro (CRUD) — `/rest/ccsi`
 
 Sustentos permitidos (`CNT.CCSS`):
-- `GET /rest/cnct/sustentos/{idCentroCosto}` → `[ {"codigo":1,"idCentroCosto":12,"codigoSustento":"01","estado":1} ]`
-- `POST /rest/cnct/sustentos` body `{"idCentroCosto":12,"codigoSustento":"06","estado":1}` (con `codigo` actualiza; sin él crea). 400 si el centro no existe, el código no es vigente o ya está configurado.
-- `DELETE /rest/cnct/sustentos/{id}` → `{"eliminado":true}`
+- `GET /rest/ccsi/sustentos/{idCentroCosto}` → `[ {"codigo":1,"idCentroCosto":12,"codigoSustento":"01","estado":1} ]`
+- `POST /rest/ccsi/sustentos` body `{"idCentroCosto":12,"codigoSustento":"06","estado":1}` (con `codigo` actualiza; sin él crea). 400 si el centro no existe, el código no es vigente o ya está configurado.
+- `DELETE /rest/ccsi/sustentos/{id}` → `{"eliminado":true}`
 
 Cuenta del IVA por tarifa (`CNT.CCIV`):
-- `GET /rest/cnct/iva/{idCentroCosto}` → `[ {"codigo":1,"idCentroCosto":12,"codigoIva":"4","idPlanCuenta":345,"estado":1} ]`
-- `POST /rest/cnct/iva` body `{"idCentroCosto":12,"codigoIva":"4","idPlanCuenta":345,"estado":1}`. `codigoIva` es el código de la tabla 17 del SRI (el mismo que `PGS.TSRI.CODIGO` con `LSRI.TABLA='17'`). 400 si falta algo, no existe el centro o la cuenta, o ya hay cuenta para esa tarifa.
-- `DELETE /rest/cnct/iva/{id}`
+- `GET /rest/ccsi/iva/{idCentroCosto}` → `[ {"codigo":1,"idCentroCosto":12,"codigoIva":"4","idPlanCuenta":345,"estado":1} ]`
+- `POST /rest/ccsi/iva` body `{"idCentroCosto":12,"codigoIva":"4","idPlanCuenta":345,"estado":1}`. `codigoIva` es el código de la tabla 17 del SRI (el mismo que `PGS.TSRI.CODIGO` con `LSRI.TABLA='17'`). 400 si falta algo, no existe el centro o la cuenta, o ya hay cuenta para esa tarifa.
+- `DELETE /rest/ccsi/iva/{id}`
 
 Con `saa.cxp.ivaPorCentroCosto` encendida: si para el centro del documento (el de la cabecera o, si no tiene, el del registro en curso) y la tarifa hay cuenta activa, el IVA va a ella; si no, a la de `PGS.TSRI` tabla 17. Aplica a factura, nota de venta manual, reembolso, NC, ND y liquidación (los seis cálculos de IVA del asiento).
 
@@ -86,4 +86,4 @@ Con `saa.cxp.ivaPorCentroCosto` encendida: si para el centro del documento (el d
 ## 5. Despliegue
 1. Correr `crd/sql/440` (antes del EAR: las cuatro cabeceras mapean la columna nueva aunque las propiedades estén apagadas).
 2. Desplegar el EAR (propiedades apagadas: nada cambia).
-3. Contabilidad carga la configuración por centro (`/rest/cnct` o INSERT) y se encienden `saa.cxp.sustentoPorCentroCosto` y/o `saa.cxp.ivaPorCentroCosto`.
+3. Contabilidad carga la configuración por centro (`/rest/ccsi` o INSERT) y se encienden `saa.cxp.sustentoPorCentroCosto` y/o `saa.cxp.ivaPorCentroCosto`.

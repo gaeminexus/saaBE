@@ -23,9 +23,9 @@ import jakarta.ws.rs.core.Response;
 
 /**
  * Configuracion tributaria del centro de costo en compras. Contrato: docs/logica-negocio/cxp/API-CENTRO-COSTO-SUSTENTO-IVA.md.
- * URL base: /rest/cnct.
+ * URL base: /rest/ccsi.
  */
-@Path("cnct")
+@Path("ccsi")
 public class CentroCostoTributarioRest {
 
     @EJB
