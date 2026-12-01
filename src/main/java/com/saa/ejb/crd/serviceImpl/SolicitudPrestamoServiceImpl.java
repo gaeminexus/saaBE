@@ -466,6 +466,10 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         SolicitudPrestamo s = cargar(idSolicitud);
         exige(ReglaSolicitud.errorDeTransicion(s.getEstado(), EstadoSolicitud.EN_APROBACION));
         validarParaAvanzar(s, idUsuario);
+        // saa.crd.comitePorMarca: los requisitos y adjuntos solo se editan INGRESADA o DEVUELTA (con aprobaciones aun vigentes si vino devuelta), asi que el
+        // reenvio es el momento de volver a rutear. Con una condicion del comite abierta no se re-rutea: el reenvio solo vuelve al comite.
+        int reiniciadas = sesionComiteService.condicionAbierta(s.getCodigo()) == null
+            ? nivelAprobacionService.reenrutarPorComite(s, tipoPrestamoId(productoDe(s))) : 0;
         exigeSoloComiteSiHayCondicion(s);
         Long anterior = s.getEstado();
         s.setEstado(Long.valueOf(EstadoSolicitud.EN_APROBACION));
@@ -474,7 +478,8 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         s.setFechaEnvio(LocalDateTime.now());
         s.setMotivoDecision(null);
         s = solicitudDao.save(s, s.getCodigo());
-        evento(s, usuario, "ENVIO", anterior, s.getEstado(), null, null, null);
+        evento(s, usuario, "ENVIO", anterior, s.getEstado(), null, null,
+            reiniciadas > 0 ? "Pasa a la regla de comite; se reiniciaron " + reiniciadas + " aprobaciones" : null);
         return s;
     }
 
