@@ -130,6 +130,13 @@ public class SesionComiteServiceImpl implements SesionComiteService {
                 .setParameter("s", idSesion).getResultList();
     }
 
+    private static String nombreConfirmacion(Long confirmacion) {
+        if (confirmacion == null) {
+            return null;
+        }
+        return confirmacion.longValue() == ReglaSesionComite.CONFIRMADA ? "CONFIRMADA" : "NO ACEPTADA";
+    }
+
     private FilaSesion fila(SesionComiteSolicitud a) {
         FilaSesion f = new FilaSesion();
         f.idAsignacion = a.getCodigo();
@@ -140,6 +147,13 @@ public class SesionComiteServiceImpl implements SesionComiteService {
         f.razon = a.getRazon();
         f.usuarioResolucion = a.getUsuarioResolucion();
         f.fechaResolucion = a.getFechaResolucion();
+        f.montoMaximo = a.getMontoMaximo();
+        f.cuotaMaxima = a.getCuotaMaxima();
+        f.montoOriginal = a.getMontoOriginal();
+        f.cuotaOriginal = a.getCuotaOriginal();
+        f.confirmacion = a.getConfirmacion();
+        f.confirmacionNombre = nombreConfirmacion(a.getConfirmacion());
+        f.condicionAbierta = ReglaSesionComite.condicionAbierta(a.getResolucion(), a.getConfirmacion());
         SolicitudPrestamo s = em.find(SolicitudPrestamo.class, a.getIdSolicitud());
         if (s != null) {
             f.idEntidad = s.getIdEntidad();
@@ -192,6 +206,11 @@ public class SesionComiteServiceImpl implements SesionComiteService {
         if (idSolicitud == null || em.find(SolicitudPrestamo.class, idSolicitud) == null) {
             throw error(ReglaSesionComite.CODIGO + ": no existe la solicitud " + idSolicitud + ".");
         }
+        SesionComiteSolicitud conCondicion = condicionAbierta(idSolicitud);
+        if (conCondicion != null) {
+            throw error(ReglaSesionComite.CODIGO + ": la solicitud " + idSolicitud + " tiene una condicion abierta en la sesion " + cargar(conCondicion.getIdSesion()).getNumero()
+                + "; se confirma desde esa sesion, no se asigna a otra.");
+        }
         if (!solicitudPrestamoService.pendienteEnComite(idSolicitud)) {
             throw error(ReglaSesionComite.CODIGO + ": la solicitud " + idSolicitud + " no esta pendiente en el nivel de comite.");
         }
@@ -242,6 +261,12 @@ public class SesionComiteServiceImpl implements SesionComiteService {
     @Override
     public ResultadoResolucion resolver(Long idSesion, Long idSolicitud, Long resolucion, String razon, String usuario, Long idEmpresa,
             LocalDate fechaContable) throws Throwable {
+        return resolver(idSesion, idSolicitud, resolucion, razon, null, null, usuario, idEmpresa, fechaContable);
+    }
+
+    @Override
+    public ResultadoResolucion resolver(Long idSesion, Long idSolicitud, Long resolucion, String razon, Double montoMaximo, Double cuotaMaxima, String usuario,
+            Long idEmpresa, LocalDate fechaContable) throws Throwable {
         System.out.println("SesionComiteService.resolver - sesion: " + idSesion + " - solicitud: " + idSolicitud + " - resolucion: " + resolucion);
         SesionComite s = cargar(idSesion);
         exige(ReglaSesionComite.errorSiCerrada(s.getEstado()));
@@ -251,6 +276,10 @@ public class SesionComiteServiceImpl implements SesionComiteService {
                     + ReglaSesionComite.nombreResolucion(a.getResolucion()) + ").");
         }
         exige(ReglaSesionComite.errorDeResolucion(resolucion, razon));
+        boolean conCondiciones = resolucion.longValue() == ReglaSesionComite.APROBADO_CON_CONDICIONES;
+        if (conCondiciones) {
+            exige(ReglaSesionComite.errorDeMaximos(montoMaximo, cuotaMaxima));
+        }
         String texto = limpio(razon);
         ResultadoResolucion r = new ResultadoResolucion();
         r.idSolicitud = idSolicitud;
@@ -259,6 +288,16 @@ public class SesionComiteServiceImpl implements SesionComiteService {
         if (resolucion.longValue() == ReglaSesionComite.NEGADO) {
             solicitudPrestamoService.rechazar(idSolicitud, usuario, texto, s.getNumero(), s.getFecha());
             r.mensaje = "Solicitud negada en la sesion " + s.getNumero() + ".";
+        } else if (conCondiciones) {
+            // Aprobado con condiciones NO aprueba: devuelve la solicitud a la asesora con la condicion (sin reiniciar los niveles anteriores).
+            SolicitudPrestamo sl = em.find(SolicitudPrestamo.class, idSolicitud);
+            a.setMontoOriginal(sl != null ? sl.getMontoSolicitado() : null);
+            a.setCuotaOriginal(sl != null ? sl.getValorCuota() : null);
+            a.setMontoMaximo(montoMaximo);
+            a.setCuotaMaxima(cuotaMaxima);
+            solicitudPrestamoService.devolverPorCondiciones(idSolicitud, usuario, texto, s.getNumero(), s.getFecha());
+            r.condicionAbierta = true;
+            r.mensaje = "Devuelta a la asesora con la condicion; al ajustarla y reenviarla vuelve al comite y se confirma desde esta sesion (" + s.getNumero() + ").";
         } else {
             String observacion = texto != null ? texto : "Aprobado en la sesion " + s.getNumero();
             ResultadoAprobacionSolicitud ap = solicitudPrestamoService.aprobar(idSolicitud, usuario, observacion, s.getNumero(), s.getFecha(),
@@ -274,6 +313,73 @@ public class SesionComiteServiceImpl implements SesionComiteService {
         em.merge(a);
         r.ok = true;
         return r;
+    }
+
+    @Override
+    public ResultadoResolucion confirmar(Long idSesion, Long idSolicitud, String observacion, String usuario, Long idEmpresa, LocalDate fechaContable) throws Throwable {
+        System.out.println("SesionComiteService.confirmar - sesion: " + idSesion + " - solicitud: " + idSolicitud);
+        SesionComite s = cargar(idSesion); // la sesion puede estar cerrada: la confirmacion es de la sesion original
+        SesionComiteSolicitud a = asignacion(idSesion, idSolicitud);
+        exige(ReglaSesionComite.errorDeConfirmacion(a.getResolucion(), a.getConfirmacion()));
+        String texto = limpio(observacion);
+        ResultadoAprobacionSolicitud ap = solicitudPrestamoService.confirmarCondicion(idSolicitud, usuario,
+                texto != null ? texto : "Condicion aceptada y confirmada en la sesion " + s.getNumero(), s.getNumero(), s.getFecha(), idEmpresa, fechaContable);
+        a.setConfirmacion(ReglaSesionComite.CONFIRMADA);
+        a.setUsuarioConfirmacion(usuario);
+        a.setFechaConfirmacion(LocalDateTime.now());
+        em.merge(a);
+        ResultadoResolucion r = new ResultadoResolucion();
+        r.idSolicitud = idSolicitud;
+        r.resolucion = a.getResolucion();
+        r.resolucionNombre = ReglaSesionComite.nombreResolucion(a.getResolucion());
+        r.aprobacionCompleta = ap.aprobacionCompleta;
+        r.idPrestamo = ap.idPrestamo;
+        r.mensaje = ap.mensaje != null ? ap.mensaje : "Condicion confirmada con el acta " + s.getNumero() + ".";
+        r.ok = true;
+        return r;
+    }
+
+    @Override
+    public ResultadoResolucion noAceptada(Long idSesion, Long idSolicitud, String accion, String razon, String usuario) throws Throwable {
+        System.out.println("SesionComiteService.noAceptada - sesion: " + idSesion + " - solicitud: " + idSolicitud + " - accion: " + accion);
+        SesionComite s = cargar(idSesion);
+        SesionComiteSolicitud a = asignacion(idSesion, idSolicitud);
+        exige(ReglaSesionComite.errorDeConfirmacion(a.getResolucion(), a.getConfirmacion()));
+        String texto = limpio(razon);
+        if (texto == null) {
+            throw error(ReglaSesionComite.CODIGO + ": indique la razon por la que el cliente no acepto la condicion.");
+        }
+        String que = accion != null ? accion.trim().toUpperCase() : "";
+        if ("NEGAR".equals(que)) {
+            solicitudPrestamoService.rechazar(idSolicitud, usuario, texto, s.getNumero(), s.getFecha());
+        } else if ("DESISTIR".equals(que)) {
+            solicitudPrestamoService.desistir(idSolicitud, usuario, texto);
+        } else {
+            throw error(ReglaSesionComite.CODIGO + ": la accion debe ser NEGAR o DESISTIR.");
+        }
+        a.setConfirmacion(ReglaSesionComite.NO_ACEPTADA);
+        a.setUsuarioConfirmacion(usuario);
+        a.setFechaConfirmacion(LocalDateTime.now());
+        a.setRazonConfirmacion(texto);
+        em.merge(a);
+        ResultadoResolucion r = new ResultadoResolucion();
+        r.idSolicitud = idSolicitud;
+        r.resolucion = a.getResolucion();
+        r.resolucionNombre = ReglaSesionComite.nombreResolucion(a.getResolucion());
+        r.ok = true;
+        r.mensaje = "NEGAR".equals(que) ? "Solicitud negada: el cliente no acepto la condicion." : "Solicitud desistida: el cliente no acepto la condicion.";
+        return r;
+    }
+
+    @Override
+    public SesionComiteSolicitud condicionAbierta(Long idSolicitud) throws Throwable {
+        if (idSolicitud == null) {
+            return null;
+        }
+        List<SesionComiteSolicitud> r = em.createQuery("select a from SesionComiteSolicitud a where a.idSolicitud = :sl and a.resolucion = :c and a.confirmacion is null "
+                + "order by a.codigo desc", SesionComiteSolicitud.class)
+                .setParameter("sl", idSolicitud).setParameter("c", ReglaSesionComite.APROBADO_CON_CONDICIONES).setMaxResults(1).getResultList();
+        return r.isEmpty() ? null : r.get(0);
     }
 
     @Override
@@ -317,6 +423,11 @@ public class SesionComiteServiceImpl implements SesionComiteService {
             d.razon = a.getRazon();
             d.usuarioResolucion = a.getUsuarioResolucion();
             d.fechaResolucion = a.getFechaResolucion();
+            d.montoMaximo = a.getMontoMaximo();
+            d.cuotaMaxima = a.getCuotaMaxima();
+            d.confirmacion = a.getConfirmacion();
+            d.confirmacionNombre = nombreConfirmacion(a.getConfirmacion());
+            d.condicionAbierta = ReglaSesionComite.condicionAbierta(a.getResolucion(), a.getConfirmacion());
             r.add(d);
         }
         return r;
@@ -352,7 +463,7 @@ public class SesionComiteServiceImpl implements SesionComiteService {
             f.setIdSolicitud(a.getIdSolicitud());
             Entidad e = sl != null && sl.getIdEntidad() != null ? em.find(Entidad.class, sl.getIdEntidad()) : null;
             f.setParticipe(e != null ? e.getRazonSocial() : "");
-            f.setResolucion(ReglaSesionComite.textoDeActa(a.getResolucion(), a.getRazon()));
+            f.setResolucion(ReglaSesionComite.textoDeActa(a.getResolucion(), a.getRazon(), a.getMontoMaximo(), a.getCuotaMaxima(), a.getConfirmacion()));
             if (a.getResolucion() != null) {
                 hayResueltas = true;
             }

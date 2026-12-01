@@ -122,4 +122,113 @@ public final class ReglaSesionComite {
     public static String errorSiCerrada(Long estado) {
         return estado != null && estado.longValue() == CERRADA ? CODIGO + ": la sesion esta cerrada." : null;
     }
+
+    // ------------------------------------------------------------------ condiciones (sql/442)
+
+    /** Confirmacion de una resolucion 3: 1 el cliente acepto y el comite confirmo, 2 el cliente no acepto (se nego o desistio). Nulo = abierta. */
+    public static final long CONFIRMADA = 1L;
+    public static final long NO_ACEPTADA = 2L;
+
+    /** Los maximos opcionales de una condicion: si vienen, mayores que cero. */
+    public static String errorDeMaximos(Double montoMaximo, Double cuotaMaxima) {
+        if (montoMaximo != null && montoMaximo.doubleValue() <= 0.0) {
+            return CODIGO + ": el monto maximo de la condicion debe ser mayor que cero.";
+        }
+        if (cuotaMaxima != null && cuotaMaxima.doubleValue() <= 0.0) {
+            return CODIGO + ": la cuota maxima de la condicion debe ser mayor que cero.";
+        }
+        return null;
+    }
+
+    /**
+     * La solicitud ajustada por la asesora cumple la condicion: el monto nunca pasa del original ni del maximo, y la cuota no pasa del maximo.
+     * Con cuota maxima, la solicitud tiene que estar simulada (cuota conocida).
+     */
+    public static String errorDeAjuste(Double montoOriginal, Double montoMaximo, Double cuotaMaxima, Double montoNuevo, Double cuotaNueva) {
+        if (montoNuevo == null || montoNuevo.doubleValue() <= 0.0) {
+            return CODIGO + ": la solicitud ajustada no tiene monto.";
+        }
+        if (montoOriginal != null && montoNuevo.doubleValue() > montoOriginal.doubleValue() + 0.005) {
+            return CODIGO + ": el monto ajustado (" + dinero(montoNuevo) + ") pasa del monto que resolvio el comite (" + dinero(montoOriginal) + ").";
+        }
+        if (montoMaximo != null && montoNuevo.doubleValue() > montoMaximo.doubleValue() + 0.005) {
+            return CODIGO + ": el monto ajustado (" + dinero(montoNuevo) + ") pasa del monto maximo de la condicion (" + dinero(montoMaximo) + ").";
+        }
+        if (cuotaMaxima != null) {
+            if (cuotaNueva == null) {
+                return CODIGO + ": la condicion fija una cuota maxima; simule la solicitud ajustada antes de reenviarla.";
+            }
+            if (cuotaNueva.doubleValue() > cuotaMaxima.doubleValue() + 0.005) {
+                return CODIGO + ": la cuota ajustada (" + dinero(cuotaNueva) + ") pasa de la cuota maxima de la condicion (" + dinero(cuotaMaxima) + ").";
+            }
+        }
+        return null;
+    }
+
+    /** {@code $1.234,50}: igual que el acta. */
+    public static String dinero(Double v) {
+        java.text.DecimalFormat f = new java.text.DecimalFormat("#,##0.00", new java.text.DecimalFormatSymbols(new java.util.Locale("es", "EC")));
+        return "$" + f.format(v != null ? v.doubleValue() : 0.0);
+    }
+
+    /** El texto del acta con la condicion estructurada y el desenlace: «APROBADO CON CONDICIONES: razon. Monto maximo $X. Cuota maxima $Y.» */
+    public static String textoDeActa(Long resolucion, String razon, Double montoMaximo, Double cuotaMaxima, Long confirmacion) {
+        String base = textoDeActa(resolucion, razon);
+        if (resolucion == null || resolucion.longValue() != APROBADO_CON_CONDICIONES) {
+            return base;
+        }
+        StringBuilder sb = new StringBuilder(base);
+        if (!base.endsWith(".")) {
+            sb.append('.');
+        }
+        if (montoMaximo != null) {
+            sb.append(" Monto maximo ").append(dinero(montoMaximo)).append('.');
+        }
+        if (cuotaMaxima != null) {
+            sb.append(" Cuota maxima ").append(dinero(cuotaMaxima)).append('.');
+        }
+        if (confirmacion != null && confirmacion.longValue() == CONFIRMADA) {
+            sb.append(" Condicion aceptada y confirmada.");
+        } else if (confirmacion != null && confirmacion.longValue() == NO_ACEPTADA) {
+            sb.append(" El cliente no acepto la condicion.");
+        }
+        return sb.toString();
+    }
+
+    /** Una condicion esta abierta mientras la resolucion es 3 y no hay confirmacion. */
+    public static boolean condicionAbierta(Long resolucion, Long confirmacion) {
+        return resolucion != null && resolucion.longValue() == APROBADO_CON_CONDICIONES && confirmacion == null;
+    }
+
+    /** Solo se confirma o se da por no aceptada una resolucion 3 abierta. */
+    public static String errorDeConfirmacion(Long resolucion, Long confirmacion) {
+        if (resolucion == null || resolucion.longValue() != APROBADO_CON_CONDICIONES) {
+            return CODIGO + ": la solicitud no tiene una resolucion de aprobado con condiciones en esta sesion.";
+        }
+        if (confirmacion != null) {
+            return CODIGO + ": la condicion de esta solicitud ya fue " + (confirmacion.longValue() == CONFIRMADA ? "confirmada" : "dada por no aceptada") + ".";
+        }
+        return null;
+    }
+
+    /** Con una condicion abierta la solicitud NO se aprueba por el camino normal: solo confirmandola desde su sesion. Y confirmar exige que haya una condicion abierta. */
+    public static String errorDeAprobacion(Long idSolicitud, boolean hayCondicionAbierta, boolean confirmando, Long idSesion) {
+        if (hayCondicionAbierta && !confirmando) {
+            return CODIGO + ": la solicitud " + idSolicitud + " tiene una condicion del comite sin confirmar; se aprueba solo confirmandola desde su sesion (POST /sscm/"
+                + idSesion + "/confirmar/" + idSolicitud + ").";
+        }
+        if (!hayCondicionAbierta && confirmando) {
+            return CODIGO + ": la solicitud " + idSolicitud + " no tiene una condicion del comite abierta.";
+        }
+        return null;
+    }
+
+    /** Con una condicion abierta, el reenvio solo puede volver al nivel de comite (no saltarlo ni reiniciar los niveles anteriores). */
+    public static String errorDeReenvio(Long idSolicitud, boolean hayCondicionAbierta, boolean nivelPendienteEsComite) {
+        if (hayCondicionAbierta && !nivelPendienteEsComite) {
+            return CODIGO + ": la solicitud " + idSolicitud + " tiene una condicion del comite abierta y su reenvio solo puede volver al nivel de comite; "
+                + "ese nivel no esta pendiente (revise las aprobaciones de la solicitud).";
+        }
+        return null;
+    }
 }

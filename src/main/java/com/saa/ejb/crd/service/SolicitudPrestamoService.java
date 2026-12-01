@@ -60,6 +60,19 @@ public interface SolicitudPrestamoService extends EntityService<SolicitudPrestam
     SolicitudPrestamo devolver(Long idSolicitud, String usuario, String motivo, String numeroActa, LocalDate fechaActa)
             throws Throwable;
 
+    /**
+     * Resolucion 3 del comite (sql/442): devuelve la solicitud a la asesora (DEVUELTA) con la condicion, SIN invalidar las aprobaciones de los niveles anteriores:
+     * al reenviarla vuelve al nivel de comite. Con acta (numero y fecha de la sesion).
+     */
+    SolicitudPrestamo devolverPorCondiciones(Long idSolicitud, String usuario, String condicion, String numeroActa, java.time.LocalDate fechaActa) throws Throwable;
+
+    /**
+     * Aprueba la solicitud ajustada que tiene una condicion del comite abierta (la UNICA forma de aprobarla; {@link #aprobar} la rechaza). Valida que el ajuste cumpla
+     * los maximos. El acta es la de la sesion original.
+     */
+    com.saa.ejb.crd.service.dto.SolicitudDtos.ResultadoAprobacionSolicitud confirmarCondicion(Long idSolicitud, String usuario, String observacion, String numeroActa,
+            java.time.LocalDate fechaActa, Long idEmpresa, java.time.LocalDate fechaContable) throws Throwable;
+
     SolicitudPrestamo desistir(Long idSolicitud, String usuario, String motivo) throws Throwable;
 
     /** Excepción de capacidad de pago: solo un usuario de un nivel Comité, con motivo. */

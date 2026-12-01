@@ -81,6 +81,13 @@ public interface NivelAprobacionService {
     /** Invalida las aprobaciones vigentes de la solicitud (devolución o cambio de datos). */
     int invalidarAprobacionesSolicitud(Long idSolicitud, String motivo) throws Throwable;
 
+    /**
+     * Con {@code saa.crd.comitePorMarca}: si la solicitud ya tiene aprobaciones vigentes de una regla y su marca de comite (p. ej. una excepcion de capacidad registrada despues)
+     * la manda a otra regla, invalida esas aprobaciones («CAMBIO_RUTA_COMITE») para que arranque la regla de comite. Devuelve cuantas invalido (0 si nada cambia o la propiedad esta apagada).
+     * Lanza si debe ir a comite y no hay regla de comite aplicable.
+     */
+    int reenrutarPorComite(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo) throws Throwable;
+
     /** La regla, sus niveles y quién puede aprobar ahora, para la bandeja de la solicitud. */
     com.saa.ejb.crd.service.dto.EstadoAprobacionPrestamo estadoAprobacionSolicitud(
             com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario) throws Throwable;

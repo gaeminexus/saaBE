@@ -21,7 +21,7 @@ public class ScriptsSqlPruebas {
     private static int pruebas = 0;
     private static int fallos = 0;
     private static final int DESDE = 427;
-    private static final int HASTA = 441;
+    private static final int HASTA = 442;
 
     private static void verifica(String nombre, boolean ok) {
         pruebas++;

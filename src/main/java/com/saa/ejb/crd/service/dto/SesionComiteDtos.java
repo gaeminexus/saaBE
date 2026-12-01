@@ -35,6 +35,14 @@ public final class SesionComiteDtos {
         public String razon;
         public String usuarioResolucion;
         public LocalDateTime fechaResolucion;
+        public Double montoMaximo;
+        public Double cuotaMaxima;
+        public Double montoOriginal;
+        public Double cuotaOriginal;
+        /** Solo en resolucion 3: 1 confirmada, 2 el cliente no acepto; nulo = condicion abierta (esperando al cliente y la asesora). */
+        public Long confirmacion;
+        public String confirmacionNombre;
+        public boolean condicionAbierta;
     }
 
     public static class DetalleSesion {
@@ -60,11 +68,35 @@ public final class SesionComiteDtos {
         public String razon;
         public String usuarioResolucion;
         public LocalDateTime fechaResolucion;
+        public Double montoMaximo;
+        public Double cuotaMaxima;
+        public Long confirmacion;
+        public String confirmacionNombre;
+        public boolean condicionAbierta;
     }
 
     public static class ResolucionItem {
         public Long idSolicitud;
         public Long resolucion;
+        /** Razon (negado) o condicion escrita (aprobado con condiciones). */
+        public String razon;
+        /** Solo resolucion 3, opcionales: topes estructurados de la condicion. */
+        public Double montoMaximo;
+        public Double cuotaMaxima;
+    }
+
+    /** Cuerpo de {@code POST /sscm/{id}/confirmar/{idSolicitud}}. */
+    public static class ConfirmacionCuerpo {
+        public String usuario;
+        public String observacion;
+        public Long idEmpresa;
+        public LocalDate fechaContable;
+    }
+
+    /** Cuerpo de {@code POST /sscm/{id}/noAceptada/{idSolicitud}}: el cliente no acepto la condicion. {@code accion}: NEGAR o DESISTIR. */
+    public static class NoAceptadaCuerpo {
+        public String usuario;
+        public String accion;
         public String razon;
     }
 
@@ -85,6 +117,8 @@ public final class SesionComiteDtos {
         /** Solo al aprobar: si con esta decision se completo la aprobacion y nacio el prestamo. */
         public boolean aprobacionCompleta;
         public Long idPrestamo;
+        /** Resolucion 3: la solicitud quedo DEVUELTA a la asesora con la condicion y esperando la confirmacion del comite. */
+        public boolean condicionAbierta;
     }
 
     /** Una fila del acta (resoluciones) y de su anexo 1. Getters: JRBeanCollectionDataSource los lee por propiedad. */

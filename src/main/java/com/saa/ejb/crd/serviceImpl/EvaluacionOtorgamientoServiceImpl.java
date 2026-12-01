@@ -122,7 +122,7 @@ public class EvaluacionOtorgamientoServiceImpl implements EvaluacionOtorgamiento
         ev.setCuotaNueva(cuotaNueva != null ? redondear(cuotaNueva) : null);
 
         // Reglas de otorgamiento (CRD.TPRQ): solo con saa.crd.reglasOtorgamiento encendida y un contexto; si no, todo igual que siempre.
-        boolean reglas = ctx != null && ReglaOtorgamiento.activa();
+        boolean reglas = ctx != null && (ReglaOtorgamiento.activa() || ctx.informativo);
         Map<String, TipoRequisitoPrestamo> tabla = reglas ? cargarReglas() : new LinkedHashMap<String, TipoRequisitoPrestamo>();
         String condicion = reglas ? condicionDe(idEntidad) : null;
         ev.setCondicion(condicion);

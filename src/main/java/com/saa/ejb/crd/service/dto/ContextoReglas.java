@@ -10,9 +10,17 @@ public class ContextoReglas {
     /** El plazo del crédito en cuotas mensuales, o {@code null} si todavía no hay. */
     public final Long plazo;
 
+    /** {@code true} = evaluacion informativa: corre las reglas aunque {@code saa.crd.reglasOtorgamiento} este apagada (solo lectura, no bloquea nada). */
+    public final boolean informativo;
+
     public ContextoReglas(int operacion, Long idSolicitudActual, Long plazo) {
+        this(operacion, idSolicitudActual, plazo, false);
+    }
+
+    public ContextoReglas(int operacion, Long idSolicitudActual, Long plazo, boolean informativo) {
         this.operacion = operacion;
         this.idSolicitudActual = idSolicitudActual;
         this.plazo = plazo;
+        this.informativo = informativo;
     }
 }

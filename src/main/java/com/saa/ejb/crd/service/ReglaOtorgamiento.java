@@ -63,6 +63,13 @@ public final class ReglaOtorgamiento {
 
     // ------------------------------------------------------------------ aplicabilidad
 
+    /** Los codigos alternos de TPRQ que el sistema ya evalua (ordenados): el FE los quita de las casillas de requisitos. */
+    public static java.util.List<String> codigosEvaluados() {
+        java.util.List<String> lista = new java.util.ArrayList<String>(EVALUADAS);
+        java.util.Collections.sort(lista);
+        return lista;
+    }
+
     public static boolean evaluable(String codigo) {
         return codigo != null && EVALUADAS.contains(codigo);
     }

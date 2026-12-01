@@ -73,6 +73,61 @@ public class SesionComiteSolicitud implements Serializable {
     @Column(name = "SSSLFCRG")
     private LocalDateTime fechaRegistro;
 
+    /** Monto maximo de la condicion (SSSLMXMN, sql/442); nulo = sin tope estructurado. */
+    @Basic
+    @Column(name = "SSSLMXMN")
+    private Double montoMaximo;
+
+    /** Cuota maxima de la condicion (SSSLMXCT, sql/442); nulo = sin tope. */
+    @Basic
+    @Column(name = "SSSLMXCT")
+    private Double cuotaMaxima;
+
+    /** Monto de la solicitud cuando el comite puso la condicion (SSSLMNOR): el ajuste nunca lo pasa. */
+    @Basic
+    @Column(name = "SSSLMNOR")
+    private Double montoOriginal;
+
+    /** Cuota de la solicitud cuando el comite puso la condicion (SSSLCTOR). */
+    @Basic
+    @Column(name = "SSSLCTOR")
+    private Double cuotaOriginal;
+
+    /** Desenlace de una resolucion 3 (SSSLCNFR): 1 confirmada (aprobada), 2 el cliente no acepto; nulo = condicion abierta. */
+    @Basic
+    @Column(name = "SSSLCNFR")
+    private Long confirmacion;
+
+    @Basic
+    @Column(name = "SSSLUSCF", length = 100)
+    private String usuarioConfirmacion;
+
+    @Basic
+    @Column(name = "SSSLFCCF")
+    private LocalDateTime fechaConfirmacion;
+
+    /** Razon del desenlace cuando el cliente no acepto (SSSLRZCF). */
+    @Basic
+    @Column(name = "SSSLRZCF", length = 2000)
+    private String razonConfirmacion;
+
+    public Double getMontoMaximo() { return montoMaximo; }
+    public void setMontoMaximo(Double montoMaximo) { this.montoMaximo = montoMaximo; }
+    public Double getCuotaMaxima() { return cuotaMaxima; }
+    public void setCuotaMaxima(Double cuotaMaxima) { this.cuotaMaxima = cuotaMaxima; }
+    public Double getMontoOriginal() { return montoOriginal; }
+    public void setMontoOriginal(Double montoOriginal) { this.montoOriginal = montoOriginal; }
+    public Double getCuotaOriginal() { return cuotaOriginal; }
+    public void setCuotaOriginal(Double cuotaOriginal) { this.cuotaOriginal = cuotaOriginal; }
+    public Long getConfirmacion() { return confirmacion; }
+    public void setConfirmacion(Long confirmacion) { this.confirmacion = confirmacion; }
+    public String getUsuarioConfirmacion() { return usuarioConfirmacion; }
+    public void setUsuarioConfirmacion(String usuarioConfirmacion) { this.usuarioConfirmacion = usuarioConfirmacion; }
+    public LocalDateTime getFechaConfirmacion() { return fechaConfirmacion; }
+    public void setFechaConfirmacion(LocalDateTime fechaConfirmacion) { this.fechaConfirmacion = fechaConfirmacion; }
+    public String getRazonConfirmacion() { return razonConfirmacion; }
+    public void setRazonConfirmacion(String razonConfirmacion) { this.razonConfirmacion = razonConfirmacion; }
+
     public Long getCodigo() { return codigo; }
     public void setCodigo(Long codigo) { this.codigo = codigo; }
     public Long getIdSesion() { return idSesion; }

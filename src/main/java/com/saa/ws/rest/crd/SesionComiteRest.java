@@ -128,7 +128,7 @@ public class SesionComiteRest {
                 throw new IncomeException("SESION_COMITE: envie exactamente una solicitud en items (para varias use /resolverLote).");
             }
             ResolucionItem i = cuerpo.items.get(0);
-            return ok(service.resolver(id, i.idSolicitud, i.resolucion, i.razon, cuerpo.usuario, cuerpo.idEmpresa, cuerpo.fechaContable));
+            return ok(service.resolver(id, i.idSolicitud, i.resolucion, i.razon, i.montoMaximo, i.cuotaMaxima, cuerpo.usuario, cuerpo.idEmpresa, cuerpo.fechaContable));
         } catch (Throwable e) {
             return error(e, "al resolver la solicitud");
         }
@@ -150,7 +150,7 @@ public class SesionComiteRest {
             List<ResultadoResolucion> resultados = new ArrayList<ResultadoResolucion>();
             for (ResolucionItem i : cuerpo.items) {
                 try {
-                    resultados.add(service.resolver(id, i.idSolicitud, i.resolucion, i.razon, cuerpo.usuario, cuerpo.idEmpresa, cuerpo.fechaContable));
+                    resultados.add(service.resolver(id, i.idSolicitud, i.resolucion, i.razon, i.montoMaximo, i.cuotaMaxima, cuerpo.usuario, cuerpo.idEmpresa, cuerpo.fechaContable));
                 } catch (Throwable e) {
                     ResultadoResolucion r = new ResultadoResolucion();
                     r.idSolicitud = i.idSolicitud;
@@ -162,6 +162,43 @@ public class SesionComiteRest {
             return ok(resultados);
         } catch (Throwable e) {
             return error(e, "al resolver en lote");
+        }
+    }
+
+    /**
+     * Confirma, desde la sesion original (abierta o cerrada), una solicitud con condicion que la asesora ya ajusto y reenvio al comite. Se aprueba con el acta de esa sesion.
+     * Cuerpo: {usuario, observacion, idEmpresa, fechaContable}.
+     */
+    @POST
+    @Path("/{id}/confirmar/{idSolicitud}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response confirmar(@PathParam("id") Long id, @PathParam("idSolicitud") Long idSolicitud,
+            com.saa.ejb.crd.service.dto.SesionComiteDtos.ConfirmacionCuerpo cuerpo) {
+        try {
+            if (cuerpo == null) {
+                throw new IncomeException("SESION_COMITE: falta el cuerpo con el usuario.");
+            }
+            return ok(service.confirmar(id, idSolicitud, cuerpo.observacion, cuerpo.usuario, cuerpo.idEmpresa, cuerpo.fechaContable));
+        } catch (Throwable e) {
+            return error(e, "al confirmar la condicion");
+        }
+    }
+
+    /** El cliente no acepto la condicion. Cuerpo: {usuario, accion: NEGAR|DESISTIR, razon}. */
+    @POST
+    @Path("/{id}/noAceptada/{idSolicitud}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response noAceptada(@PathParam("id") Long id, @PathParam("idSolicitud") Long idSolicitud,
+            com.saa.ejb.crd.service.dto.SesionComiteDtos.NoAceptadaCuerpo cuerpo) {
+        try {
+            if (cuerpo == null) {
+                throw new IncomeException("SESION_COMITE: falta el cuerpo con la accion y la razon.");
+            }
+            return ok(service.noAceptada(id, idSolicitud, cuerpo.accion, cuerpo.razon, cuerpo.usuario));
+        } catch (Throwable e) {
+            return error(e, "al registrar que el cliente no acepto la condicion");
         }
     }
 

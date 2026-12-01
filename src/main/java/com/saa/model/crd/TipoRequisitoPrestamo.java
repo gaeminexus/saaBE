@@ -61,6 +61,11 @@ public class TipoRequisitoPrestamo implements Serializable {
     @Column(name = "TPRQCDAL", length = 60)
     private String codigoAlterno;
 
+    /** Marca «va a comite» (TPRQVACM, script 442): 1 = un requisito cumplido de este tipo manda la solicitud al comite (saa.crd.comitePorMarca). */
+    @Basic
+    @Column(name = "TPRQVACM")
+    private Long vaAComite = 0L;
+
     // ============================================================
     // Getters y Setters
     // ============================================================
@@ -103,5 +108,13 @@ public class TipoRequisitoPrestamo implements Serializable {
 
     public void setCodigoAlterno(String codigoAlterno) {
         this.codigoAlterno = codigoAlterno;
+    }
+
+    public Long getVaAComite() {
+        return vaAComite;
+    }
+
+    public void setVaAComite(Long vaAComite) {
+        this.vaAComite = vaAComite;
     }
 }

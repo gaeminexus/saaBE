@@ -74,6 +74,11 @@ public class TipoAdjunto implements Serializable {
     @Column(name = "TPDJAPLC", length = 1)
     private String aplicacion = "T";
 
+    /** Marca «va a comite» (TPDJVACM, script 442): 1 = un adjunto vigente de este tipo manda la solicitud al comite (saa.crd.comitePorMarca). */
+    @Basic
+    @Column(name = "TPDJVACM")
+    private Long vaAComite = 0L;
+
     // ============================================================
     // Getters y Setters
     // ============================================================
@@ -156,5 +161,13 @@ public class TipoAdjunto implements Serializable {
         if (aplicacion == null || aplicacion.trim().isEmpty()) {
             aplicacion = "T";
         }
+    }
+
+    public Long getVaAComite() {
+        return vaAComite;
+    }
+
+    public void setVaAComite(Long vaAComite) {
+        this.vaAComite = vaAComite;
     }
 }

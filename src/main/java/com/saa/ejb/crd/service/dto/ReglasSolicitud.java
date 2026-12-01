@@ -7,9 +7,19 @@ import java.util.List;
 public class ReglasSolicitud {
 
     public Long idSolicitud;
-    /** {@code false} = {@code saa.crd.reglasOtorgamiento} apagada: no hay reglas ni documentos por marca (la solicitud sigue como siempre). */
+    public static final String AVISO_INFORMATIVO = "Calculo informativo con la formula de las reglas de otorgamiento: no bloquea la solicitud (saa.crd.reglasOtorgamiento esta apagada) y la capacidad puede diferir de la que se aplica hoy.";
+
+    /** {@code true} = {@code saa.crd.reglasOtorgamiento} encendida. Con {@code false} la evaluacion igual viene, marcada como {@link #informativo}. */
     public boolean activa;
     public Long operacion;
+    /** {@code true} = {@code saa.crd.reglasOtorgamiento} apagada: la evaluacion y los documentos son solo informativos y NO bloquean nada. */
+    public boolean informativo;
+    /** {@code true} = estas reglas bloquean el envio y la aprobacion (propiedad encendida). */
+    public boolean bloquea;
+    /** Texto para mostrar cuando es informativo; {@code null} si bloquea. */
+    public String avisoInformativo;
+    /** Codigos alternos de TPRQ que el sistema ya evalua: el FE los quita de las casillas de requisitos. */
+    public List<String> codigosEvaluados = new ArrayList<String>();
     public String operacionNombre;
     public String condicion;
     public List<ResultadoRegla> reglas = new ArrayList<ResultadoRegla>();

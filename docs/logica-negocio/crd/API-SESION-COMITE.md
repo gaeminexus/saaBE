@@ -65,3 +65,51 @@ Se llama a la aprobación o al rechazo de siempre (`SolicitudPrestamoService.apr
 ## Despliegue
 1. `crd/sql/441` ANTES del EAR (las entidades mapean las tablas nuevas; sin ellas, ORA-00942 al listar).
 2. EAR. Sin propiedades que encender.
+
+---
+
+# Ajuste 442 (2026-12-01): ruteo a comité por marca, «aprobado con condiciones» que no aprueba, reglas informativas
+
+Script: `crd/sql/442_DDL_COMITE_POR_MARCA_Y_CONDICIONES.sql` (DDL, va ANTES del EAR aunque las propiedades estén apagadas: Hibernate mapea las columnas nuevas).
+
+## A. Va a comité sin importar el monto (`saa.crd.comitePorMarca`, apagada por defecto)
+- Marca nueva `vaAComite` (0/1) en los tipos de requisito (`TPRQ`, columna `TPRQVACM`, entidad `TipoRequisitoPrestamo.vaAComite`) y en los tipos de adjunto (`TPDJ`, `TPDJVACM`, `TipoAdjunto.vaAComite`). Se edita con los CRUD que ya existen (el campo viaja en el JSON). Qué tipos se marcan lo decide el líder.
+- Con la propiedad encendida, una solicitud va a comité si: tiene un requisito **cumplido** (`validado = 1`, activo) cuyo tipo lleva la marca, **o** un adjunto vigente cuyo tipo lleva la marca, **o** la **excepción de capacidad registrada** (`excepcionUsuario`; la registra un usuario de nivel comité cuando la capacidad pasa del 50 % sin pasar el tope del 70 %).
+- Se rutea a la regla de aprobación activa que tenga un nivel de comité (`NVAPCMTE = 1`, activo) y cumpla **tipo, plazo y operación** (el monto se ignora). Entre varias, criterio fijo: (1) la que además cubre el monto, (2) menor prioridad (número menor), (3) menor código. Sin ninguna: `RUTEO_COMITE: ...` (422), nunca una aprobación en silencio; sale al enviar.
+- Cuándo se rutea: la regla de una solicitud sin aprobaciones vigentes se resuelve en cada consulta (envío, estado, bandeja, sesión), así que el ruteo se aplica ahí mismo. Una vez hay aprobaciones vigentes la regla queda fija. Requisitos y adjuntos solo se editan con la solicitud INGRESADA o DEVUELTA, por lo que en aprobación no pueden cambiar la ruta. El único cambio posible en aprobación es **registrar la excepción**: si ya había aprobaciones de otra regla, se invalidan (motivo `CAMBIO_RUTA_COMITE`, queda en el seguimiento) y arranca la regla de comité.
+- La solicitud pasa por todos los niveles de la regla de comité elegida (p. ej. Jefe de Crédito y luego Comité); la sesión solo la acepta cuando el pendiente es el nivel de comité (igual que hoy).
+- **El camino de préstamos (`PrestamoServiceImpl`, B4, con `solicitudesSeparadas` apagada) NO aplica la marca**: solo las solicitudes.
+- Apagada = igual que hoy. `.cli`: `config/cli/comite-por-marca-encender.cli` y `comite-por-marca-apagar.cli`.
+
+## B. «Aprobado con condiciones» ya no aprueba
+Sin propiedad (el comité aún no está en producción y aprobar el monto original con «condiciones» no es lo que decidió el líder).
+
+**Resolver con resolución 3** (`POST /sscm/{id}/resolver` y `/resolverLote`): el item admite, además de `razon` (la condición escrita, obligatoria), `montoMaximo` y `cuotaMaxima` (opcionales, mayores que cero):
+```
+{"usuario":"...","items":[{"idSolicitud":10,"resolucion":3,"razon":"Con garante y bajar el monto","montoMaximo":8000,"cuotaMaxima":250}]}
+```
+Efecto: la solicitud pasa a **DEVUELTA (3)** (el estado que ya edita la asesora), con el acta de la sesión en el seguimiento (evento `DEVOLUCION_CONDICIONES`), **sin invalidar las aprobaciones de los niveles anteriores**, y se guardan en SSSL el monto y la cuota originales y los máximos. La respuesta trae `condicionAbierta: true`.
+
+**La asesora** ajusta monto, plazo o cuota (`POST /slpr` de siempre; el monto nunca puede pasar del original ni del máximo: `SESION_COMITE: ...`), simula y reenvía (`/slpr/enviar`). Con la condición abierta el ajuste no reinicia los niveles anteriores y el reenvío **solo puede volver al nivel de comité** (si ese nivel no es el pendiente, error). Al reenviar se valida también la cuota máxima (la solicitud tiene que estar simulada).
+
+**Confirmar**: `POST /sscm/{id}/confirmar/{idSolicitud}` con `{usuario, observacion, idEmpresa, fechaContable}`. Se hace desde la sesión ORIGINAL, aunque esté cerrada, sin otra sesión; la aprueba un usuario del nivel de comité con el **mismo número y fecha de acta** de la sesión. Es la **única** forma de aprobar una solicitud con condición abierta: `POST /slpr/aprobar` y el resolver con resolución 1 responden `SESION_COMITE: ... tiene una condicion del comite sin confirmar`. Una solicitud con condición abierta no se puede asignar a otra sesión.
+
+**Si el cliente no acepta**: `POST /sscm/{id}/noAceptada/{idSolicitud}` con `{usuario, accion:"NEGAR"|"DESISTIR", razon}`. NEGAR (rechaza con el acta de la sesión) vale con la solicitud ya reenviada al comité (EN_APROBACION); si sigue DEVUELTA use DESISTIR. La razón es obligatoria.
+
+**Lectura**: las filas de `/sscm/detalle/{id}` y `/sscm/porSolicitud/{id}` traen `montoMaximo`, `cuotaMaxima`, `confirmacion` (1 confirmada, 2 no aceptada, nulo abierta), `confirmacionNombre` y `condicionAbierta`; el detalle también `montoOriginal` y `cuotaOriginal`.
+
+**Acta impresa**: sin cambio de `.jrxml`. La columna de resolución dice «APROBADO CON CONDICIONES: (condición). Monto máximo $X. Cuota máxima $Y.» y, al cerrarse, «Condición aceptada y confirmada.» o «El cliente no aceptó la condición.» (sin tildes en el texto generado).
+
+## C y D. Reglas y documentos informativos (`GET /slpr/reglas/{id}`)
+Con `saa.crd.reglasOtorgamiento` apagada la respuesta trae igual la evaluación de las reglas y los documentos obligatorios, **sin bloquear nada**. Campos nuevos:
+- `activa`: la propiedad (como hoy). `informativo` (`true` con la propiedad apagada), `bloquea` (`true` con ella encendida), `avisoInformativo` (texto para mostrar: «Calculo informativo con la formula de las reglas de otorgamiento: no bloquea la solicitud ...»; `null` si bloquea).
+- `codigosEvaluados`: los códigos alternos de `TPRQ` que el sistema ya evalúa (orden alfabético, hoy 11): el FE los quita de las casillas de requisitos en vez de copiar la lista.
+- Con la propiedad encendida: igual que hoy. La evaluación es de solo lectura (no escribe nada; no actualiza la foto de la solicitud).
+- Diferencia a tener en cuenta: la capacidad informativa usa la fórmula de las reglas (ingreso neto del último rol), no la de hoy (50 % de la remuneración).
+
+## Despliegue
+1. `crd/sql/442` ANTES del EAR (sin él, ORA-00904 al leer TPRQ, TPDJ y SSSL). Requiere el 441.
+2. EAR. Propiedad `saa.crd.comitePorMarca` apagada; encenderla solo después de marcar los tipos (UPDATE de ejemplo comentado en el 442) y de verificar que hay una regla activa con nivel de comité.
+
+## No probado contra la base
+Las consultas JPQL de marca (requisitos y adjuntos por solicitud), el mapeo de las columnas nuevas, el flujo completo devolver–ajustar–reenviar–confirmar con niveles reales y la inyección circular de `SesionComiteService` (compila; el arranque no se vio). Las reglas puras tienen suite (`tools/pruebas/correr-pruebas-comitepormarca.sh`, 49 verificaciones).

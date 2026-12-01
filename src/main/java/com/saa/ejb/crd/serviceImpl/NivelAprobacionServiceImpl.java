@@ -64,6 +64,9 @@ public class NivelAprobacionServiceImpl implements NivelAprobacionService {
     @EJB
     private com.saa.ejb.crd.service.CuentaBancariaParticipeService cuentaBancariaParticipeService;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager em;
+
     /** Resultado interno de resolver la regla: la regla, «no hay reglas activas» (transición) o el motivo del fallo. */
     private static final class Resolucion {
         private ReglaAprobacionPrestamo regla;
@@ -486,7 +489,91 @@ public class NivelAprobacionServiceImpl implements NivelAprobacionService {
             return resolucion;
         }
         Long operacion = solicitud.getOperacion() != null ? solicitud.getOperacion() : Long.valueOf(OPERACION_NUEVO);
+        // saa.crd.comitePorMarca (sql/442): una marca «va a comite» (requisito cumplido, adjunto vigente o excepcion de capacidad) manda la solicitud a una regla con nivel de comite, sea cual sea el monto.
+        if (com.saa.ejb.crd.service.ReglaComitePorMarca.activa()) {
+            String motivo = motivoDeComite(solicitud);
+            if (motivo != null) {
+                return resolverComite(solicitud, idTipoPrestamo, operacion, motivo);
+            }
+        }
         return resolverPorDatos(idTipoPrestamo, solicitud.getMontoSolicitado(), solicitud.getPlazo(), operacion);
+    }
+
+    /** Por que la solicitud va a comite (con saa.crd.comitePorMarca), o {@code null} si no va. Solo lee. */
+    private String motivoDeComite(com.saa.model.crd.SolicitudPrestamo solicitud) {
+        boolean requisito = em.createQuery("select count(r) from RequisitosPrestamo r where r.idSolicitud = :s and r.validado = 1 "
+            + "and (r.estado is null or r.estado = :act) and r.tipoRequisitoPrestamo.vaAComite = 1", Long.class)
+            .setParameter("s", solicitud.getCodigo()).setParameter("act", Long.valueOf(Estado.ACTIVO)).getSingleResult().longValue() > 0L;
+        boolean adjunto = em.createQuery("select count(a) from Adjunto a where a.idSolicitud = :s "
+            + "and (a.estado is null or a.estado = :act) and a.tipoAdjunto.vaAComite = 1", Long.class)
+            .setParameter("s", solicitud.getCodigo()).setParameter("act", Long.valueOf(Estado.ACTIVO)).getSingleResult().longValue() > 0L;
+        boolean excepcion = solicitud.getExcepcionUsuario() != null;
+        if (!com.saa.ejb.crd.service.ReglaComitePorMarca.requiereComite(requisito, adjunto, excepcion)) {
+            return null;
+        }
+        return requisito ? "un requisito cumplido lo manda al comite" : adjunto ? "un adjunto vigente lo manda al comite" : "tiene la excepcion de capacidad registrada";
+    }
+
+    /** La regla de comite de la solicitud marcada: entre las activas con un nivel de comite que cumplen tipo, plazo y operacion, el criterio de {@code ReglaComitePorMarca.elegir}. */
+    private Resolucion resolverComite(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipo, Long operacion, String motivo) throws Throwable {
+        Resolucion resolucion = new Resolucion();
+        Double monto = solicitud.getMontoSolicitado();
+        Long plazo = solicitud.getPlazo();
+        List<com.saa.ejb.crd.service.ReglaComitePorMarca.Candidata> candidatas = new ArrayList<>();
+        java.util.Map<Long, ReglaAprobacionPrestamo> porCodigo = new java.util.HashMap<>();
+        for (ReglaAprobacionPrestamo regla : reglaDao.selectActivas()) {
+            boolean tipoOk = regla.getIdTipoPrestamo() == null || regla.getIdTipoPrestamo().equals(idTipo);
+            boolean plazoOk = (regla.getPlazoMinimo() == null || (plazo != null && plazo >= regla.getPlazoMinimo()))
+                && (regla.getPlazoMaximo() == null || (plazo != null && plazo <= regla.getPlazoMaximo()));
+            boolean operacionOk = regla.getOperacion() == null || regla.getOperacion().equals(operacion);
+            if (!tipoOk || !plazoOk || !operacionOk || !tieneNivelDeComite(regla)) {
+                continue;
+            }
+            boolean montoOk = (regla.getMontoMinimo() == null || (monto != null && monto >= regla.getMontoMinimo()))
+                && (regla.getMontoMaximo() == null || (monto != null && monto <= regla.getMontoMaximo()));
+            candidatas.add(new com.saa.ejb.crd.service.ReglaComitePorMarca.Candidata(regla.getCodigo(), regla.getPrioridad(), montoOk));
+            porCodigo.put(regla.getCodigo(), regla);
+        }
+        Long elegida = com.saa.ejb.crd.service.ReglaComitePorMarca.elegir(candidatas);
+        if (elegida == null) {
+            resolucion.error = com.saa.ejb.crd.service.ReglaComitePorMarca.errorSinReglaDeComite(motivo);
+        } else {
+            resolucion.regla = porCodigo.get(elegida);
+        }
+        return resolucion;
+    }
+
+    private boolean tieneNivelDeComite(ReglaAprobacionPrestamo regla) throws Throwable {
+        for (NivelAprobacionPrestamo nivel : nivelDao.selectActivosByRegla(regla.getCodigo())) {
+            if (com.saa.ejb.crd.service.ReglaSolicitud.esNivelComite(nivel.getEsComite())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public int reenrutarPorComite(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo) throws Throwable {
+        if (!com.saa.ejb.crd.service.ReglaComitePorMarca.activa()) {
+            return 0;
+        }
+        List<AprobacionPrestamo> vigentes = aprobacionDao.selectVigentesBySolicitud(solicitud.getCodigo());
+        if (vigentes.isEmpty()) {
+            return 0;
+        }
+        String motivo = motivoDeComite(solicitud);
+        if (motivo == null) {
+            return 0;
+        }
+        Long operacion = solicitud.getOperacion() != null ? solicitud.getOperacion() : Long.valueOf(OPERACION_NUEVO);
+        Resolucion nueva = resolverComite(solicitud, idTipoPrestamo, operacion, motivo);
+        if (nueva.error != null) {
+            throw new IncomeException(nueva.error);
+        }
+        if (nueva.regla.getCodigo().equals(vigentes.get(0).getIdRegla())) {
+            return 0;
+        }
+        return invalidarAprobacionesSolicitud(solicitud.getCodigo(), "CAMBIO_RUTA_COMITE");
     }
 
     private void grabarSolicitud(com.saa.model.crd.SolicitudPrestamo solicitud, ReglaAprobacionPrestamo regla,

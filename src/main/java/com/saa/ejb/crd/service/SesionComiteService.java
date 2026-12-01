@@ -39,6 +39,22 @@ public interface SesionComiteService {
     ResultadoResolucion resolver(Long idSesion, Long idSolicitud, Long resolucion, String razon, String usuario, Long idEmpresa,
             LocalDate fechaContable) throws Throwable;
 
+    /** Igual que la anterior y, con resolucion 3, los topes opcionales de la condicion (monto y cuota maximos). */
+    ResultadoResolucion resolver(Long idSesion, Long idSolicitud, Long resolucion, String razon, Double montoMaximo, Double cuotaMaxima, String usuario,
+            Long idEmpresa, LocalDate fechaContable) throws Throwable;
+
+    /**
+     * Confirma desde la sesion ORIGINAL (aunque ya este cerrada) una solicitud con resolucion 3 que la asesora ajusto y reenvio al comite: se aprueba con el MISMO
+     * numero y fecha de acta. Valida que el ajuste no pase de los maximos.
+     */
+    ResultadoResolucion confirmar(Long idSesion, Long idSolicitud, String observacion, String usuario, Long idEmpresa, LocalDate fechaContable) throws Throwable;
+
+    /** El cliente no acepto la condicion: {@code accion} NEGAR (rechaza con acta) o DESISTIR, con la razon. Cierra la condicion con el desenlace 2. */
+    ResultadoResolucion noAceptada(Long idSesion, Long idSolicitud, String accion, String razon, String usuario) throws Throwable;
+
+    /** La asignacion con una resolucion 3 sin desenlace de la solicitud, o {@code null}. */
+    com.saa.model.crd.SesionComiteSolicitud condicionAbierta(Long idSolicitud) throws Throwable;
+
     /** Cierra la sesion; exige que no queden solicitudes sin resolver. */
     SesionComite cerrar(Long idSesion, String usuario) throws Throwable;
 

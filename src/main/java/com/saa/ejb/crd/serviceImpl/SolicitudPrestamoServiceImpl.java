@@ -30,7 +30,9 @@ import com.saa.ejb.crd.service.PrestamoService;
 import com.saa.ejb.crd.service.ReglaAvaluoHipotecario;
 import com.saa.ejb.crd.service.ReglaComportamientoPago;
 import com.saa.ejb.crd.service.ReglaOtorgamiento;
+import com.saa.ejb.crd.service.ReglaSesionComite;
 import com.saa.ejb.crd.service.ReglaSolicitud;
+import com.saa.model.crd.SesionComiteSolicitud;
 import com.saa.ejb.crd.service.SaldoAporteService;
 import com.saa.ejb.crd.service.SolicitudPrestamoService;
 import com.saa.ejb.crd.service.SustitucionPrestamoService;
@@ -218,6 +220,11 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             }
         }
         boolean cambiaLoQueSeAprueba = nueva || cambia(s, datos);
+        SesionComiteSolicitud condicionAbierta = nueva ? null : sesionComiteService.condicionAbierta(s.getCodigo());
+        if (condicionAbierta != null) {
+            // El monto ajustado nunca pasa del que resolvio el comite ni del maximo de la condicion; la cuota se valida al reenviar (ya simulada).
+            exige(ReglaSesionComite.errorDeAjuste(condicionAbierta.getMontoOriginal(), condicionAbierta.getMontoMaximo(), null, datos.getMontoSolicitado(), null));
+        }
 
         // Solo estos campos los decide el cliente; el estado, el canal, las fotos, la excepcion, las marcas y el prestamo, no.
         s.setIdEntidad(datos.getIdEntidad());
@@ -287,7 +294,10 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         s = solicitudDao.save(s, s.getCodigo());
         if (!nueva && cambiaLoQueSeAprueba) {
             // Como B4 en PRST: si cambia lo que se aprueba, la aprobacion vuelve a empezar y la tabla y la foto ya no valen.
-            nivelAprobacionService.invalidarAprobacionesSolicitud(s.getCodigo(), "CAMBIO_SOLICITUD");
+            // Con una condicion del comite abierta (sql/442) el ajuste NO reinicia los niveles anteriores: la solicitud vuelve al comite (el monto ya se valido arriba).
+            if (condicionAbierta == null) {
+                nivelAprobacionService.invalidarAprobacionesSolicitud(s.getCodigo(), "CAMBIO_SOLICITUD");
+            }
             detalleDao.deleteBySolicitud(s.getCodigo());
             s.setValorCuota(null);
             s.setFechaFin(null);
@@ -456,6 +466,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         SolicitudPrestamo s = cargar(idSolicitud);
         exige(ReglaSolicitud.errorDeTransicion(s.getEstado(), EstadoSolicitud.EN_APROBACION));
         validarParaAvanzar(s, idUsuario);
+        exigeSoloComiteSiHayCondicion(s);
         Long anterior = s.getEstado();
         s.setEstado(Long.valueOf(EstadoSolicitud.EN_APROBACION));
         s.setFechaEstado(LocalDateTime.now());
@@ -525,11 +536,28 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
     @Override
     public ResultadoAprobacionSolicitud aprobar(Long idSolicitud, String usuario, String observacion, String numeroActa,
             LocalDate fechaActa, Long idEmpresa, LocalDate fechaContable) throws Throwable {
+        return aprobarSolicitud(idSolicitud, usuario, observacion, numeroActa, fechaActa, idEmpresa, fechaContable, false);
+    }
+
+    @Override
+    public ResultadoAprobacionSolicitud confirmarCondicion(Long idSolicitud, String usuario, String observacion, String numeroActa,
+            LocalDate fechaActa, Long idEmpresa, LocalDate fechaContable) throws Throwable {
+        return aprobarSolicitud(idSolicitud, usuario, observacion, numeroActa, fechaActa, idEmpresa, fechaContable, true);
+    }
+
+    private ResultadoAprobacionSolicitud aprobarSolicitud(Long idSolicitud, String usuario, String observacion, String numeroActa,
+            LocalDate fechaActa, Long idEmpresa, LocalDate fechaContable, boolean confirmando) throws Throwable {
         exigeActiva();
         System.out.println("SolicitudPrestamoService.aprobar - solicitud: " + idSolicitud + " - usuario: " + usuario);
         usuario = usuarioValidacionService.validar(usuario);
         Long idUsuario = usuarioValidacionService.idPorNombre(usuario);
         SolicitudPrestamo s = cargar(idSolicitud);
+        // sql/442: con una condicion del comite abierta la solicitud solo se aprueba CONFIRMANDOLA desde su sesion.
+        SesionComiteSolicitud abierta = sesionComiteService.condicionAbierta(idSolicitud);
+        exige(ReglaSesionComite.errorDeAprobacion(idSolicitud, abierta != null, confirmando, abierta != null ? abierta.getIdSesion() : null));
+        if (confirmando) {
+            exige(ReglaSesionComite.errorDeAjuste(abierta.getMontoOriginal(), abierta.getMontoMaximo(), abierta.getCuotaMaxima(), s.getMontoSolicitado(), s.getValorCuota()));
+        }
         exige(ReglaSolicitud.errorDeTransicion(s.getEstado(), EstadoSolicitud.APROBADA));
         exige(ReglaSolicitud.errorDeActa(numeroActa, fechaActa, LocalDate.now()));
         validarParaAvanzar(s, idUsuario);
@@ -634,6 +662,49 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
     }
 
     @Override
+    public SolicitudPrestamo devolverPorCondiciones(Long idSolicitud, String usuario, String condicion, String numeroActa, LocalDate fechaActa) throws Throwable {
+        exigeActiva();
+        System.out.println("SolicitudPrestamoService.devolverPorCondiciones - solicitud: " + idSolicitud);
+        usuario = usuarioValidacionService.validar(usuario);
+        Long idUsuario = usuarioValidacionService.idPorNombre(usuario);
+        SolicitudPrestamo s = cargar(idSolicitud);
+        exige(ReglaSolicitud.errorDeTransicion(s.getEstado(), EstadoSolicitud.DEVUELTA));
+        exige(ReglaSolicitud.errorDeMotivo(EstadoSolicitud.DEVUELTA, condicion));
+        exige(ReglaSolicitud.errorDeActa(numeroActa, fechaActa, LocalDate.now()));
+        if (!nivelAprobacionService.usuarioEsDeNivelComite(s, tipoPrestamoId(productoDe(s)), idUsuario)) {
+            throw new IncomeException("El usuario " + usuario + " no pertenece a un nivel de comite; no puede devolver esta solicitud con condiciones");
+        }
+        // A diferencia de devolver(): NO invalida las aprobaciones de los niveles anteriores; al reenviarla vuelve al comite.
+        Long anterior = s.getEstado();
+        s.setEstado(Long.valueOf(EstadoSolicitud.DEVUELTA));
+        s.setFechaEstado(LocalDateTime.now());
+        s.setMotivoDecision(truncar(condicion, 1000));
+        s = solicitudDao.save(s, s.getCodigo());
+        evento(s, usuario, "DEVOLUCION_CONDICIONES", anterior, s.getEstado(), null, null,
+            condicion + " (acta " + numeroActa.trim() + " del " + fechaActa + ")");
+        return s;
+    }
+
+    /** Con una condicion del comite abierta, el reenvio solo puede volver al nivel de comite y la solicitud ajustada cumple los maximos. */
+    private void exigeSoloComiteSiHayCondicion(SolicitudPrestamo s) throws Throwable {
+        SesionComiteSolicitud abierta = sesionComiteService.condicionAbierta(s.getCodigo());
+        if (abierta == null) {
+            return;
+        }
+        exige(ReglaSesionComite.errorDeAjuste(abierta.getMontoOriginal(), abierta.getMontoMaximo(), abierta.getCuotaMaxima(), s.getMontoSolicitado(), s.getValorCuota()));
+        EstadoAprobacionPrestamo e = nivelAprobacionService.estadoAprobacionSolicitud(s, tipoPrestamoId(productoDe(s)), null);
+        boolean enComite = false;
+        if (e != null && e.getNivelPendiente() != null) {
+            for (EstadoAprobacionPrestamo.NivelEstado n : e.getNiveles()) {
+                if (e.getNivelPendiente().equals(n.getOrden())) {
+                    enComite = n.isEsComite();
+                }
+            }
+        }
+        exige(ReglaSesionComite.errorDeReenvio(s.getCodigo(), true, enComite));
+    }
+
+    @Override
     public SolicitudPrestamo desistir(Long idSolicitud, String usuario, String motivo) throws Throwable {
         exigeActiva();
         System.out.println("SolicitudPrestamoService.desistir - solicitud: " + idSolicitud);
@@ -679,7 +750,9 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         s.setExcepcionFecha(LocalDateTime.now());
         s.setExcepcionMotivo(truncar(motivo, 1000));
         s = solicitudDao.save(s, s.getCodigo());
-        evento(s, usuario, "EXCEPCION", null, null, null, null, motivo);
+        // saa.crd.comitePorMarca: la excepcion de capacidad manda a comite; si ya habia aprobaciones de otra regla, arranca la regla de comite.
+        int reiniciadas = nivelAprobacionService.reenrutarPorComite(s, tipoPrestamoId(productoDe(s)));
+        evento(s, usuario, "EXCEPCION", null, null, null, null, motivo + (reiniciadas > 0 ? " (pasa a la regla de comite; se reiniciaron " + reiniciadas + " aprobaciones)" : ""));
         return s;
     }
 
@@ -1460,18 +1533,21 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
     @Override
     public ReglasSolicitud reglas(Long idSolicitud) throws Throwable {
         exigeActiva();
+        boolean encendida = ReglaOtorgamiento.activa();
         System.out.println("SolicitudPrestamoService.reglas - solicitud: " + idSolicitud);
         SolicitudPrestamo s = cargar(idSolicitud);
         Prestamo comoPrestamo = comoPrestamo(s);
         long operacion = operacionDe(s, comoPrestamo);
         ReglasSolicitud r = new ReglasSolicitud();
         r.idSolicitud = s.getCodigo();
-        r.activa = ReglaOtorgamiento.activa();
+        r.activa = encendida;
+        // Con saa.crd.reglasOtorgamiento apagada la evaluacion sale igual, marcada como informativa: no bloquea nada.
+        r.informativo = !encendida;
+        r.bloquea = encendida;
+        r.avisoInformativo = encendida ? null : ReglasSolicitud.AVISO_INFORMATIVO;
+        r.codigosEvaluados = ReglaOtorgamiento.codigosEvaluados();
         r.operacion = operacion;
         r.operacionNombre = nombreOperacion(operacion);
-        if (!r.activa) {
-            return r;
-        }
         Double cuotaUno = null;
         for (SolicitudDetalle d : detalleDao.selectBySolicitud(s.getCodigo())) {
             if (d.getNumeroCuota() != null && d.getNumeroCuota() == 1.0) {
@@ -1479,7 +1555,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             }
         }
         EvaluacionOtorgamiento ev = evaluacionOtorgamientoService.evaluar(s.getIdEntidad(), s.getMontoSolicitado(), cuotaUno, null,
-            s.getIdPrestamoOriginal(), codigoPetroDe(comoPrestamo), new ContextoReglas((int) operacion, s.getCodigo(), s.getPlazo()));
+            s.getIdPrestamoOriginal(), codigoPetroDe(comoPrestamo), new ContextoReglas((int) operacion, s.getCodigo(), s.getPlazo(), !encendida));
         r.condicion = ev.getCondicion();
         r.reglas = ev.getReglas();
         r.mensajes = ev.getMensajes();
