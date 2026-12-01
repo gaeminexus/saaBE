@@ -709,6 +709,26 @@ public class PrestamoServiceImpl implements PrestamoService {
         }
         Object[] f = prestamoDaoService.selectResumenSolicitudes(d.atStartOfDay(), h.plusDays(1).atStartOfDay(),
             idFilial, idProducto);
+        if (com.saa.ejb.crd.service.ReglaSolicitud.activa()) {
+            // Con solicitudesSeparadas las solicitudes abiertas, rechazadas y desistidas viven en CRD.SLPR: se suman a lo de CRD.PRST.
+            List<com.saa.ejb.crd.service.ResumenSolicitudesSlpr.Fila> filas = new ArrayList<com.saa.ejb.crd.service.ResumenSolicitudesSlpr.Fila>();
+            for (com.saa.model.crd.SolicitudPrestamo s : solicitudPrestamoDaoService.selectParaResumen(d.atStartOfDay(), h.plusDays(1).atStartOfDay(),
+                    idFilial, idProducto)) {
+                filas.add(new com.saa.ejb.crd.service.ResumenSolicitudesSlpr.Fila(s.getEstado() != null ? Long.valueOf(s.getEstado()) : null,
+                    s.getMontoSolicitado() != null ? s.getMontoSolicitado() : 0.0, s.getIdPrestamo() != null));
+            }
+            double[] slpr = com.saa.ejb.crd.service.ResumenSolicitudesSlpr.acumular(filas);
+            Object[] suma = new Object[f.length];
+            for (int i = 0; i < f.length; i++) {
+                suma[i] = ((Number) f[i]).doubleValue();
+            }
+            int[] destino = {0, 2, 4, 8, 10}; // posicion en la fila de PRST de recibidas, enTramite, aprobadas, rechazadas, anuladas
+            for (int k = 0; k < destino.length; k++) {
+                suma[destino[k]] = ((Number) f[destino[k]]).doubleValue() + slpr[2 * k];
+                suma[destino[k] + 1] = ((Number) f[destino[k] + 1]).doubleValue() + slpr[2 * k + 1];
+            }
+            f = suma;
+        }
         com.saa.ejb.crd.service.dto.ResumenSolicitudesPrestamo r = new com.saa.ejb.crd.service.dto.ResumenSolicitudesPrestamo();
         r.setDesde(d);
         r.setHasta(h);
