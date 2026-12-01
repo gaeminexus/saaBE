@@ -103,7 +103,7 @@ Efecto: la solicitud pasa a **DEVUELTA (3)** (el estado que ya edita la asesora)
 ## C y D. Reglas y documentos informativos (`GET /slpr/reglas/{id}`)
 Con `saa.crd.reglasOtorgamiento` apagada la respuesta trae igual la evaluación de las reglas y los documentos obligatorios, **sin bloquear nada**. Campos nuevos:
 - `activa`: la propiedad (como hoy). `informativo` (`true` con la propiedad apagada), `bloquea` (`true` con ella encendida), `avisoInformativo` (texto para mostrar: «Calculo informativo con la formula de las reglas de otorgamiento: no bloquea la solicitud ...»; `null` si bloquea).
-- `codigosEvaluados`: los códigos alternos de `TPRQ` que el sistema ya evalúa (orden alfabético, hoy 11): el FE los quita de las casillas de requisitos en vez de copiar la lista.
+- `codigosEvaluados`: los códigos alternos de `TPRQ` que el sistema usa solo, **como regla (11) o como parámetro (1: `EXCEPCION_CAPACIDAD`, el tope de la excepción de capacidad)**; orden alfabético, hoy 12. Las casillas de requisitos ocultan todos: marcarlos no hace nada. No entran `SOLICITUD_FIRMADA` ni `DOCUMENTO_CAUSA` (crédito los marca a mano). El FE los quita de las casillas en vez de copiar la lista.
 - Con la propiedad encendida: igual que hoy. La evaluación es de solo lectura (no escribe nada; no actualiza la foto de la solicitud).
 - Diferencia a tener en cuenta: la capacidad informativa usa la fórmula de las reglas (ingreso neto del último rol), no la de hoy (50 % de la remuneración).
 

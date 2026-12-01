@@ -63,9 +63,21 @@ public final class ReglaOtorgamiento {
 
     // ------------------------------------------------------------------ aplicabilidad
 
-    /** Los codigos alternos de TPRQ que el sistema ya evalua (ordenados): el FE los quita de las casillas de requisitos. */
+    /** Los codigos de TPRQ que el codigo lee como parametro de una regla (no se evaluan solos): hoy el tope de la excepcion de capacidad. */
+    private static final Set<String> PARAMETROS = new HashSet<String>(Arrays.asList(ReglaOtorgamientoCodigos.EXCEPCION_CAPACIDAD));
+
+    /** Los codigos alternos de TPRQ que el sistema usa solo, como regla o como parametro (ordenados): el FE los quita de las casillas de requisitos. No incluye los que credito marca a mano. */
     public static java.util.List<String> codigosEvaluados() {
-        java.util.List<String> lista = new java.util.ArrayList<String>(EVALUADAS);
+        java.util.Set<String> todos = new HashSet<String>(EVALUADAS);
+        todos.addAll(PARAMETROS);
+        java.util.List<String> lista = new java.util.ArrayList<String>(todos);
+        java.util.Collections.sort(lista);
+        return lista;
+    }
+
+    /** Solo los que el codigo lee como parametro (subconjunto de {@link #codigosEvaluados()}), ordenados. */
+    public static java.util.List<String> codigosParametro() {
+        java.util.List<String> lista = new java.util.ArrayList<String>(PARAMETROS);
         java.util.Collections.sort(lista);
         return lista;
     }

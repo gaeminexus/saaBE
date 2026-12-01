@@ -100,13 +100,17 @@ public class ComitePorMarcaPruebas {
 
         // ---- D. codigos evaluados
         List<String> evaluados = ReglaOtorgamiento.codigosEvaluados();
-        verifica("D: hay codigos evaluados", evaluados.size() == 11);
+        verifica("D: hay 11 reglas evaluadas mas 1 parametro", evaluados.size() == 12);
+        verifica("D: incluye el tope EXCEPCION_CAPACIDAD, que es parametro", evaluados.contains(ReglaOtorgamientoCodigos.EXCEPCION_CAPACIDAD)
+                && ReglaOtorgamiento.codigosParametro().equals(Arrays.asList(ReglaOtorgamientoCodigos.EXCEPCION_CAPACIDAD)));
+        verifica("D: no incluye los que credito marca a mano", !evaluados.contains(ReglaOtorgamientoCodigos.SOLICITUD_FIRMADA)
+                && !evaluados.contains(ReglaOtorgamientoCodigos.DOCUMENTO_CAUSA));
         verifica("D: estan ordenados y sin repetir", new ArrayList<String>(new java.util.TreeSet<String>(evaluados)).equals(evaluados));
         boolean todos = true;
         for (String codigo : evaluados) {
-            todos = todos && ReglaOtorgamiento.evaluable(codigo);
+            todos = todos && (ReglaOtorgamiento.evaluable(codigo) || ReglaOtorgamiento.codigosParametro().contains(codigo));
         }
-        verifica("D: cada codigo expuesto es evaluable", todos);
+        verifica("D: cada codigo expuesto es regla evaluable o parametro", todos);
         verifica("D: incluye PORCENTAJE_ENDEUDAMIENTO y PLAZO_MAXIMO", evaluados.contains(ReglaOtorgamientoCodigos.PORCENTAJE_ENDEUDAMIENTO) && evaluados.contains(ReglaOtorgamientoCodigos.PLAZO_MAXIMO));
         verifica("D: un codigo desconocido no es evaluable", !ReglaOtorgamiento.evaluable("NO_EXISTE"));
 
