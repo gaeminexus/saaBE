@@ -297,6 +297,8 @@ public final class SolicitudDtos {
         public List<SolicitudEvento> seguimiento = new ArrayList<SolicitudEvento>();
         public List<LineaTiempo> lineaDeTiempo = new ArrayList<LineaTiempo>();
         public EstadoAprobacionPrestamo estadoAprobacion;
+        /** Sesiones de comite en que esta o se resolvio la solicitud (resolucion y razon). */
+        public List<com.saa.ejb.crd.service.dto.SesionComiteDtos.SesionDeSolicitud> sesionesComite = new ArrayList<com.saa.ejb.crd.service.dto.SesionComiteDtos.SesionDeSolicitud>();
         /** Cuántas filas de requisitos hay (el detalle viene en {@code requisitos}). */
         public List<RequisitosPrestamo> requisitosFilas = new ArrayList<RequisitosPrestamo>();
     }

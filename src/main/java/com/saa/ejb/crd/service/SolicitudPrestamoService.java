@@ -94,6 +94,9 @@ public interface SolicitudPrestamoService extends EntityService<SolicitudPrestam
     /** El agregado de la pantalla del comité (solo lectura). */
     ComiteSolicitud comite(Long idSolicitud, Long idUsuario) throws Throwable;
 
+    /** {@code true} si la solicitud esta en aprobacion y su nivel pendiente es el Comite (NVAP.NVAPCMTE = 1): la unica que se puede asignar a una sesion. */
+    boolean pendienteEnComite(Long idSolicitud) throws Throwable;
+
     /** La regla de niveles y quién puede aprobar ahora (bandeja). */
     com.saa.ejb.crd.service.dto.EstadoAprobacionPrestamo estadoAprobacion(Long idSolicitud, Long idUsuario) throws Throwable;
 

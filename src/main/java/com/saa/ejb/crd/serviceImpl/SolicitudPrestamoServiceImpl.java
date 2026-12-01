@@ -153,6 +153,9 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
     @EJB
     private UsuarioValidacionService usuarioValidacionService;
 
+    @EJB
+    private com.saa.ejb.crd.service.SesionComiteService sesionComiteService;
+
     // ------------------------------------------------------------------ EntityService
 
     @Override
@@ -1005,6 +1008,24 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
     // ------------------------------------------------------------------ comite
 
     @Override
+    public boolean pendienteEnComite(Long idSolicitud) throws Throwable {
+        SolicitudPrestamo s = cargar(idSolicitud);
+        if (s.getEstado() == null || s.getEstado().longValue() != EstadoSolicitud.EN_APROBACION) {
+            return false;
+        }
+        EstadoAprobacionPrestamo e = nivelAprobacionService.estadoAprobacionSolicitud(s, tipoPrestamoId(productoDe(s)), null);
+        if (e == null || e.getNivelPendiente() == null) {
+            return false;
+        }
+        for (EstadoAprobacionPrestamo.NivelEstado n : e.getNiveles()) {
+            if (e.getNivelPendiente().equals(n.getOrden())) {
+                return n.isEsComite();
+            }
+        }
+        return false;
+    }
+
+    @Override
     public ComiteSolicitud comite(Long idSolicitud, Long idUsuario) throws Throwable {
         exigeActiva();
         System.out.println("SolicitudPrestamoService.comite - solicitud: " + idSolicitud);
@@ -1049,6 +1070,9 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
 
         // Partícipe.
         c.participe = participe(s);
+
+        // Sesion(es) de comite en que esta o se resolvio, con la resolucion y la razon.
+        c.sesionesComite = sesionComiteService.sesionesDeSolicitud(s.getCodigo());
 
         // Capacidad: la foto guardada.
         EvaluacionOtorgamiento fotoDeudor = desdeJson(s.getFotoDeudor(), EvaluacionOtorgamiento.class);

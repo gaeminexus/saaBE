@@ -11,7 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Sintaxis BASICA de los scripts SQL 427 a 438, sin Oracle. No reemplaza correrlos en la copia: solo atrapa lo burdo. Por cada script presente en el directorio:
+ * Sintaxis BASICA de los scripts SQL 427 a 441, sin Oracle. No reemplaza correrlos en la copia: solo atrapa lo burdo. Por cada script presente en el directorio:
  * cada sentencia termina en {@code ;} y cada bloque PL/SQL (DECLARE o BEGIN) en una linea {@code /}; ninguna sentencia es un COMMIT o un ROLLBACK suelto (el COMMIT va a mano y
  * comentado); toda variable de sustitucion {@code &NOMBRE} tiene su DEFINE antes; los parentesis y las comillas simples cuadran dentro de cada sentencia.
  * Uso: {@code java ScriptsSqlPruebas [directorio]} (por defecto docs/logica-negocio/crd/sql). Un script que no esta en este arbol no se revisa y no falla.
@@ -21,7 +21,7 @@ public class ScriptsSqlPruebas {
     private static int pruebas = 0;
     private static int fallos = 0;
     private static final int DESDE = 427;
-    private static final int HASTA = 438;
+    private static final int HASTA = 441;
 
     private static void verifica(String nombre, boolean ok) {
         pruebas++;

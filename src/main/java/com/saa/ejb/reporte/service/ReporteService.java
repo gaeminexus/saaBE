@@ -57,5 +57,9 @@ public interface ReporteService {
      */
     public byte[] generarReporteLote(String modulo, List<ReporteLoteItem> reportes) throws Exception;
 
+    /** Varios reportes de coleccion en un solo PDF (cada uno con sus parametros y filas), en el orden dado. */
+    public byte[] generarReportesDesdeColeccion(String modulo, List<String> nombres, List<Map<String, Object>> parametros,
+            List<List<?>> datos) throws Exception;
+
     public boolean esModuloValido(String modulo);
 }

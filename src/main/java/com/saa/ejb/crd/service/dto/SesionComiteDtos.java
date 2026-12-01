@@ -1,0 +1,127 @@
+package com.saa.ejb.crd.service.dto;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.saa.model.crd.SesionComite;
+
+/** Contrato de /rest/sscm (sesiones de comite). Campos publicos: Jackson los serializa tal cual. */
+public final class SesionComiteDtos {
+
+    private SesionComiteDtos() {
+    }
+
+    /** Una solicitud asignada a la sesion, con su resolucion. */
+    public static class FilaSesion {
+        public Long idAsignacion;
+        public Long orden;
+        public Long idSolicitud;
+        public Long idEntidad;
+        public String participe;
+        public String identificacion;
+        public String producto;
+        public String operacion;
+        public Double montoSolicitado;
+        public Long plazo;
+        public Double valorCuota;
+        public Long estadoSolicitud;
+        public String estadoSolicitudNombre;
+        public Long resolucion;
+        public String resolucionNombre;
+        public String razon;
+        public String usuarioResolucion;
+        public LocalDateTime fechaResolucion;
+    }
+
+    public static class DetalleSesion {
+        public SesionComite sesion;
+        public String tipoNombre;
+        public String estadoNombre;
+        public List<FilaSesion> solicitudes = new ArrayList<FilaSesion>();
+        public int pendientes;
+        public int resueltas;
+        public Double montoTotal;
+    }
+
+    /** Lo que se ve en la solicitud: en que sesion se resolvio (o esta asignada) y por que. */
+    public static class SesionDeSolicitud {
+        public Long idSesion;
+        public String numero;
+        public LocalDate fecha;
+        public String tema;
+        public String tipoNombre;
+        public String estadoSesion;
+        public Long resolucion;
+        public String resolucionNombre;
+        public String razon;
+        public String usuarioResolucion;
+        public LocalDateTime fechaResolucion;
+    }
+
+    public static class ResolucionItem {
+        public Long idSolicitud;
+        public Long resolucion;
+        public String razon;
+    }
+
+    /** Cuerpo de la resolucion en lote (y de la individual con un solo item). */
+    public static class ResolucionLote {
+        public String usuario;
+        public Long idEmpresa;
+        public LocalDate fechaContable;
+        public List<ResolucionItem> items = new ArrayList<ResolucionItem>();
+    }
+
+    public static class ResultadoResolucion {
+        public Long idSolicitud;
+        public boolean ok;
+        public String mensaje;
+        public Long resolucion;
+        public String resolucionNombre;
+        /** Solo al aprobar: si con esta decision se completo la aprobacion y nacio el prestamo. */
+        public boolean aprobacionCompleta;
+        public Long idPrestamo;
+    }
+
+    /** Una fila del acta (resoluciones) y de su anexo 1. Getters: JRBeanCollectionDataSource los lee por propiedad. */
+    public static class FilaActa {
+        private int numero;
+        private Long idSolicitud;
+        private String participe;
+        private String resolucion;
+        private String montoSolicitado;
+        private String plazo;
+        private String cuota;
+        private String valoresALiquidar;
+        private String netoADepositar;
+
+        public int getNumero() { return numero; }
+        public void setNumero(int numero) { this.numero = numero; }
+        public Long getIdSolicitud() { return idSolicitud; }
+        public void setIdSolicitud(Long idSolicitud) { this.idSolicitud = idSolicitud; }
+        public String getParticipe() { return participe; }
+        public void setParticipe(String participe) { this.participe = participe; }
+        public String getResolucion() { return resolucion; }
+        public void setResolucion(String resolucion) { this.resolucion = resolucion; }
+        public String getMontoSolicitado() { return montoSolicitado; }
+        public void setMontoSolicitado(String montoSolicitado) { this.montoSolicitado = montoSolicitado; }
+        public String getPlazo() { return plazo; }
+        public void setPlazo(String plazo) { this.plazo = plazo; }
+        public String getCuota() { return cuota; }
+        public void setCuota(String cuota) { this.cuota = cuota; }
+        public String getValoresALiquidar() { return valoresALiquidar; }
+        public void setValoresALiquidar(String valoresALiquidar) { this.valoresALiquidar = valoresALiquidar; }
+        public String getNetoADepositar() { return netoADepositar; }
+        public void setNetoADepositar(String netoADepositar) { this.netoADepositar = netoADepositar; }
+    }
+
+    /** Parametros y filas del acta, listos para el reporte. */
+    public static class DatosActa {
+        public Map<String, Object> parametros = new HashMap<String, Object>();
+        public List<FilaActa> filas = new ArrayList<FilaActa>();
+    }
+}
