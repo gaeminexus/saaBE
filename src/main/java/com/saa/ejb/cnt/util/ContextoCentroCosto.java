@@ -31,6 +31,23 @@ public final class ContextoCentroCosto {
         PILA.get().push(new Object[] { idCentroCosto });
     }
 
+    /**
+     * Igual que {@link #fijar(Long)}, y ademas el sustento tributario (ATS Tabla 5) que el usuario escogio en la cabecera del documento
+     * (saa.cxp.sustentoPorCentroCosto). {@code null} = no escogio: manda la regla automatica.
+     */
+    public static void fijar(Long idCentroCosto, String codigoSustento) {
+        PILA.get().push(new Object[] { idCentroCosto, codigoSustento });
+    }
+
+    /** El sustento que escogio el usuario en el contexto activo; {@code null} si no hay contexto o no escogio. */
+    public static String sustentoEscogido() {
+        Deque<Object[]> pila = PILA.get();
+        if (pila.isEmpty() || pila.peek().length < 2) {
+            return null;
+        }
+        return (String) pila.peek()[1];
+    }
+
     /** Quita el último contexto fijado. Sin contexto, no hace nada. */
     public static void limpiar() {
         Deque<Object[]> pila = PILA.get();

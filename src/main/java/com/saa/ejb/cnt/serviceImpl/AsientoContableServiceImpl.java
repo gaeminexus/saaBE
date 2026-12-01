@@ -64,6 +64,9 @@ public class AsientoContableServiceImpl implements AsientoContableService {
     @EJB
     private com.saa.basico.ejb.UsuarioValidacionService usuarioValidacionService;
 
+    @jakarta.ejb.EJB
+    private com.saa.ejb.cxp.service.CentroCostoTributarioService centroCostoTributarioService;
+
     @PersistenceContext
     private EntityManager em;
 
@@ -2870,7 +2873,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         ivaMap = distribuirIvaCabecera("FacturaCompra", idFacturaCompra, fc.getvIVA(),
                 ivaMap, codigoIvaDesdeTarifa(fc.getpIVA()));
         for (Map.Entry<Long, Double> e : ivaMap.entrySet()) {
-            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(e.getKey());
+            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(e.getKey(), fc.getIdCentroCosto());
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta de IVA crÃ©dito tributario para cÃ³digo SRI: "
                         + e.getKey() + " (PGS.TSRI lsri.tabla=17). Configure en Compras â†’ Tipos SRI.");
@@ -3066,7 +3069,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
             // Usar el código SRI del IVA desde la tarifa de la factura
             String codigoIvaSri = codigoIvaTextoDesdeTarifa(fc.getpIVA());
             PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(
-                    parseLongSafe(codigoIvaSri));
+                    parseLongSafe(codigoIvaSri), fc.getIdCentroCosto());
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta de IVA crédito tributario (código SRI: "
                         + codigoIvaSri + ") en PGS.TSRI lsri.tabla=17.");
@@ -3443,7 +3446,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         ivaMap = distribuirIvaCabecera("NotaCreditoCompra", idNotaCreditoCompra, nc.getvIVA(),
                 ivaMap, codigoIvaTextoDesdeTarifa(nc.getpIVA()));
         for (Map.Entry<String, Double> e : ivaMap.entrySet()) {
-            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(e.getKey()));
+            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(e.getKey()), nc.getIdCentroCosto());
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta de IVA crédito tributario para código SRI: " + e.getKey()
                         + " (PGS.TSRI lsri.tabla=17). Configure en Compras → Tipos SRI.");
@@ -3606,7 +3609,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         // â”€â”€ DEBE: IVA crÃ©dito tributario de la cabecera â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         if (ivaND > 0.0) {
             String codIVA = codigoIvaTextoDesdeTarifa(nd.getpIVA());
-            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(codIVA)); // P12: tabla 17, sin respaldo en cxc
+            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(codIVA), nd.getIdCentroCosto()); // P12: tabla 17, sin respaldo en cxc
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta IVA crÃ©dito tributario para cÃ³digo SRI: "
                         + codIVA + ", requerida por la ND de compra "
@@ -3728,7 +3731,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         ivaMap = distribuirIvaCabecera("LiquidacionCompraCompra", idLiquidacion, lq.getvIVA(),
                 ivaMap, codigoIvaTextoDesdeTarifa(lq.getpIVA()));
         for (Map.Entry<String, Double> e : ivaMap.entrySet()) {
-            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(e.getKey())); // P12: tabla 17, sin respaldo en cxc
+            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(e.getKey()), lq.getIdCentroCosto()); // P12: tabla 17, sin respaldo en cxc
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta IVA crÃ©dito tributario para cÃ³digo SRI: " + e.getKey());
             DetalleAsiento ln = new DetalleAsiento();
@@ -3911,6 +3914,22 @@ public class AsientoContableServiceImpl implements AsientoContableService {
      * Obtiene la cuenta contable de IVA crÃ©dito tributario (compras) desde PGS.TSRI
      * donde lsri.tabla = '17' y codigo = codigoIVASRI (cÃ³digo que viene directamente de la factura SRI).
      */
+    /**
+     * Cuenta del IVA de compras para un documento con centro de costo: con {@code saa.cxp.ivaPorCentroCosto} encendida, la del centro y la tarifa
+     * (CNT.CCIV) si la hay; si no (o apagada), la de PGS.TSRI tabla 17 como siempre. El centro es el de la cabecera o, si no tiene, el del contexto.
+     */
+    private PlanCuenta obtenerCuentaIVACxpPorCodigo(Long codigoIVASRI, Long centroCabecera) {
+        if (com.saa.ejb.cxp.service.SustentoCentroCosto.ivaActivo() && codigoIVASRI != null) {
+            Long centro = com.saa.ejb.cxp.service.SustentoCentroCosto.centroEfectivo(centroCabecera,
+                    com.saa.ejb.cnt.util.ContextoCentroCosto.actual());
+            PlanCuenta delCentro = centro != null ? centroCostoTributarioService.cuentaIva(centro, String.valueOf(codigoIVASRI)) : null;
+            if (delCentro != null) {
+                return delCentro;
+            }
+        }
+        return obtenerCuentaIVACxpPorCodigo(codigoIVASRI);
+    }
+
     private PlanCuenta obtenerCuentaIVACxpPorCodigo(Long codigoIVASRI) {
         try {
             @SuppressWarnings("unchecked")

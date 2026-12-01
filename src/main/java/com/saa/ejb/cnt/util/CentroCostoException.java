@@ -13,6 +13,8 @@ public class CentroCostoException extends IncomeException {
 
     public static final String OBLIGATORIO = "CENTRO_COSTO_OBLIGATORIO";
     public static final String INVALIDO = "CENTRO_COSTO_INVALIDO";
+    /** El sustento tributario escogido no sirve para el centro de costo o falta escogerlo: saa.cxp.sustentoPorCentroCosto. */
+    public static final String SUSTENTO = "CENTRO_COSTO_SUSTENTO";
 
     public CentroCostoException(String mensaje) {
         super(mensaje);
@@ -40,7 +42,7 @@ public class CentroCostoException extends IncomeException {
                 return true;
             }
             String m = t.getMessage();
-            if (m != null && (m.startsWith(OBLIGATORIO) || m.startsWith(INVALIDO))) {
+            if (m != null && (m.startsWith(OBLIGATORIO) || m.startsWith(INVALIDO) || m.startsWith(SUSTENTO))) {
                 return true;
             }
             t = t.getCause();

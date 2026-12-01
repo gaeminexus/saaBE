@@ -69,6 +69,9 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
     private FacturaCompraDaoService facturaCompraDaoService;
 
     @EJB
+    private com.saa.ejb.cxp.service.CentroCostoTributarioService centroCostoTributarioService;
+
+    @EJB
     private LiquidacionCompraCompraDaoService liquidacionCompraCompraDaoService;
 
     @EJB
@@ -86,12 +89,20 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
      */
     @Override
     public ResultadoSustento evaluarSustento(String tipoDocumento, Long idDocumento) throws Throwable {
+        return evaluarSustento(tipoDocumento, idDocumento, null);
+    }
+
+    /** Igual, pero con el centro de costo que aun no esta guardado en la cabecera (el del registro en curso). */
+    private ResultadoSustento evaluarSustento(String tipoDocumento, Long idDocumento, Long centroOverride) throws Throwable {
         if (tipoDocumento == null || idDocumento == null) {
             return null;
         }
         Documento d = cargarDocumento(tipoDocumento, idDocumento);
         if (d == null) {
             return null;
+        }
+        if (centroOverride != null) {
+            d.idCentro = centroOverride;
         }
         return evaluar(d);
     }
@@ -105,6 +116,8 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
         Double iva;
         String guardado;
         Long idAsiento;
+        /** Centro de costo de la cabecera; manda sobre el de las lineas del asiento. */
+        Long idCentro;
     }
 
     private Documento cargarDocumento(String tipo, Long id) throws Throwable {
@@ -115,19 +128,23 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
             FacturaCompra f = facturaCompraDaoService.selectById(id, NombreEntidadesCompra.FACTURA_COMPRA);
             if (f == null) return null;
             llenar(d, f.getNumero(), f.getFecha(), f.getvIVA(), f.getSustentoTributario(), f.getAsiento());
+            d.idCentro = f.getIdCentroCosto();
         } else if (LIQUIDACION.equals(tipo)) {
             LiquidacionCompraCompra l = liquidacionCompraCompraDaoService.selectById(id,
                     NombreEntidadesCompra.LIQUIDACION_COMPRA_COMPRA);
             if (l == null) return null;
             llenar(d, l.getNumero(), l.getFecha(), l.getvIVA(), l.getSustentoTributario(), l.getAsiento());
+            d.idCentro = l.getIdCentroCosto();
         } else if (NOTA_CREDITO.equals(tipo)) {
             NotaCreditoCompra n = notaCreditoCompraDaoService.selectById(id, NombreEntidadesCompra.NOTA_CREDITO_COMPRA);
             if (n == null) return null;
             llenar(d, n.getNumero(), n.getFecha(), n.getvIVA(), n.getSustentoTributario(), n.getAsiento());
+            d.idCentro = n.getIdCentroCosto();
         } else if (NOTA_DEBITO.equals(tipo)) {
             NotaDebitoCompra n = notaDebitoCompraDaoService.selectById(id, NombreEntidadesCompra.NOTA_DEBITO_COMPRA);
             if (n == null) return null;
             llenar(d, n.getNumero(), n.getFecha(), n.getvIVA(), n.getSustentoTributario(), n.getAsiento());
+            d.idCentro = n.getIdCentroCosto();
         } else {
             throw new IncomeException("Tipo de documento de compra '" + tipo + "' desconocido. Use "
                     + FACTURA + ", " + LIQUIDACION + ", " + NOTA_CREDITO + " o " + NOTA_DEBITO + ".");
@@ -166,8 +183,13 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
         }
 
         // Centro de costo: se informa siempre, aunque sin IVA no decida nada.
-        List<Object[]> centros = centrosDelAsiento(d.idAsiento);
-        if (!centros.isEmpty()) {
+        List<Object[]> centros = d.idCentro != null ? new ArrayList<Object[]>() : centrosDelAsiento(d.idAsiento);
+        if (d.idCentro != null) {
+            r.setIdCentroCosto(d.idCentro);
+            com.saa.model.cnt.CentroCosto cc = em.find(com.saa.model.cnt.CentroCosto.class, d.idCentro);
+            r.setCentroCosto(cc != null ? cc.getNombre() : null);
+            r.setCentroMixto(false);
+        } else if (!centros.isEmpty()) {
             Object[] mayor = centros.get(0);
             r.setIdCentroCosto(((Number) mayor[0]).longValue());
             r.setCentroCosto(mayor[1] != null ? mayor[1].toString() : null);
@@ -210,6 +232,67 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
                     + " mayor valor (" + r.getCentroCosto() + "). Revisar.");
         }
         return r;
+    }
+
+
+    // ========================================================================
+    // Centro de costo en la cabecera y sustento escogido (saa.cxp.sustentoPorCentroCosto / saa.cxp.ivaPorCentroCosto)
+    // ========================================================================
+
+    /** El centro con que se resuelve el documento y si hay que grabarlo en su cabecera. */
+    private static final class EleccionCentro {
+        Long centro;
+        boolean centroNuevo;
+    }
+
+    /**
+     * Con alguna de las dos propiedades encendidas, el documento toma el centro del contexto del registro (el que escogio el usuario) o, si no
+     * hay, el heredado de la factura que afecta (notas); si ya tiene el suyo en la cabecera, ese manda. Apagadas: no cambia nada.
+     */
+    private EleccionCentro elegirCentro(Long centroCabecera, Long heredado) {
+        EleccionCentro e = new EleccionCentro();
+        e.centro = centroCabecera;
+        if (!com.saa.ejb.cxp.service.SustentoCentroCosto.sustentoActivo() && !com.saa.ejb.cxp.service.SustentoCentroCosto.ivaActivo()) {
+            return e;
+        }
+        Long ctx = com.saa.ejb.cnt.util.ContextoCentroCosto.actual();
+        e.centro = com.saa.ejb.cxp.service.SustentoCentroCosto.centroEfectivo(centroCabecera, ctx != null ? ctx : heredado);
+        e.centroNuevo = centroCabecera == null && e.centro != null;
+        return e;
+    }
+
+    /**
+     * El sustento a guardar. Sin la propiedad: el de la regla automatica, como siempre. Con ella: el que escogio el usuario (validado contra los
+     * del centro) o, si no escogio, el automatico cuando esta dentro de los del centro; si el centro tiene codigos y no hay ninguno valido, queda
+     * pendiente (null) y se corrige con PUT /rest/{fctc|lqcc|ntcc|ntdc}/sustento/{id}.
+     */
+    private String sustentoFinal(EleccionCentro el, ResultadoSustento r) throws Throwable {
+        String automatico = r != null ? r.getSustento() : null;
+        if (!com.saa.ejb.cxp.service.SustentoCentroCosto.sustentoActivo()) {
+            return automatico;
+        }
+        java.util.Set<String> permitidos = centroCostoTributarioService.sustentosPermitidos(el.centro);
+        com.saa.ejb.cxp.service.SustentoCentroCosto.Decision d = com.saa.ejb.cxp.service.SustentoCentroCosto.decidir(
+                permitidos, com.saa.ejb.cnt.util.ContextoCentroCosto.sustentoEscogido(), automatico);
+        if (d.error != null) {
+            throw new com.saa.ejb.cnt.util.CentroCostoException(com.saa.ejb.cnt.util.CentroCostoException.SUSTENTO + ": " + d.error);
+        }
+        return d.sustento;
+    }
+
+    /** Centro de costo de la factura que afecta una nota (misma empresa y proveedor, mismo numero); null si no se halla o no tiene centro. */
+    private Long centroDeFacturaAfectada(com.saa.model.scp.Empresa empresa, com.saa.model.tsr.Titular titular, String numeroFactura) {
+        if (!com.saa.ejb.cxp.service.SustentoCentroCosto.sustentoActivo() && !com.saa.ejb.cxp.service.SustentoCentroCosto.ivaActivo()) {
+            return null;
+        }
+        if (empresa == null || titular == null || numeroFactura == null || numeroFactura.trim().isEmpty()) {
+            return null;
+        }
+        List<Long> r = em.createQuery("select f.idCentroCosto from FacturaCompra f where f.empresa.codigo = :e and f.titular.codigo = :t "
+                + "and f.numero = :n and f.idCentroCosto is not null order by f.id desc", Long.class)
+                .setParameter("e", empresa.getCodigo()).setParameter("t", titular.getCodigo()).setParameter("n", numeroFactura.trim())
+                .setMaxResults(1).getResultList();
+        return r.isEmpty() ? null : r.get(0);
     }
 
     /** N-8 (a): propiedad de sistema; apagada por defecto. Encendida, una compra con IVA y sin centro de costo da 02 y no 01. */
@@ -431,16 +514,25 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
             // Ya tiene valor -resuelto antes o corregido a mano-: no se toca.
             return factura.getSustentoTributario();
         }
-        ResultadoSustento r = evaluarSustento(FACTURA, factura.getId());
-        if (r == null || r.getSustento() == null) {
+        // Centro de costo de la cabecera y sustento escogido (saa.cxp.sustentoPorCentroCosto / ivaPorCentroCosto; apagadas = como antes).
+        EleccionCentro el = elegirCentro(factura.getIdCentroCosto(), null);
+        ResultadoSustento r = evaluarSustento(FACTURA, factura.getId(), el.centro);
+        String sustentoFinal = sustentoFinal(el, r);
+        if (el.centroNuevo) {
+            factura.setIdCentroCosto(el.centro);
+        }
+        if (sustentoFinal == null) {
+            if (el.centroNuevo) {
+                facturaCompraDaoService.save(factura, factura.getId());
+            }
             return null;
         }
-        factura.setSustentoTributario(r.getSustento());
+        factura.setSustentoTributario(sustentoFinal);
         facturaCompraDaoService.save(factura, factura.getId());
         System.out.println("SustentoTributarioService: factura " + factura.getId()
-                + " resuelta automaticamente con codSustento=" + r.getSustento() + " (" + r.getRegla() + ")");
+                + " resuelta con codSustento=" + sustentoFinal + " (" + (r != null ? r.getRegla() : "centro") + ")");
         registrarAviso(r);
-        return r.getSustento();
+        return sustentoFinal;
     }
 
     /* (non-Javadoc)
@@ -583,16 +675,25 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
         if (liquidacion.getSustentoTributario() != null) {
             return liquidacion.getSustentoTributario();
         }
-        ResultadoSustento r = evaluarSustento(LIQUIDACION, liquidacion.getId());
-        if (r == null || r.getSustento() == null) {
+        // Centro de costo de la cabecera y sustento escogido (saa.cxp.sustentoPorCentroCosto / ivaPorCentroCosto; apagadas = como antes).
+        EleccionCentro el = elegirCentro(liquidacion.getIdCentroCosto(), null);
+        ResultadoSustento r = evaluarSustento(LIQUIDACION, liquidacion.getId(), el.centro);
+        String sustentoFinal = sustentoFinal(el, r);
+        if (el.centroNuevo) {
+            liquidacion.setIdCentroCosto(el.centro);
+        }
+        if (sustentoFinal == null) {
+            if (el.centroNuevo) {
+                liquidacionCompraCompraDaoService.save(liquidacion, liquidacion.getId());
+            }
             return null;
         }
-        liquidacion.setSustentoTributario(r.getSustento());
+        liquidacion.setSustentoTributario(sustentoFinal);
         liquidacionCompraCompraDaoService.save(liquidacion, liquidacion.getId());
         System.out.println("SustentoTributarioService: liquidacion " + liquidacion.getId()
-                + " resuelta automaticamente con codSustento=" + r.getSustento() + " (" + r.getRegla() + ")");
+                + " resuelta con codSustento=" + sustentoFinal + " (" + (r != null ? r.getRegla() : "centro") + ")");
         registrarAviso(r);
-        return r.getSustento();
+        return sustentoFinal;
     }
 
     @Override
@@ -677,16 +778,25 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
         if (notaCredito.getSustentoTributario() != null) {
             return notaCredito.getSustentoTributario();
         }
-        ResultadoSustento r = evaluarSustento(NOTA_CREDITO, notaCredito.getId());
-        if (r == null || r.getSustento() == null) {
+        // Centro de costo de la cabecera y sustento escogido (saa.cxp.sustentoPorCentroCosto / ivaPorCentroCosto; apagadas = como antes).
+        EleccionCentro el = elegirCentro(notaCredito.getIdCentroCosto(), centroDeFacturaAfectada(notaCredito.getEmpresa(), notaCredito.getTitular(), notaCredito.getNumDocModificado()));
+        ResultadoSustento r = evaluarSustento(NOTA_CREDITO, notaCredito.getId(), el.centro);
+        String sustentoFinal = sustentoFinal(el, r);
+        if (el.centroNuevo) {
+            notaCredito.setIdCentroCosto(el.centro);
+        }
+        if (sustentoFinal == null) {
+            if (el.centroNuevo) {
+                notaCreditoCompraDaoService.save(notaCredito, notaCredito.getId());
+            }
             return null;
         }
-        notaCredito.setSustentoTributario(r.getSustento());
+        notaCredito.setSustentoTributario(sustentoFinal);
         notaCreditoCompraDaoService.save(notaCredito, notaCredito.getId());
         System.out.println("SustentoTributarioService: nota de credito " + notaCredito.getId()
-                + " resuelta automaticamente con codSustento=" + r.getSustento() + " (" + r.getRegla() + ")");
+                + " resuelta con codSustento=" + sustentoFinal + " (" + (r != null ? r.getRegla() : "centro") + ")");
         registrarAviso(r);
-        return r.getSustento();
+        return sustentoFinal;
     }
 
     @Override
@@ -748,16 +858,25 @@ public class SustentoTributarioServiceImpl implements SustentoTributarioService 
         if (notaDebito.getSustentoTributario() != null) {
             return notaDebito.getSustentoTributario();
         }
-        ResultadoSustento r = evaluarSustento(NOTA_DEBITO, notaDebito.getId());
-        if (r == null || r.getSustento() == null) {
+        // Centro de costo de la cabecera y sustento escogido (saa.cxp.sustentoPorCentroCosto / ivaPorCentroCosto; apagadas = como antes).
+        EleccionCentro el = elegirCentro(notaDebito.getIdCentroCosto(), centroDeFacturaAfectada(notaDebito.getEmpresa(), notaDebito.getTitular(), notaDebito.getNumDocModificado()));
+        ResultadoSustento r = evaluarSustento(NOTA_DEBITO, notaDebito.getId(), el.centro);
+        String sustentoFinal = sustentoFinal(el, r);
+        if (el.centroNuevo) {
+            notaDebito.setIdCentroCosto(el.centro);
+        }
+        if (sustentoFinal == null) {
+            if (el.centroNuevo) {
+                notaDebitoCompraDaoService.save(notaDebito, notaDebito.getId());
+            }
             return null;
         }
-        notaDebito.setSustentoTributario(r.getSustento());
+        notaDebito.setSustentoTributario(sustentoFinal);
         notaDebitoCompraDaoService.save(notaDebito, notaDebito.getId());
         System.out.println("SustentoTributarioService: nota de debito " + notaDebito.getId()
-                + " resuelta automaticamente con codSustento=" + r.getSustento() + " (" + r.getRegla() + ")");
+                + " resuelta con codSustento=" + sustentoFinal + " (" + (r != null ? r.getRegla() : "centro") + ")");
         registrarAviso(r);
-        return r.getSustento();
+        return sustentoFinal;
     }
 
     @Override

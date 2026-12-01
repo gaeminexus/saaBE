@@ -227,6 +227,17 @@ public class SolicitudNotaVentaCompra {
      */
     private Long idCentroCosto;
 
+    /** Sustento tributario (ATS Tabla 5) escogido en la cabecera; con saa.cxp.sustentoPorCentroCosto debe ser uno de los del centro. Opcional. */
+    private String codigoSustento;
+
+    public String getCodigoSustento() {
+        return codigoSustento;
+    }
+
+    public void setCodigoSustento(String codigoSustento) {
+        this.codigoSustento = codigoSustento;
+    }
+
     public Long getIdCentroCosto() {
         return idCentroCosto;
     }

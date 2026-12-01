@@ -18,6 +18,7 @@ public class FacturaCompraRest {
 	@EJB private SustentoTributarioService sustentoTributarioService;
 	/** N-8 (b): valida el centro de costo elegido (activo y de movimiento). */
 	@EJB private com.saa.ejb.cnt.service.CentroCostoService centroCostoService;
+	@EJB private com.saa.ejb.cxp.service.CentroCostoTributarioService centroCostoTributarioService;
 	@Context private UriInfo context;
 	public FacturaCompraRest() {}
 	@GET @Path("/getAll") @Produces(MediaType.APPLICATION_JSON)
@@ -239,8 +240,11 @@ public class FacturaCompraRest {
 			// N-8 (b2): centro de costo del documento; siempre se fija el contexto (aunque sea nulo).
 			Long idCentroCosto = solicitud != null ? solicitud.getIdCentroCosto() : null;
 			centroCostoService.validarSeleccionable(idCentroCosto);
+			String codigoSustento = solicitud != null && solicitud.getCodigoSustento() != null && !solicitud.getCodigoSustento().trim().isEmpty()
+					? solicitud.getCodigoSustento().trim() : null;
+			centroCostoTributarioService.validarEleccion(idCentroCosto, codigoSustento);
 			Map<String, Object> resultado;
-			com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto);
+			com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto, codigoSustento);
 			try {
 				resultado = facturaCompraService.registrarNotaVentaManual(solicitud);
 			} finally {

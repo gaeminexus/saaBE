@@ -52,6 +52,7 @@ public class ProcesoCargaDocumentosRest {
     @EJB private ProcesoLoteCxpService         procesoLoteCxpService;
     /** N-8 (b): valida el centro de costo elegido (activo y de movimiento). */
     @EJB private com.saa.ejb.cnt.service.CentroCostoService centroCostoService;
+    @EJB private com.saa.ejb.cxp.service.CentroCostoTributarioService centroCostoTributarioService;
     @EJB private ClasificacionProductosLoteService clasificacionProductosLoteService;
     @EJB private GrupoProductoPagoDaoService   grupoProductoPagoDaoService;
     @EJB private FileService                   fileService;
@@ -405,8 +406,12 @@ public class ProcesoCargaDocumentosRest {
             Long idCentroCosto = (params.get("idCentroCosto") != null && !params.get("idCentroCosto").toString().trim().isEmpty())
                     ? Long.valueOf(params.get("idCentroCosto").toString()) : null;
             centroCostoService.validarSeleccionable(idCentroCosto);
+            // Sustento tributario escogido en la cabecera (saa.cxp.sustentoPorCentroCosto): se valida ANTES de registrar nada.
+            String codigoSustento = (params.get("codigoSustento") != null && !params.get("codigoSustento").toString().trim().isEmpty())
+                    ? params.get("codigoSustento").toString().trim() : null;
+            centroCostoTributarioService.validarEleccion(idCentroCosto, codigoSustento);
             Map<String, Object> resultado;
-            com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto);
+            com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto, codigoSustento);
             try {
                 resultado = procesoCargaDocumentosService
                         .registrarDocumentoBD(idDocumentoCxp, idEmpresa, idUsuario,
@@ -778,8 +783,12 @@ public class ProcesoCargaDocumentosRest {
             Long idCentroCosto = (params.get("idCentroCosto") != null && !params.get("idCentroCosto").toString().trim().isEmpty())
                     ? Long.valueOf(params.get("idCentroCosto").toString()) : null;
             centroCostoService.validarSeleccionable(idCentroCosto);
+            // Sustento tributario escogido en la cabecera (saa.cxp.sustentoPorCentroCosto): se valida ANTES de registrar nada.
+            String codigoSustento = (params.get("codigoSustento") != null && !params.get("codigoSustento").toString().trim().isEmpty())
+                    ? params.get("codigoSustento").toString().trim() : null;
+            centroCostoTributarioService.validarEleccion(idCentroCosto, codigoSustento);
             Map<String, Object> resultado;
-            com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto);
+            com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto, codigoSustento);
             try {
                 resultado = procesoCargaDocumentosService
                         .crearProductosYRegistrar(idDocumentoCxp, idEmpresa, idUsuario, productosConGrupo);
