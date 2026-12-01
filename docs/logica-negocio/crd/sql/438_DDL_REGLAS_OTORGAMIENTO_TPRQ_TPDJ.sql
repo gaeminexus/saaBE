@@ -33,14 +33,14 @@ SELECT TABLE_NAME, COLUMN_NAME FROM ALL_TAB_COLUMNS
 -- BLOQUE 1 - DDL (fuera de transaccion; cada sentencia se confirma sola)
 -- ---------------------------------------------------------------------
 -- 1.1 TPRQ: codigo alterno (el codigo busca cada regla por este valor, nunca por el nombre).
-ALTER TABLE CRD.TPRQ ADD (TPRQCDAL VARCHAR2(40));
+ALTER TABLE CRD.TPRQ ADD (TPRQCDAL VARCHAR2(60));
 COMMENT ON COLUMN CRD.TPRQ.TPRQCDAL IS 'Codigo alterno de la regla de otorgamiento (MAYUSCULAS_CON_GUION_BAJO). El codigo la busca por este valor; nombre y valor los edita credito. Vacio = el requisito no es una regla evaluable';
 ALTER TABLE CRD.TPRQ ADD CONSTRAINT CK_TPRQ_CDAL CHECK (TPRQCDAL IS NULL OR TPRQCDAL = UPPER(TRIM(TPRQCDAL)));
 -- Unico entre los no nulos (Oracle no indexa las filas con todas las columnas del indice en NULL).
 CREATE UNIQUE INDEX CRD.UQ_TPRQ_CDAL ON CRD.TPRQ (TPRQCDAL);
 
 -- 1.2 TPDJ: codigo alterno (mismo criterio) y marca de obligatorio por operacion: 1 = obligatorio, 0 = no.
-ALTER TABLE CRD.TPDJ ADD (TPDJCDAL VARCHAR2(40), TPDJOBNV NUMBER(1) DEFAULT 0 NOT NULL, TPDJOBNC NUMBER(1) DEFAULT 0 NOT NULL, TPDJOBRS NUMBER(1) DEFAULT 0 NOT NULL, TPDJAPLC VARCHAR2(1) DEFAULT 'T' NOT NULL);
+ALTER TABLE CRD.TPDJ ADD (TPDJCDAL VARCHAR2(60), TPDJOBNV NUMBER(1) DEFAULT 0 NOT NULL, TPDJOBNC NUMBER(1) DEFAULT 0 NOT NULL, TPDJOBRS NUMBER(1) DEFAULT 0 NOT NULL, TPDJAPLC VARCHAR2(1) DEFAULT 'T' NOT NULL);
 COMMENT ON COLUMN CRD.TPDJ.TPDJCDAL IS 'Codigo alterno del tipo de adjunto (MAYUSCULAS_CON_GUION_BAJO). Vacio = el codigo no lo busca por codigo';
 COMMENT ON COLUMN CRD.TPDJ.TPDJOBNV IS 'Obligatorio en el prestamo NUEVO: 1 si, 0 no';
 COMMENT ON COLUMN CRD.TPDJ.TPDJOBNC IS 'Obligatorio en la NOVACION: 1 si, 0 no';
