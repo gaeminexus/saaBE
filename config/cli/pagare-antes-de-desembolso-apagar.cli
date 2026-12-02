@@ -1,0 +1,3 @@
+# Apaga saa.crd.pagareAntesDeDesembolso: Tesoreria vuelve a pagar el desembolso sin exigir la firma del pagare. Ejecutar: jboss-cli.bat --connect --file=config/cli/pagare-antes-de-desembolso-apagar.cli
+# Control: /system-property=saa.crd.pagareAntesDeDesembolso:read-resource (esperado: no existe o value=false). Solo esta propiedad: no listar todas.
+/system-property=saa.crd.pagareAntesDeDesembolso:remove

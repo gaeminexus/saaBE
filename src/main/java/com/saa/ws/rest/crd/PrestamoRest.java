@@ -84,6 +84,9 @@ public class PrestamoRest {
     @EJB
     private PrestamoService prestamoService;
 
+    @EJB
+    private com.saa.ejb.crd.service.PagareFirmadoService pagareFirmadoService;
+
     /** C15 / D-018: listado de préstamos aprobados sin asiento de entrega. */
     @EJB
     private com.saa.ejb.crd.dao.CierreCarteraDaoService cierreCarteraDaoService;
@@ -894,6 +897,74 @@ public class PrestamoRest {
                 return respuestaFallo(Response.Status.NOT_FOUND.getStatusCode(), ETAPA_VALIDACION,
                         "Préstamo con ID " + id + " no encontrado", "");
             }
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    // ---- Pagare firmado (sql/447, contrato crd/API-PAGARE-FIRMADO.md) ----
+
+    /** Registra la firma del pagare: body {usuario, fechaFirma "yyyy-MM-dd"}. 422 con el motivo si no se puede. */
+    @POST
+    @Path("/{id}/pagareFirmado")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response registrarPagareFirmado(@PathParam("id") Long id, Map<String, Object> cuerpo) {
+        System.out.println("REGISTRAR PAGARE FIRMADO - PRESTAMO: " + id);
+        try {
+            Object usuario = cuerpo != null ? cuerpo.get("usuario") : null;
+            Object fecha = cuerpo != null ? cuerpo.get("fechaFirma") : null;
+            java.time.LocalDate fechaFirma = null;
+            if (fecha != null && !fecha.toString().trim().isEmpty()) {
+                try {
+                    fechaFirma = java.time.LocalDate.parse(fecha.toString().trim().substring(0, Math.min(10, fecha.toString().trim().length())));
+                } catch (java.time.format.DateTimeParseException ex) {
+                    return respuestaFallo(Response.Status.BAD_REQUEST.getStatusCode(), ETAPA_VALIDACION, "fechaFirma debe ser yyyy-MM-dd.", "PARAMETRO_INVALIDO");
+                }
+            }
+            return Response.ok(pagareFirmadoService.registrar(id, usuario != null ? usuario.toString() : null, fechaFirma)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /** Anula el registro mientras la orden de desembolso no este pagada: body {usuario, motivo}. */
+    @POST
+    @Path("/{id}/pagareFirmado/anular")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response anularPagareFirmado(@PathParam("id") Long id, Map<String, Object> cuerpo) {
+        System.out.println("ANULAR PAGARE FIRMADO - PRESTAMO: " + id);
+        try {
+            Object usuario = cuerpo != null ? cuerpo.get("usuario") : null;
+            Object motivo = cuerpo != null ? cuerpo.get("motivo") : null;
+            return Response.ok(pagareFirmadoService.anular(id, usuario != null ? usuario.toString() : null, motivo != null ? motivo.toString() : null))
+                .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /** Lo mismo que POST anular, con usuario y motivo en la URL: DELETE /rest/prst/{id}/pagareFirmado?usuario=..&motivo=.. */
+    @jakarta.ws.rs.DELETE
+    @Path("/{id}/pagareFirmado")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response anularPagareFirmadoPorDelete(@PathParam("id") Long id, @QueryParam("usuario") String usuario, @QueryParam("motivo") String motivo) {
+        System.out.println("ANULAR PAGARE FIRMADO (DELETE) - PRESTAMO: " + id);
+        try {
+            return Response.ok(pagareFirmadoService.anular(id, usuario, motivo)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /** {registrado, fechaFirma, usuario, fechaRegistro, idAdjunto, nombreArchivo}. */
+    @GET
+    @Path("/{id}/pagareFirmado")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response consultarPagareFirmado(@PathParam("id") Long id) {
+        try {
+            return Response.ok(pagareFirmadoService.consultar(id)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
             return respuestaErrorNegocio(e);
         }
     }
