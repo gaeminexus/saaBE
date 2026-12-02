@@ -63,7 +63,10 @@ public class PrestamoCanceladoFila implements Serializable {
     private Double valorSustitucion;
     private String observacionOperacionFinal;
     private String observacionReporte;
+    private Double capitalOperacionFinal;
 
+    public Double getCapitalOperacionFinal() { return capitalOperacionFinal; }
+    public void setCapitalOperacionFinal(Double capitalOperacionFinal) { this.capitalOperacionFinal = capitalOperacionFinal; }
     public Long getIdPrestamo() { return idPrestamo; }
     public void setIdPrestamo(Long idPrestamo) { this.idPrestamo = idPrestamo; }
     public Long getNumeroOperacion() { return numeroOperacion; }

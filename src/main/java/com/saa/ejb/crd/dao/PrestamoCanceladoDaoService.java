@@ -145,9 +145,16 @@ public interface PrestamoCanceladoDaoService {
      *
      * @param idsPago códigos de PGPR
      * @return filas {@code [PGPRCDGO, PGPRTPOO, PGPRFCHA, valor de la operación, PGPRUSRG, PGPROBSR,
-     *         CRARCDGO, FLLLCDGO de la carga (null si no hay carga), PGPRASNT]}
+     *         CRARCDGO, FLLLCDGO de la carga (null si no hay carga), PGPRASNT, SUM(PGPRCPPG) de la operación, capital futuro
+     *         (SUM(PGPRSLOT) con PGPRCPPG = 0 y tipo PRECANCELACION/ABONO_CAPITAL)]}
      */
     List<Object[]> detallePagosSinEvento(List<Long> idsPago);
+
+    /**
+     * Capital cobrado por cada evento (PGPR vigentes): columnas EVPRCDGO, SUM(PGPRCPPG), capital futuro (SUM(PGPRSLOT) de los PGPR con PGPRCPPG = 0 y tipo
+     * PRECANCELACION o ABONO_CAPITAL). Un evento sin PGPR vigentes no aparece. Alimenta {@code capitalOperacionFinal}.
+     */
+    List<Object[]> capitalPorEvento(List<Long> idsEvento);
 
     /**
      * El cobro de caja de cada evento ({@code DCBC.EVPRCDGO} → {@code CBCR}).

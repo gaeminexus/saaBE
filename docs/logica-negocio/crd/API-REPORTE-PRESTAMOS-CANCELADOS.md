@@ -106,9 +106,9 @@ PDF con el encabezado y «Sin préstamos cancelados en el rango» (no un PDF en 
   "canceladosSinFecha": 3,
   "resumenPorForma": [ { "forma": "PAGO_ULTIMA_CUOTA", "descripcion": "Pago de la última cuota", "cantidad": 61,
                          "montoSolicitado": 0.0, "totalPagado": 0.0, "totalCapitalPagado": 0.0,
-                         "totalInteresPagado": 0.0, "totalMoraPagada": 0.0, "totalCondonado": 0.0 } ],
+                         "totalInteresPagado": 0.0, "totalMoraPagada": 0.0, "totalCondonado": 0.0, "totalCapitalOperacionFinal": 0.0 } ],
   "totales": { "cantidad": 87, "montoSolicitado": 0.0, "totalPagado": 0.0, "totalCapitalPagado": 0.0,
-               "totalInteresPagado": 0.0, "totalMoraPagada": 0.0, "totalCondonado": 0.0 },
+               "totalInteresPagado": 0.0, "totalMoraPagada": 0.0, "totalCondonado": 0.0, "totalCapitalOperacionFinal": 0.0 },
   "filas": [ { "…": "ver §5" } ]
 }
 ```
@@ -198,6 +198,25 @@ Si hay un EVPR `NOVACION`/`REESTRUCTURACION` vigente en un préstamo 3/4, se ign
 
 `efectivoOperacionFinal = valorOperacionFinal − aportesOperacionFinal` (nunca negativo; en el acuerdo es `ACCNVLDP`).
 
+### 4.3 Capital de la operación final (`capitalOperacionFinal`, columna 57)
+
+Definición del líder: «el capital pagado para cancelar el préstamo, es decir, el último capital pagado». Es el capital cobrado por **la operación final** (la misma de
+`valorOperacionFinal`: el evento, o los pagos sin evento del mismo préstamo y la misma fecha; una carga Petro que pagó varias cuotas el mismo día entra completa):
+
+`capitalOperacionFinal = SUM(PGPRCPPG) + capital futuro`, sobre los PGPR **vigentes** (`PGPRANUL = 0`) de esa operación, donde el capital futuro es `SUM(PGPRSLOT)` de los PGPR con
+`PGPRCPPG = 0` y `PGPRTPOO` = `PRECANCELACION` o `ABONO_CAPITAL` (en el `DEP` de la migración `PGPRSLOT` es otra cosa y no se cuenta).
+
+| Cancelación | `capitalOperacionFinal` |
+|---|---|
+| Pago de la última cuota | el capital de esa cuota |
+| Se puso al día pagando N cuotas y con eso terminó | la suma del capital de las N cuotas de esa operación |
+| Precancelación | capital futuro + el capital vencido que cobró esa misma operación |
+| Acuerdo de condonación | solo el capital **cobrado**; lo condonado no entra (`valorCondonado`); `observacionReporte` avisa «hubo valor condonado en la operación final: el capital condonado no entra…» (el acuerdo guarda un solo valor condonado, sin separar capital) |
+| 5 / 13 (novación, reestructuración) | **null**: la sustitución guarda solo el valor total, no el desglose de capital; `observacionReporte` lo dice |
+| SIN_DETERMINAR, o la operación sin pagos vigentes con desglose | **null** (con observación si la operación existe) |
+
+Un cero real (pagos sin capital) sale `0.0`; «sin dato» sale `null`. Los totales y subtotales suman solo los no nulos.
+
 ---
 
 ## 5. Fila — `PrestamoCanceladoFila` (el CSV es exactamente esta lista, en este orden)
@@ -259,7 +278,10 @@ Si hay un EVPR `NOVACION`/`REESTRUCTURACION` vigente en un préstamo 3/4, se ign
 | 53 | `montoPrestamoNuevo` | Monto préstamo nuevo | Double | `PRSTMNSL` del nuevo |
 | 54 | `valorSustitucion` | Valor de sustitución | Double | `PRSTVLSS` del nuevo (F); en D, `EVPRVLRR` |
 | 55 | `observacionOperacionFinal` | Observación | String | `EVPROBSR` o `PGPROBSR`, saltos de línea → espacio, máx. 500 caracteres |
-| 56 | `observacionReporte` | Advertencia | String | null salvo inconsistencias: «estado 4 sin evento de precancelación», «evento de sustitución en un préstamo 3/4», «la fecha sale de las cuotas: sin operación registrada» |
+| 56 | `observacionReporte` | Advertencia | String | null salvo inconsistencias: «estado 4 sin evento de precancelación», «evento de sustitución en un préstamo 3/4», «la fecha sale de las cuotas: sin operación registrada»; y, para la columna 57, «capitalOperacionFinal sin dato: …» y «hubo valor condonado en la operación final…» |
+| 57 | `capitalOperacionFinal` | Capital op. final | Double | §4.3. Null en 5/13, en SIN_DETERMINAR y sin pagos vigentes. **Columna nueva, al final: no se movió ninguna** |
+
+El campo 57 y el total `totalCapitalOperacionFinal` (en `totales` y en cada `resumenPorForma`) son nuevos; el PDF trae la columna «CAPITAL OP. FINAL» entre COND. y PRÉSTAMO NUEVO, con subtotal por forma y total general.
 
 Los totales 28–37 son de **toda la vida** del préstamo (incluyen la migración si la hubo: ver `tieneMigracion`). Los
 43–45 son solo de la **operación final**.
@@ -273,7 +295,7 @@ cualquier columna**:
 
 - **Una fila de encabezados y nada más arriba** (sin `filasPrevias`: una fila de título encima rompe el autofiltro).
   El rango va en el nombre del archivo: `prestamos-cancelados-2026-10-01-a-2026-10-31.csv`.
-- Las **56 columnas de §5, en ese orden y con esos encabezados**, aunque la pantalla muestre menos.
+- Las **57 columnas de §5, en ese orden y con esos encabezados**, aunque la pantalla muestre menos.
 - Separador **`;`**, BOM UTF-8 (lo que ya hace `ExportService.exportToCSV` con navegador en español).
 - **Montos como texto con coma decimal y sin separador de miles** (`1234,56`), porque `ExportService.formatCSVValue`
   escribe los números con `toFixed(2)` (punto decimal) y un Excel con coma decimal los toma como texto o los multiplica.
@@ -311,7 +333,7 @@ cualquier columna**:
 - Filtros: desde, hasta (obligatorios; por defecto el mes en curso), producto, filial, estados (multi), formas (multi).
 - Resultado: tarjetas del `resumenPorForma` + `totales`; tabla paginada y ordenable con: Fecha canc., N° oper.,
   Cédula, Socio, Producto, Estado, Forma, Origen del dinero, Monto, Total pagado, Capital, Interés, Mora, Condonado,
-  Préstamo nuevo; botón por fila «Ver detalle» → diálogo con **los 56 campos** agrupados (Identificación, Condiciones,
+  Préstamo nuevo; botón por fila «Ver detalle» → diálogo con **los 57 campos** agrupados (Identificación, Condiciones,
   Cancelación, Pagos de toda la vida, Operación final, Préstamo nuevo).
 - Aviso visible si `canceladosSinFecha > 0`.
 - Botones: «PDF» (POST `/prcn/pdf` con los mismos filtros, descarga el blob) y «CSV» (§6). Deshabilitados sin resultado.

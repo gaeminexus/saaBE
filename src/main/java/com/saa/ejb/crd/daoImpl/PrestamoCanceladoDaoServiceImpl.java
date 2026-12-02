@@ -38,6 +38,12 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
     private static final String ESTADOS_PAGO =
         EstadoPrestamo.CANCELADO + ", " + EstadoPrestamo.CANCELADO_ANTICIPADO;
 
+    /** Tipos de PGPR cuyo PGPRSLOT (con PGPRCPPG = 0) es capital futuro cobrado: precancelacion y abono a capital. En DEP (migracion) PGPRSLOT es otra cosa. */
+    private static final String TIPOS_CAPITAL_FUTURO = "'PRECANCELACION', 'ABONO_CAPITAL'";
+
+    /** Las cuotas del prestamo al que pertenece el pago g (para sumar los pagos sin evento del mismo prestamo). */
+    private static final String MISMO_PRESTAMO = "SELECT d3.DTPRCDGO FROM CRD.DTPR d3 WHERE d3.PRSTCDGO = (SELECT d4.PRSTCDGO FROM CRD.DTPR d4 WHERE d4.DTPRCDGO = g.DTPRCDGO)";
+
     @PersistenceContext
     EntityManager em;
 
@@ -287,9 +293,21 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
         return porLotes("SELECT g.PGPRCDGO, g.PGPRTPOO, g.PGPRFCHA,"
             + " (SELECT NVL(SUM(h.PGPRVLRR), 0) FROM CRD.PGPR h WHERE h.DTPRCDGO IN (SELECT d3.DTPRCDGO FROM CRD.DTPR d3 WHERE d3.PRSTCDGO = (SELECT d4.PRSTCDGO FROM CRD.DTPR d4 WHERE d4.DTPRCDGO = g.DTPRCDGO))"
             + "   AND h.PGPRFCHA = g.PGPRFCHA AND h.EVPRCDGO IS NULL AND NVL(h.PGPRANUL, 0) = 0),"
-            + " g.PGPRUSRG, g.PGPROBSR, g.CRARCDGO, c.FLLLCDGO, g.PGPRASNT"
+            + " g.PGPRUSRG, g.PGPROBSR, g.CRARCDGO, c.FLLLCDGO, g.PGPRASNT,"
+            + " (SELECT SUM(h.PGPRCPPG) FROM CRD.PGPR h WHERE h.DTPRCDGO IN (" + MISMO_PRESTAMO + ")"
+            + "   AND h.PGPRFCHA = g.PGPRFCHA AND h.EVPRCDGO IS NULL AND NVL(h.PGPRANUL, 0) = 0),"
+            + " (SELECT SUM(CASE WHEN NVL(h.PGPRCPPG, 0) = 0 AND h.PGPRTPOO IN (" + TIPOS_CAPITAL_FUTURO + ") THEN h.PGPRSLOT ELSE 0 END) FROM CRD.PGPR h WHERE h.DTPRCDGO IN (" + MISMO_PRESTAMO + ")"
+            + "   AND h.PGPRFCHA = g.PGPRFCHA AND h.EVPRCDGO IS NULL AND NVL(h.PGPRANUL, 0) = 0)"
             + " FROM CRD.PGPR g LEFT JOIN CRD.CRAR c ON c.CRARCDGO = g.CRARCDGO"
             + " WHERE g.PGPRCDGO IN (:ids)", idsPago);
+    }
+
+    @Override
+    public List<Object[]> capitalPorEvento(List<Long> idsEvento) {
+        System.out.println("PrestamoCanceladoDaoService.capitalPorEvento - " + tam(idsEvento));
+        return porLotes("SELECT g.EVPRCDGO, SUM(g.PGPRCPPG),"
+            + " SUM(CASE WHEN NVL(g.PGPRCPPG, 0) = 0 AND g.PGPRTPOO IN (" + TIPOS_CAPITAL_FUTURO + ") THEN g.PGPRSLOT ELSE 0 END)"
+            + " FROM CRD.PGPR g WHERE g.EVPRCDGO IN (:ids) AND NVL(g.PGPRANUL, 0) = 0 GROUP BY g.EVPRCDGO", idsEvento);
     }
 
     @Override
