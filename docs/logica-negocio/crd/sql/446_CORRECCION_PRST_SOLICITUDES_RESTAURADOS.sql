@@ -11,7 +11,9 @@
 --   a la del respaldo en estado y monto, y no tiene pagos (PGPR), cuotas pagadas ni con capital pagado, asiento de entrega/reverso, activacion/desembolso, ni eventos (EVPR).
 -- FUERA DEL BORRADO (se listan en el bloque 1): las que incumplen alguna condicion, y los casos PRST 7 con SLPR INGRESADA (1): el lider decide cual estado es el bueno (variable v_incluir_71).
 --
--- EN DBEAVER: AUTO-COMMIT APAGADO, ejecutar como script (Alt+X), error = «Detener», salida del servidor abierta. El COMMIT va A MANO al final. Formato DBeaver: sin DEFINE, &, SET ni WHENEVER.
+-- EN DBEAVER: ejecutar como script (Alt+X), error = «Detener», salida del servidor abierta. Sirve con auto-commit encendido o apagado: el bloque 3 es todo o nada y confirma
+-- (COMMIT) el mismo, solo si TODOS sus controles pasan (FKs, conteos del borrado, SLPR intactas y cartera identica); si algo falla hace ROLLBACK y no queda nada a medias.
+-- Formato DBeaver: sin DEFINE, &, SET ni WHENEVER. Revisado por el arbitro el 2026-12-02 (FKs de cualquier esquema; COMMIT dentro del bloque).
 -- REQUISITOS: 428 corrido (SLPR, SLDT, SLEV existen), CRD.PRST_RESP_SLPR y CRD.DTPR_RESP_SLPR conservadas. saa.crd.solicitudesSeparadas puede quedar encendida (no se toca ninguna SLPR).
 -- =====================================================================================================================
 
@@ -27,20 +29,20 @@ SELECT p.PRSTIDST ESTADO_PRST, s.SLPRESTD ESTADO_SLPR, COUNT(*) FILAS
 DECLARE
     v_n NUMBER;
 BEGIN
-    FOR f IN (SELECT c.TABLE_NAME, cc.COLUMN_NAME, r.TABLE_NAME PADRE
+    FOR f IN (SELECT c.OWNER, c.TABLE_NAME, cc.COLUMN_NAME, r.TABLE_NAME PADRE
                 FROM ALL_CONSTRAINTS c
                 JOIN ALL_CONS_COLUMNS cc ON cc.OWNER = c.OWNER AND cc.CONSTRAINT_NAME = c.CONSTRAINT_NAME
                 JOIN ALL_CONSTRAINTS r ON r.OWNER = c.R_OWNER AND r.CONSTRAINT_NAME = c.R_CONSTRAINT_NAME
-               WHERE c.CONSTRAINT_TYPE = 'R' AND c.OWNER = 'CRD' AND r.OWNER = 'CRD' AND r.TABLE_NAME IN ('PRST', 'DTPR')
+               WHERE c.CONSTRAINT_TYPE = 'R' AND r.OWNER = 'CRD' AND r.TABLE_NAME IN ('PRST', 'DTPR')
                ORDER BY c.TABLE_NAME, cc.COLUMN_NAME) LOOP
         IF f.PADRE = 'PRST' THEN
-            EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM CRD.' || f.TABLE_NAME || ' WHERE ' || f.COLUMN_NAME
+            EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ' || f.OWNER || '.' || f.TABLE_NAME || ' WHERE ' || f.COLUMN_NAME
                 || ' IN (SELECT PRSTCDGO FROM CRD.PRST WHERE PRSTIDST IN (1, 6, 7) AND PRSTCDGO IN (SELECT PRSTCDGO FROM CRD.PRST_RESP_SLPR))' INTO v_n;
         ELSE
-            EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM CRD.' || f.TABLE_NAME || ' WHERE ' || f.COLUMN_NAME
+            EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ' || f.OWNER || '.' || f.TABLE_NAME || ' WHERE ' || f.COLUMN_NAME
                 || ' IN (SELECT d.DTPRCDGO FROM CRD.DTPR d WHERE d.PRSTCDGO IN (SELECT PRSTCDGO FROM CRD.PRST WHERE PRSTIDST IN (1, 6, 7) AND PRSTCDGO IN (SELECT PRSTCDGO FROM CRD.PRST_RESP_SLPR)))' INTO v_n;
         END IF;
-        DBMS_OUTPUT.PUT_LINE('FK ' || f.TABLE_NAME || '.' || f.COLUMN_NAME || ' -> ' || f.PADRE || ': ' || v_n || ' filas');
+        DBMS_OUTPUT.PUT_LINE('FK ' || f.OWNER || '.' || f.TABLE_NAME || '.' || f.COLUMN_NAME || ' -> ' || f.PADRE || ': ' || v_n || ' filas');
     END LOOP;
 END;
 /
@@ -84,7 +86,7 @@ CREATE TABLE CRD.R446_HIJAS (TABLA VARCHAR2(10), CODIGO NUMBER, PRSTCDGO NUMBER,
 CREATE GLOBAL TEMPORARY TABLE CRD.R446_UNIVERSO (PRSTCDGO NUMBER) ON COMMIT PRESERVE ROWS;
 CREATE TABLE CRD.R446_CARTERA (MOMENTO VARCHAR2(10), ESTADO NUMBER, PRESTAMOS NUMBER, CUOTAS NUMBER, CAPITAL_TABLA NUMBER, CAPITAL_PAGADO NUMBER, SALDO_CAPITAL NUMBER);
 
--- BLOQUE 3 - LA CORRECCION, TODO O NADA. Si termina bien imprime «CORRECCION OK» y queda SIN COMMIT. Si falla, hace ROLLBACK solo y muestra el error.
+-- BLOQUE 3 - LA CORRECCION, TODO O NADA. Si TODOS los controles pasan confirma (COMMIT) e imprime «CORRECCION OK (CONFIRMADA)». Si algo falla, hace ROLLBACK solo y muestra el error.
 DECLARE
     v_incluir_71 NUMBER := 0;
     v_entran NUMBER; v_n NUMBER; v_prst NUMBER; v_dtpr NUMBER;
@@ -145,19 +147,19 @@ BEGIN
     UPDATE CRD.CMNT SET PRSTCDGO = NULL WHERE PRSTCDGO IN (SELECT PRSTCDGO FROM CRD.R446_UNIVERSO);
 
     -- 3.5 control dinamico: NINGUNA otra tabla con FK a PRST o DTPR puede seguir apuntando al universo (salvo DTPR, que se borra abajo). Si alguna si, se detiene todo (ROLLBACK).
-    FOR f IN (SELECT c.TABLE_NAME, cc.COLUMN_NAME, r.TABLE_NAME PADRE
+    FOR f IN (SELECT c.OWNER, c.TABLE_NAME, cc.COLUMN_NAME, r.TABLE_NAME PADRE
                 FROM ALL_CONSTRAINTS c
                 JOIN ALL_CONS_COLUMNS cc ON cc.OWNER = c.OWNER AND cc.CONSTRAINT_NAME = c.CONSTRAINT_NAME
                 JOIN ALL_CONSTRAINTS r ON r.OWNER = c.R_OWNER AND r.CONSTRAINT_NAME = c.R_CONSTRAINT_NAME
-               WHERE c.CONSTRAINT_TYPE = 'R' AND c.OWNER = 'CRD' AND r.OWNER = 'CRD' AND r.TABLE_NAME IN ('PRST', 'DTPR')
+               WHERE c.CONSTRAINT_TYPE = 'R' AND r.OWNER = 'CRD' AND r.TABLE_NAME IN ('PRST', 'DTPR')
                  AND NOT (c.TABLE_NAME = 'DTPR' AND r.TABLE_NAME = 'PRST')) LOOP
         IF f.PADRE = 'PRST' THEN
-            EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM CRD.' || f.TABLE_NAME || ' WHERE ' || f.COLUMN_NAME || ' IN (SELECT PRSTCDGO FROM CRD.R446_UNIVERSO)' INTO v_n;
+            EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ' || f.OWNER || '.' || f.TABLE_NAME || ' WHERE ' || f.COLUMN_NAME || ' IN (SELECT PRSTCDGO FROM CRD.R446_UNIVERSO)' INTO v_n;
         ELSE
-            EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM CRD.' || f.TABLE_NAME || ' WHERE ' || f.COLUMN_NAME
+            EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ' || f.OWNER || '.' || f.TABLE_NAME || ' WHERE ' || f.COLUMN_NAME
                 || ' IN (SELECT d.DTPRCDGO FROM CRD.DTPR d WHERE d.PRSTCDGO IN (SELECT PRSTCDGO FROM CRD.R446_UNIVERSO))' INTO v_n;
         END IF;
-        IF v_n > 0 THEN fallar('3.5: CRD.' || f.TABLE_NAME || '.' || f.COLUMN_NAME || ' (-> ' || f.PADRE || ') tiene ' || v_n || ' filas que apuntan al universo: resolver antes'); END IF;
+        IF v_n > 0 THEN fallar('3.5: ' || f.OWNER || '.' || f.TABLE_NAME || '.' || f.COLUMN_NAME || ' (-> ' || f.PADRE || ') tiene ' || v_n || ' filas que apuntan al universo: resolver antes'); END IF;
     END LOOP;
 
     -- 3.6 el borrado (igual que el 1.7 del 428).
@@ -181,7 +183,8 @@ BEGIN
          MINUS SELECT ESTADO, PRESTAMOS, CUOTAS, CAPITAL_TABLA, CAPITAL_PAGADO, SALDO_CAPITAL FROM CRD.R446_CARTERA WHERE MOMENTO = 'ANTES'));
     IF v_n > 0 THEN fallar('3.7: la cartera viva cambio (' || v_n || ' diferencias)'); END IF;
 
-    DBMS_OUTPUT.PUT_LINE('CORRECCION OK: ' || v_entran || ' prestamos y ' || v_dtpr || ' cuotas borrados de PRST/DTPR (respaldados en CRD.R446_PRST / R446_DTPR). Revisar el bloque 4 y hacer COMMIT a mano.');
+    COMMIT;
+    DBMS_OUTPUT.PUT_LINE('CORRECCION OK (CONFIRMADA): ' || v_entran || ' prestamos y ' || v_dtpr || ' cuotas borrados de PRST/DTPR (respaldados en CRD.R446_PRST / R446_DTPR). Revisar el bloque 4.');
 EXCEPTION
     WHEN OTHERS THEN
         ROLLBACK;
@@ -190,7 +193,7 @@ EXCEPTION
 END;
 /
 
--- BLOQUE 4 - CONTROL DESPUES (solo lectura; ve la transaccion sin confirmar).
+-- BLOQUE 4 - CONTROL DESPUES (solo lectura; el bloque 3 ya confirmo).
 -- 4.1 ESPERADO: quedan en PRST solo las que se dejaron fuera (los PRST 7 con SLPR 1 y las que incumplian alguna condicion del bloque 1).
 SELECT PRSTIDST ESTADO, COUNT(*) FILAS FROM CRD.PRST WHERE PRSTIDST IN (1, 6, 7) AND PRSTCDGO IN (SELECT PRSTCDGO FROM CRD.PRST_RESP_SLPR) GROUP BY PRSTIDST ORDER BY 1;
 -- 4.2 ESPERADO: 0 (ninguna SLPR perdida) y 0 (ningun original sigue bloqueado por un PRST del universo borrado).
@@ -201,7 +204,7 @@ SELECT * FROM (
   (SELECT ESTADO, PRESTAMOS, CUOTAS, SALDO_CAPITAL FROM CRD.R446_CARTERA WHERE MOMENTO = 'ANTES' MINUS SELECT ESTADO, PRESTAMOS, CUOTAS, SALDO_CAPITAL FROM CRD.R446_CARTERA WHERE MOMENTO = 'DESPUES')
   UNION ALL
   (SELECT ESTADO, PRESTAMOS, CUOTAS, SALDO_CAPITAL FROM CRD.R446_CARTERA WHERE MOMENTO = 'DESPUES' MINUS SELECT ESTADO, PRESTAMOS, CUOTAS, SALDO_CAPITAL FROM CRD.R446_CARTERA WHERE MOMENTO = 'ANTES'));
--- Si el bloque 3 imprimio «CORRECCION OK» y el bloque 4 cuadra:  COMMIT;   (A MANO). Si no:  ROLLBACK;  y avisar. NO borrar CRD.R446_*: son el reverso.
+-- Si el bloque 4 no cuadra: avisar al arbitro (el reverso esta abajo). NO borrar CRD.R446_*: son el reverso.
 
 -- REVERSO (COMENTADO; solo si hace falta deshacer DESPUES del COMMIT; en una transaccion, con commit a mano):
 -- INSERT INTO CRD.PRST SELECT * FROM CRD.R446_PRST r WHERE NOT EXISTS (SELECT 1 FROM CRD.PRST p WHERE p.PRSTCDGO = r.PRSTCDGO);
