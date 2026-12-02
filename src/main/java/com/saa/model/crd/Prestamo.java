@@ -618,6 +618,29 @@ public class Prestamo implements Serializable {
     @Column(name = "PRSTFCRN")
     private java.time.LocalDate fechaReanudacion;
 
+    /**
+     * PRSTFCFP / PRSTUSFP / PRSTFRFP: firma del pagare (fecha, quien la registro y cuando). Las escribe solo {@code PagareFirmadoService}; con
+     * {@code saa.crd.pagareAntesDeDesembolso} Tesoreria no paga el desembolso sin PRSTFCFP. DDL {@code sql/447}, ANTES del EAR.
+     */
+    @Basic
+    @Column(name = "PRSTFCFP")
+    private java.time.LocalDate fechaFirmaPagare;
+
+    @Basic
+    @Column(name = "PRSTUSFP", length = 100)
+    private String usuarioFirmaPagare;
+
+    @Basic
+    @Column(name = "PRSTFRFP")
+    private LocalDateTime fechaRegistroFirmaPagare;
+
+    public java.time.LocalDate getFechaFirmaPagare() { return fechaFirmaPagare; }
+    public void setFechaFirmaPagare(java.time.LocalDate fechaFirmaPagare) { this.fechaFirmaPagare = fechaFirmaPagare; }
+    public String getUsuarioFirmaPagare() { return usuarioFirmaPagare; }
+    public void setUsuarioFirmaPagare(String usuarioFirmaPagare) { this.usuarioFirmaPagare = usuarioFirmaPagare; }
+    public LocalDateTime getFechaRegistroFirmaPagare() { return fechaRegistroFirmaPagare; }
+    public void setFechaRegistroFirmaPagare(LocalDateTime fechaRegistroFirmaPagare) { this.fechaRegistroFirmaPagare = fechaRegistroFirmaPagare; }
+
     public java.time.LocalDate getFechaReanudacion() { return fechaReanudacion; }
     public void setFechaReanudacion(java.time.LocalDate fechaReanudacion) { this.fechaReanudacion = fechaReanudacion; }
 

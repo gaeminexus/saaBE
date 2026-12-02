@@ -183,6 +183,10 @@ public class PrestamoServiceImpl implements PrestamoService {
             ? prestamoDaoService.find(new Prestamo(), prestamo.getCodigo()) : null;
         // Las columnas de la anulación (PRSTASEN/ASRV/USAN/FCAN/MTAN) las escriben solo aprobar() y
         // anular(): el cliente no las manda ni las pisa con un PUT que traiga otro valor.
+        // La firma del pagare (sql/447) la escribe solo PagareFirmadoService: ni el alta ni un PUT del cliente la tocan.
+        prestamo.setFechaFirmaPagare(existente != null ? existente.getFechaFirmaPagare() : null);
+        prestamo.setUsuarioFirmaPagare(existente != null ? existente.getUsuarioFirmaPagare() : null);
+        prestamo.setFechaRegistroFirmaPagare(existente != null ? existente.getFechaRegistroFirmaPagare() : null);
         if (existente == null) {
             prestamo.setIdAsientoEntrega(null);
             prestamo.setIdAsientoReverso(null);
