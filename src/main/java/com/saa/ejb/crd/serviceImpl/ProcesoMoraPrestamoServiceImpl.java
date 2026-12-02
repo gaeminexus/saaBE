@@ -621,6 +621,19 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
         List<DetallePrestamo> todas = detallePrestamoDaoService.selectByPrestamo(idPrestamo);
         List<Object[]> detalle = new ArrayList<>();
 
+        // Los PGPR vigentes del PRESTAMO en UNA consulta, agrupados por cuota en memoria (antes: una consulta por cuota no pagada).
+        java.util.Map<Long, List<PagoPrestamo>> pagosPorCuota = new java.util.HashMap<>();
+        if (todas != null && !todas.isEmpty()) {
+            for (PagoPrestamo pago : pagoPrestamoDaoService.selectVigentesByPrestamo(idPrestamo)) {
+                if (pago.getDetallePrestamo() != null && pago.getDetallePrestamo().getCodigo() != null) {
+                    pagosPorCuota.computeIfAbsent(pago.getDetallePrestamo().getCodigo(), k -> new ArrayList<PagoPrestamo>()).add(pago);
+                }
+            }
+        }
+
+        int revisadas = 0;
+        int cambiadas = 0;
+        double moraEliminada = 0.0;
         if (todas != null) {
             for (DetallePrestamo cuota : todas) {
                 Long estadoActual = cuota.getEstado();
@@ -639,61 +652,58 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
                 // pagó. Recalcularla acá la bajaría por debajo de lo que ese pago posterior ya
                 // cobró, y el tipo 3/tipo 6 reversarían de más. No hay bloqueo ni aviso: la
                 // cuota simplemente no entra al detalle devuelto.
-                boolean tienePagoPosterior = false;
-                for (PagoPrestamo pagoExistente : pagoPrestamoDaoService
-                        .selectVigentesByIdDetallePrestamo(cuota.getCodigo())) {
-                    if (pagoExistente.getFecha() != null
-                            && pagoExistente.getFecha().toLocalDate().isAfter(fechaPago)) {
-                        tienePagoPosterior = true;
-                        break;
-                    }
-                }
-                if (tienePagoPosterior) {
+                if (com.saa.ejb.crd.service.RecalculoMoraAFecha.tienePagoPosterior(pagosPorCuota.get(cuota.getCodigo()), fechaPago)) {
                     continue;
                 }
 
                 LocalDate vencimiento = cuota.getFechaVencimiento().toLocalDate();
+                boolean vencida = vencimiento.isBefore(fechaPago);
+                double moraCalculada = vencida ? calcularMoraCuota(cuota, tasaDiaria, fechaPago) : 0.0;
+                long diasVencida = vencida ? ChronoUnit.DAYS.between(vencimiento, fechaPago) : 0L;
 
-                double moraNueva;
-                long diasMora;
-                if (vencimiento.isBefore(fechaPago)) {
-                    moraNueva = calcularMoraCuota(cuota, tasaDiaria, fechaPago);
-                    diasMora = ChronoUnit.DAYS.between(vencimiento, fechaPago);
-                } else {
-                    moraNueva = 0.0;
-                    diasMora = 0L;
-                    if (estadoActual != null && estadoActual == EstadoCuotaPrestamo.EN_MORA) {
-                        cuota.setEstado((long) EstadoCuotaPrestamo.PENDIENTE);
-                        cuota.setIdEstado((long) EstadoCuotaPrestamo.PENDIENTE);
-                    }
-                    // PARCIAL(6) no cambia de estado — ya recibió un pago real, lo gobierna el motor.
+                // Mismo patrón idempotente que calcularMoraPrestamo: el total se recompone quitando la mora anterior y sumando la nueva.
+                com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada actual = new com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada();
+                actual.mora = cuota.getMora();
+                actual.moraCalculada = cuota.getMoraCalculada();
+                actual.diasMora = cuota.getDiasMora();
+                actual.total = cuota.getTotal();
+                actual.totalConSeguro = cuota.getTotalConSeguro();
+                actual.saldoMora = cuota.getSaldoMora();
+                actual.moraPagado = cuota.getMoraPagado();
+                actual.estado = cuota.getEstado();
+                actual.idEstado = cuota.getIdEstado();
+                com.saa.ejb.crd.service.RecalculoMoraAFecha.Salida nueva =
+                    com.saa.ejb.crd.service.RecalculoMoraAFecha.evaluar(actual, vencida, moraCalculada, diasVencida);
+
+                revisadas++;
+                if (nueva.cambia) {
+                    // Solo se graba lo que cambia: una cuota futura sin mora queda igual y no se vuelve a escribir.
+                    cuota.setMora(nueva.moraNueva);
+                    cuota.setMoraCalculada(nueva.moraNueva);
+                    cuota.setDiasMora(nueva.diasMora);
+                    cuota.setTotal(nueva.total);
+                    cuota.setTotalConSeguro(nueva.total);
+                    cuota.setSaldoMora(nueva.saldoMora);
+                    cuota.setEstado(nueva.estado);
+                    cuota.setIdEstado(nueva.idEstado);
+                    detallePrestamoService.saveSingle(cuota);
+                    cambiadas++;
                 }
+                moraEliminada += redondear(nueva.moraAnterior - nueva.moraNueva);
 
-                // Mismo patrón idempotente que calcularMoraPrestamo: el total se recompone
-                // quitando la mora anterior y sumando la nueva.
-                double moraAnterior = nvl(cuota.getMora());
-                double totalBase = redondear(nvl(cuota.getTotal()) - moraAnterior);
-                double totalNuevo = redondear(totalBase + moraNueva);
+                // La cuota entra al detalle aunque no cambie: la provision y el devengo por cobro tardio (tipo 3 / tipo 6) la leen por cuota.
+                detalle.add(new Object[]{cuota.getCodigo(), nueva.moraAnterior, nueva.moraNueva});
 
-                cuota.setMora(moraNueva);
-                cuota.setMoraCalculada(moraNueva);
-                cuota.setDiasMora(diasMora);
-                cuota.setTotal(totalNuevo);
-                cuota.setTotalConSeguro(totalNuevo);
-                cuota.setSaldoMora(Math.max(0, redondear(moraNueva - nvl(cuota.getMoraPagado()))));
-
-                detallePrestamoService.saveSingle(cuota);
-
-                detalle.add(new Object[]{cuota.getCodigo(), moraAnterior, moraNueva});
-
-                System.out.println("      [H42] Cuota #" + cuota.getNumeroCuota()
-                    + " (préstamo " + idPrestamo + ") recalculada a la fecha de pago " + fechaPago
-                    + " - Mora: $" + moraAnterior + " → $" + moraNueva + " - Días: " + diasMora);
+                if (nueva.moraAnterior != nueva.moraNueva) {
+                    System.out.println("      [H42] Cuota #" + cuota.getNumeroCuota()
+                        + " (préstamo " + idPrestamo + ") recalculada a la fecha de pago " + fechaPago
+                        + " - Mora: $" + nueva.moraAnterior + " → $" + nueva.moraNueva + " - Días: " + nueva.diasMora);
+                }
             }
         }
 
-        System.out.println("  [H42] Préstamo " + idPrestamo + " - cuotas recalculadas a la fecha de pago "
-            + fechaPago + ": " + detalle.size());
+        System.out.println("  [H42] Préstamo " + idPrestamo + " a la fecha de pago " + fechaPago + ": revisadas " + revisadas
+            + ", cambiadas " + cambiadas + ", mora eliminada $" + redondear(moraEliminada));
         return detalle;
     }
 
