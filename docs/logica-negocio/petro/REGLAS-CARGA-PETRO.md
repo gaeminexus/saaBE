@@ -1117,3 +1117,15 @@ La pantalla «procesar archivo Petro» muestra el avance mientras corre `POST /r
 **Doble arranque:** si ya hay un avance `EN_CURSO` de la carga, un segundo `POST` responde **409** «la carga N ya se está procesando (inicio hh:mm, usuario X)» antes de tocar nada. No bloquea otras cargas. Si el servidor cae a mitad, el avance en memoria se pierde y no bloquea nada (no hay estado persistido).
 
 Código: `ejb/asoprep/service/AvanceAplicacionPetro.java` (puro), `RegistroAvanceAplicacionPetro.java` (holder); se abre en `aplicarPagosArchivoPetro` (o en el núcleo, en modo reproceso) y se cierra en su `finally`. Pruebas: `tools/pruebas/correr-pruebas-avanceaplicacionpetro.sh`.
+
+## Pre-validación de lo que la fase de pagos no podría aplicar (2026-12-01)
+
+`validarRecibidoIgualAplicado` tumba la carga al final (tras 40+ minutos) cuando la fase 3 registró un «no se aplicó… requiere distribución manual». Ahora los casos detectables se rechazan **antes de aplicar nada**, dentro del paso `VALIDACION_DESTINO` (carga normal; en reproceso el HS sin seguro se aplica como seguro de la cuota, D-023), con la **lista completa** de casos y el texto «requiere distribución manual». `validarRecibidoIgualAplicado` NO se relajó: sigue como red final.
+
+Casos cubiertos (`validarCasosSinDestinoEnLaFase`, criterio puro en `ReglaCasoSinDestinoEnFase`):
+1. **HS sin seguro en la cuota a pagar:** fila PH/PP a la que le corresponde el HS (`hsDeLaFila`, la misma decisión de la fase), sin AVPC, cuya cuota a pagar (`buscarCuotaAPagar`, la MISMA búsqueda) tiene `valorSeguroIncendio = 0`, y sin destino del sobrante vigente.
+2. **Línea ARCH con préstamo que ya no está activo**, sin AVPC ni destino del sobrante.
+
+Límite: decide con la misma cuota que la fase mientras ninguna fila anterior del mismo préstamo la haya pagado antes. Un destino del sobrante vigente se toma como cobertura (la fase puede aplicarlo solo en parte; si queda resto, la red final lo atrapa).
+
+No detectables antes (dependen del resultado de la cascada o de la distribución por devengo; los atrapa la red final): excedente del motor sin cuota pendiente donde caer (`manejarExcedenteNoAplicado`), aporte AH que no cabe en los meses evaluados (`distribuirAportePorDevengo`).

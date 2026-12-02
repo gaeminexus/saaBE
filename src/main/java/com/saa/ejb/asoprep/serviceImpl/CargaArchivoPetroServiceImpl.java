@@ -2171,6 +2171,8 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 				finFaseReproceso("validarValoresConDestino", inicioFase, null);
 			} else {
 				validarValoresConDestino(cargaArchivo);
+				// Lo que la fase 3 registraria como «no se aplico / requiere distribucion manual» y que validarRecibidoIgualAplicado tumbaria al final, se rechaza AHORA.
+				validarCasosSinDestinoEnLaFase(cargaArchivo);
 			}
 			// ==========================================
 
@@ -3211,6 +3213,123 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 
 		System.err.println(mensaje.toString());
 		throw new IncomeException(mensaje.toString());
+	}
+
+	/**
+	 * Pre-validacion (misma regla que la fase 3, evaluada ANTES de aplicar nada): casos en que la fase registraria la novedad «no se aplico ... requiere distribucion manual»
+	 * y seguiria, sabiendo que {@link #validarRecibidoIgualAplicado} tumbara la carga al final. Se lista el conjunto COMPLETO y se rechaza la aplicacion. Solo carga normal: en
+	 * reproceso el HS se aplica como seguro de la cuota (D-023).
+	 *
+	 * <p>Caso 1 (HS sin seguro en la cuota): fila PH/PP a la que le corresponde el HS del participe ({@link #hsDeLaFila}, la misma decision de la fase), sin afectacion manual (AVPC),
+	 * cuya cuota a pagar ({@link #buscarCuotaAPagar}, la MISMA busqueda de la fase) tiene {@code valorSeguroIncendio = 0}, y sin destino del sobrante vigente. Caso 2 (ARCH): la linea
+	 * trae un prestamo que ya no esta entre los activos de la entidad, tambien sin AVPC ni destino del sobrante.</p>
+	 *
+	 * <p>Garantia y limite: decide con la misma cuota que la fase mientras ninguna fila anterior del MISMO prestamo la haya pagado antes (el HS va con la primera fila del producto, que es la
+	 * primera que se procesa). {@code buscarCuotaAPagar} puede marcar cuotas de saldo insignificante como PAGADA, igual que lo haria la fase; si esta validacion rechaza, la transaccion
+	 * revierte esa marca con todo lo demas.</p>
+	 */
+	private void validarCasosSinDestinoEnLaFase(CargaArchivo cargaArchivo) throws Throwable {
+		System.out.println("=== VALIDANDO CASOS QUE LA FASE DE PAGOS NO PODRIA APLICAR (HS sin seguro en la cuota, linea ARCH sin prestamo activo) ===");
+		List<DetalleCargaArchivo> detallesCarga = detalleCargaArchivoDaoService.selectByCargaArchivo(cargaArchivo.getCodigo());
+		if (detallesCarga == null) {
+			return;
+		}
+		Map<String, List<Producto>> productosCache = new HashMap<>();
+		List<String> casos = new ArrayList<>();
+		for (DetalleCargaArchivo detalle : detallesCarga) {
+			String codigoProducto = detalle.getCodigoPetroProducto();
+			boolean esPhPp = CODIGO_PRODUCTO_PH.equalsIgnoreCase(codigoProducto) || CODIGO_PRODUCTO_PP.equalsIgnoreCase(codigoProducto);
+			if (codigoProducto == null || CODIGO_PRODUCTO_APORTES.equalsIgnoreCase(codigoProducto) || CODIGO_PRODUCTO_HS.equalsIgnoreCase(codigoProducto)) {
+				continue;
+			}
+			List<ParticipeXCargaArchivo> participes = participeXCargaArchivoDaoService.selectByDetalleCargaArchivo(detalle.getCodigo());
+			if (participes == null) {
+				continue;
+			}
+			for (ParticipeXCargaArchivo participe : participes) {
+				boolean esLineaArch = participe.getPrestamo() != null && participe.getPrestamo().getCodigo() != null;
+				double hsFila = esPhPp ? hsDeLaFila(participe, codigoProducto, cargaArchivo) : 0.0;
+				if (hsFila <= 0.01 && !esLineaArch) {
+					continue;
+				}
+				if (nullSafe(participe.getTotalDescontado()) <= 0.01 && hsFila <= 0.01) {
+					continue;
+				}
+				// La fase aplica SOLO las afectaciones manuales (AVPC) si las hay: esta fila tiene destino.
+				if (tieneAfectacionesManuales(participe)) {
+					continue;
+				}
+				List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+				if (entidades == null || entidades.isEmpty()) {
+					continue; // la fase lo omite: lo cubre validarValoresConDestino con las novedades de la fase 2
+				}
+				List<Producto> productos = resolverProductosPorCodigo(codigoProducto, productosCache);
+				if (productos == null || productos.isEmpty()) {
+					continue;
+				}
+				List<Prestamo> prestamos = new ArrayList<>();
+				for (Producto producto : productos) {
+					List<Prestamo> delProducto = prestamoDaoService.selectByEntidadYProductoActivosById(entidades.get(0).getCodigo(), producto.getCodigo());
+					if (delProducto != null) {
+						prestamos.addAll(delProducto);
+					}
+				}
+				if (prestamos.isEmpty()) {
+					continue;
+				}
+				if (esLineaArch) {
+					final Long idPrestamoLinea = participe.getPrestamo().getCodigo();
+					boolean activo = false;
+					for (Prestamo candidato : prestamos) {
+						if (idPrestamoLinea.equals(candidato.getCodigo())) {
+							activo = true;
+						}
+					}
+					if (!activo) {
+						if (com.saa.ejb.asoprep.service.ReglaCasoSinDestinoEnFase.lineaArchSinPrestamoActivo(true, false, false, tieneDestinoSobrante(cargaArchivo, participe))) {
+							casos.add("Rol " + participe.getCodigoPetro() + " " + participe.getNombre() + " (" + codigoProducto + "): el préstamo " + idPrestamoLinea
+								+ " de la línea ARCH ya no está activo; $" + String.format("%,.2f", nullSafe(participe.getTotalDescontado())) + " requieren distribución manual (AVPC)");
+						}
+						continue;
+					}
+					final Long idLinea = idPrestamoLinea;
+					prestamos.removeIf(p -> !idLinea.equals(p.getCodigo()));
+				}
+				if (hsFila <= 0.01) {
+					continue;
+				}
+				DetallePrestamo cuota = buscarCuotaAPagar(prestamos, cargaArchivo);
+				if (cuota == null || !com.saa.ejb.asoprep.service.ReglaCasoSinDestinoEnFase.hsSinSeguroEnCuota(hsFila, false, true, nullSafe(cuota.getValorSeguroIncendio()),
+						tieneDestinoSobrante(cargaArchivo, participe))) {
+					continue;
+				}
+				casos.add("Rol " + participe.getCodigoPetro() + " " + participe.getNombre() + " (" + codigoProducto + "): HS de $" + String.format("%,.2f", hsFila)
+					+ " descontado por Petro, pero la cuota #" + cuota.getNumeroCuota() + " del préstamo "
+					+ (cuota.getPrestamo() != null ? cuota.getPrestamo().getCodigo() : null) + " no tiene seguro de incendio; requiere distribución manual (AVPC)");
+			}
+		}
+		if (casos.isEmpty()) {
+			System.out.println("✅ Ningún caso sin destino en la fase de pagos");
+			return;
+		}
+		String mensaje = com.saa.ejb.asoprep.service.ReglaCasoSinDestinoEnFase.mensaje(casos);
+		System.err.println(mensaje);
+		throw new IncomeException(mensaje);
+	}
+
+	/** Si alguna novedad del participe tiene afectaciones manuales (AVPC): la fase las aplica EXCLUSIVAMENTE (mismo criterio que {@link #verificarYAplicarAfectacionesManualesTotales}, solo lectura). */
+	private boolean tieneAfectacionesManuales(ParticipeXCargaArchivo participe) throws Throwable {
+		List<NovedadParticipeCarga> novedades = novedadParticipeCargaDaoService.selectByParticipe(participe.getCodigo());
+		if (novedades == null) {
+			return false;
+		}
+		for (NovedadParticipeCarga novedad : novedades) {
+			List<AfectacionValoresParticipeCarga> afectaciones = afectacionValoresParticipeCargaDaoService.selectByNovedad(novedad.getCodigo());
+			if (afectaciones != null && !afectaciones.isEmpty()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	@Override
