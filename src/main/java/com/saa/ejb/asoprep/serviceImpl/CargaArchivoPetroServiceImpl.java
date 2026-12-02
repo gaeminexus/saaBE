@@ -1978,6 +1978,16 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 	 * {@link #usuarioProcesoCargaActual}) y el modo reproceso (sin usuario de proceso: conserva su comportamiento).
 	 */
 	private String aplicarPagosArchivoPetroNucleo(Long codigoCargaArchivo) throws Throwable {
+		// Memoria de vida corta (corrida de cierre por empresa/mes) para los reversos por cobro tardio: se abre al ENTRAR y se cierra al SALIR, en el hilo de la llamada.
+		com.saa.ejb.crd.service.MemoCobroTardio.abrir();
+		try {
+			return aplicarPagosArchivoPetroNucleoInterno(codigoCargaArchivo);
+		} finally {
+			com.saa.ejb.crd.service.MemoCobroTardio.cerrar();
+		}
+	}
+
+	private String aplicarPagosArchivoPetroNucleoInterno(Long codigoCargaArchivo) throws Throwable {
 		System.out.println("=== INICIANDO APLICACIÓN DE PAGOS - Carga: " + codigoCargaArchivo + " ===");
 
 		// Reset AL ENTRAR, no al salir — ver el javadoc de los campos.

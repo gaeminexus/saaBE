@@ -977,12 +977,14 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
         }
         LocalDate vencimiento = cuota.getFechaVencimiento().toLocalDate();
         LocalDate fechaProcesoCandidata = vencimiento.withDayOfMonth(1);
-        CorridaCierreCartera corrida = corridaCierreCarteraDaoService.selectEjecutadaByFechaProceso(idEmpresa,
-            fechaProcesoCandidata);
+        // La corrida de (empresa, mes) y si tiene filas del libro no dependen de la cuota: durante una carga se memorizan (MemoCobroTardio); fuera de una carga se consulta como siempre.
+        CorridaCierreCartera corrida = com.saa.ejb.crd.service.MemoCobroTardio.corrida(idEmpresa, fechaProcesoCandidata,
+            () -> corridaCierreCarteraDaoService.selectEjecutadaByFechaProceso(idEmpresa, fechaProcesoCandidata));
         if (corrida == null || corrida.getFechaRegistro() == null) {
             return 0.0;
         }
-        if (movimientoInteresCuotaDaoService.existeAlgunoByCorrida(corrida.getCodigo())) {
+        if (com.saa.ejb.crd.service.MemoCobroTardio.corridaConMovimientos(corrida.getCodigo(),
+                () -> movimientoInteresCuotaDaoService.existeAlgunoByCorrida(corrida.getCodigo()))) {
             return 0.0;
         }
 
