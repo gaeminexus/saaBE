@@ -222,6 +222,12 @@ public class SolicitudesPruebas {
             && !ReglaSolicitud.enUltimosMeses("2025-11", hoyP, 12) && !ReglaSolicitud.enUltimosMeses("2026-12", hoyP, 12) && !ReglaSolicitud.enUltimosMeses(null, hoyP, 12));
         verifica("el limite de capacidad es el 50 % de la remuneracion (ParametroOtorgamiento)", com.saa.rubros.ParametroOtorgamiento.PORCENTAJE_CAPACIDAD_PAGO == 0.50);
 
+        java.time.LocalDateTime ini = java.time.LocalDateTime.of(2026, 12, 1, 0, 0);
+        java.time.LocalDateTime fin = java.time.LocalDateTime.of(2029, 11, 30, 0, 0);
+        verifica("fechaFin del prestamo: la de la solicitud manda", fin.equals(ReglaSolicitud.fechaFinParaPersistir(fin, ini, 12L)));
+        verifica("fechaFin del prestamo: sin la de la solicitud, inicio + plazo", java.time.LocalDateTime.of(2029, 12, 1, 0, 0).equals(ReglaSolicitud.fechaFinParaPersistir(null, ini, 36L)));
+        verifica("fechaFin del prestamo: sin nada no inventa", ReglaSolicitud.fechaFinParaPersistir(null, null, 36L) == null);
+
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {
             System.exit(1);

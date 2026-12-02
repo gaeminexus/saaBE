@@ -1677,6 +1677,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         Prestamo p = comoPrestamo(s);
         p.setAmortizacion(s.getTipoAmortizacion() != null && s.getTipoAmortizacion() == 2L ? "ALEMANA" : "FRANCESA");
         p.setFecha(s.getFechaInicio());
+        p.setFechaFin(ReglaSolicitud.fechaFinParaPersistir(s.getFechaFin(), s.getFechaInicio(), s.getPlazo()));
         p.setObservacion(s.getObservacion());
         p.setUsuarioRegistro(s.getUsuarioRegistro());
         p.setFechaRegistro(s.getFechaRegistro() != null ? s.getFechaRegistro() : LocalDateTime.now());

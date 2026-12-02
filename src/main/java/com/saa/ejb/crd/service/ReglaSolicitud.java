@@ -453,4 +453,18 @@ public final class ReglaSolicitud {
         java.time.YearMonth fin = java.time.YearMonth.from(hoy);
         return !m.isAfter(fin) && m.isAfter(fin.minusMonths(meses));
     }
+
+    /**
+     * PRSTFCFN es NOT NULL y el prestamo que nace de la solicitud se inserta ANTES de generar su tabla (que recalcula la fecha fin
+     * con la ultima cuota): se usa la de la solicitud (vencimiento de la ultima cuota simulada) y, si no la tiene, inicio + plazo en meses.
+     */
+    public static java.time.LocalDateTime fechaFinParaPersistir(java.time.LocalDateTime fechaFin, java.time.LocalDateTime fechaInicio, Long plazo) {
+        if (fechaFin != null) {
+            return fechaFin;
+        }
+        if (fechaInicio == null) {
+            return null;
+        }
+        return fechaInicio.plusMonths(plazo != null ? plazo.longValue() : 0L);
+    }
 }
