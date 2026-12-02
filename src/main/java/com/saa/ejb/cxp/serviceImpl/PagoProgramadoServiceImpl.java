@@ -106,6 +106,9 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 	@EJB
 	private com.saa.ejb.crd.service.PrestamoService prestamoService;
 
+	@EJB
+	private com.saa.ejb.crd.service.PagareFirmadoService pagareFirmadoService;
+
 	/** Hook del reverso de un pago de pensión de jubilados (DISENO-PENSION-RETENIDA-SIN-CUENTA.md §3.4). */
 	@EJB
 	private com.saa.ejb.crd.service.PagoPensionComplementariaService pagoPensionComplementariaService;
@@ -1371,6 +1374,8 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 			PagoPorAprobar dto = new PagoPorAprobar();
 			dto.setId(pago.getId());
 			dto.setOrigen(origenDe(pago));
+			dto.setOrigenExterno(pago.getOrigenExterno());
+			dto.setIdOrigen(pago.getIdOrigen());
 			dto.setBeneficiario(pago.getTitular() != null ? pago.getTitular().getNombre()
 					: pago.getBeneficiarioNombre());
 			dto.setConcepto(conceptoDe(pago));
@@ -1496,6 +1501,11 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 					|| pago.getEstado().intValue() != EstadoPagoProgramado.POR_APROBAR) {
 				noAprobables.add("Pago " + pago.getId() + " está en estado " + pago.getEstado()
 						+ ", no POR_APROBAR.");
+			}
+			// saa.crd.pagareAntesDeDesembolso: el candado tambien aqui, para no girar cheque ni dejar el pago listo para un archivo bancario.
+			String sinPagare = errorPagareParaDesembolso(pago);
+			if (sinPagare != null) {
+				noAprobables.add("Pago " + pago.getId() + ": " + sinPagare);
 			}
 			total += (pago.getValor() != null ? pago.getValor().doubleValue() : 0.0);
 		}
@@ -1920,6 +1930,11 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 			if (pago.getCheque() != null) {
 				throw new IncomeException("El pago " + pago.getId() + " se pagó con cheque: "
 						+ "el cheque ya se giró y no debe enviarse en el archivo de pagos.");
+			}
+			// saa.crd.pagareAntesDeDesembolso: el archivo bancario mueve el dinero fuera del sistema; sin firma no sale.
+			String sinPagare = errorPagareParaDesembolso(pago);
+			if (sinPagare != null) {
+				throw new IncomeException("El pago " + pago.getId() + ": " + sinPagare);
 			}
 			if (pago.getEstado() == null
 					|| pago.getEstado().intValue() != EstadoPagoProgramado.REGISTRADO) {
@@ -3284,6 +3299,12 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		// del pago (primero entra la cartera —D cartera / H socios por pagar— y después sale el dinero —D socios por pagar /
 		// H banco—), con la misma fecha PGTRFRSP. Idempotente; un préstamo que no está en APROBADO no se toca.
 		if (com.saa.rubros.OrigenPagoExterno.CRD_DESEMBOLSO_PRESTAMO.equals(pago.getOrigenExterno())) {
+			// saa.crd.pagareAntesDeDesembolso: ANTES de activar el prestamo y de generar asiento o movimiento. Es el embudo de todas las vias que
+			// confirman (registro con debito o cheque, aprobar con cheque, respuesta del banco, confirmacion manual): lanza y se revierte la transaccion.
+			String sinPagare = errorPagareParaDesembolso(pago);
+			if (sinPagare != null) {
+				throw new IncomeException(sinPagare);
+			}
 			activarPrestamoPorDesembolso(pago, idUsuario);
 		}
 
@@ -3739,6 +3760,14 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 	 * Activa el préstamo de un pago de desembolso que se está confirmando. La advertencia (si la hay) queda en el pago
 	 * (transitoria, para la respuesta, y en su observación) y en el log: el pago se confirma igual, el dinero ya salió.
 	 */
+	private String errorPagareParaDesembolso(PagoProgramado pago) throws Throwable {
+		if (!com.saa.ejb.crd.service.ReglaPagareFirmado.activa()
+				|| !com.saa.rubros.OrigenPagoExterno.CRD_DESEMBOLSO_PRESTAMO.equals(pago.getOrigenExterno())) {
+			return null;
+		}
+		return pagareFirmadoService.errorParaDesembolso(pago.getIdOrigen());
+	}
+
 	private void activarPrestamoPorDesembolso(PagoProgramado pago, Long idUsuario) throws Throwable {
 		if (pago.getIdOrigen() == null) {
 			return;
