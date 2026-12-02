@@ -1998,6 +1998,7 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 	private String aplicarPagosArchivoPetroNucleo(Long codigoCargaArchivo) throws Throwable {
 		// Memoria de vida corta (corrida de cierre por empresa/mes) para los reversos por cobro tardio: se abre al ENTRAR y se cierra al SALIR, en el hilo de la llamada.
 		com.saa.ejb.crd.service.MemoCobroTardio.abrir();
+		com.saa.ejb.asoprep.service.LoteCargaPetro.abrir();
 		// Camino normal: el avance ya lo abrio aplicarPagosArchivoPetro. Modo reproceso (llama directo al nucleo): se abre aqui y se cierra aqui.
 		com.saa.ejb.asoprep.service.AvanceAplicacionPetro propio = null;
 		if (avanceActual == null) {
@@ -2022,6 +2023,7 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 				avanceActual = null;
 			}
 			com.saa.ejb.crd.service.MemoCobroTardio.cerrar();
+			com.saa.ejb.asoprep.service.LoteCargaPetro.cerrar();
 		}
 	}
 
@@ -2298,6 +2300,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 				}
 				av.publicarPasosDespuesDe("PREPARACION_PRODUCTOS", productosAvance);
 			}
+
+			// Datos de la carga que no cambian durante la aplicacion, en lote (en vez de una consulta por participe). Solo aceleran: una clave ausente cae a la consulta de siempre.
+			cargarLoteCargaPetro(cargaArchivo, detallesCarga);
 
 			int totalProcesados = 0;
 			int totalExitosos = 0;
@@ -3217,6 +3222,23 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 	}
 
 	/**
+	 * Entidades del rol Petro: del lote de la carga si el rol tiene exactamente UNA entidad (se relee por id: siempre el estado actual), y si no, la consulta de siempre.
+	 */
+	private List<Entidad> entidadesPorCodigoPetro(Long codigoPetro) throws Throwable {
+		com.saa.ejb.asoprep.service.LoteCargaPetro lote = com.saa.ejb.asoprep.service.LoteCargaPetro.actual();
+		Long id = lote != null ? lote.entidadDeRol(codigoPetro) : null;
+		if (id != null) {
+			Entidad e = entidadDaoService.find(new Entidad(), id);
+			if (e != null) {
+				List<Entidad> una = new ArrayList<>();
+				una.add(e);
+				return una;
+			}
+		}
+		return entidadDaoService.selectByCodigoPetro(codigoPetro);
+	}
+
+	/**
 	 * Pre-validacion (misma regla que la fase 3, evaluada ANTES de aplicar nada): casos en que la fase registraria la novedad «no se aplico ... requiere distribucion manual»
 	 * y seguiria, sabiendo que {@link #validarRecibidoIgualAplicado} tumbara la carga al final. Se lista el conjunto COMPLETO y se rechaza la aplicacion. Solo carga normal: en
 	 * reproceso el HS se aplica como seguro de la cuota (D-023).
@@ -3331,6 +3353,53 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Llena el {@link com.saa.ejb.asoprep.service.LoteCargaPetro} de este hilo con lo que no cambia mientras se aplican los pagos: las entidades por rol Petro (solo roles con una entidad), el
+	 * historial de sueldo activo de las entidades de AH y los participes con afectaciones manuales (AVPC). Lo que SI cambia (cuotas, PGPR, estado de los prestamos, aportes) NO se trae.
+	 * Un fallo de estas consultas se propaga (todo o nada: un error de base no se disimula); una CLAVE ausente en el lote, en cambio, nunca decide: cae a la consulta de siempre.
+	 */
+	private void cargarLoteCargaPetro(CargaArchivo cargaArchivo, List<DetalleCargaArchivo> detallesCarga) throws Throwable {
+		com.saa.ejb.asoprep.service.LoteCargaPetro lote = com.saa.ejb.asoprep.service.LoteCargaPetro.actual();
+		if (lote == null || detallesCarga == null) {
+			return;
+		}
+		{
+			java.util.Set<Long> roles = new java.util.LinkedHashSet<>();
+			java.util.Set<Long> rolesAportes = new java.util.LinkedHashSet<>();
+			for (DetalleCargaArchivo detalle : detallesCarga) {
+				List<ParticipeXCargaArchivo> participes = participeXCargaArchivoDaoService.selectByDetalleCargaArchivo(detalle.getCodigo());
+				if (participes == null) {
+					continue;
+				}
+				boolean esAportes = CODIGO_PRODUCTO_APORTES.equalsIgnoreCase(detalle.getCodigoPetroProducto());
+				for (ParticipeXCargaArchivo p : participes) {
+					if (p.getCodigoPetro() != null) {
+						roles.add(p.getCodigoPetro());
+						if (esAportes) {
+							rolesAportes.add(p.getCodigoPetro());
+						}
+					}
+				}
+			}
+			List<Entidad> entidades = entidadDaoService.selectByCodigosPetro(new ArrayList<>(roles));
+			List<Long[]> pares = new ArrayList<>();
+			for (Entidad e : entidades) {
+				pares.add(new Long[] {e.getRolPetroComercial(), e.getCodigo()});
+			}
+			lote.cargarEntidades(pares);
+			// historial activo: solo de las entidades de AH que tienen UNA entidad por rol (las demas caen a la consulta de siempre)
+			List<Long> idsAportes = new ArrayList<>();
+			for (Long rol : rolesAportes) {
+				Long id = lote.entidadDeRol(rol);
+				if (id != null) {
+					idsAportes.add(id);
+				}
+			}
+			lote.cargarHistoriales(idsAportes, historialSueldoDaoService.selectActivosPorEntidades(idsAportes));
+			lote.cargarParticipesConAfectaciones(afectacionValoresParticipeCargaDaoService.selectParticipesConAfectacionPorCarga(cargaArchivo.getCodigo()));
+		}
 	}
 
 	@Override
@@ -6505,6 +6574,11 @@ private boolean verificarYAplicarAfectacionesManualesTotales(
 	// propagar de este método es un fallo real dentro del bucle de aplicación (ver el try
 	// puntual más abajo).
 	//
+	// Lote de la aplicación: si la carga ya sabe que este partícipe no tiene NINGUNA afectación manual, el resultado de siempre es «no hay AVPC» (ver LoteCargaPetro).
+	com.saa.ejb.asoprep.service.LoteCargaPetro loteAvpc = com.saa.ejb.asoprep.service.LoteCargaPetro.actual();
+	if (loteAvpc != null && loteAvpc.sinAfectaciones(participe.getCodigo())) {
+		return false;
+	}
 	// 1. Buscar las novedades del partícipe
 	List<NovedadParticipeCarga> novedades =
 		novedadParticipeCargaDaoService.selectByParticipe(participe.getCodigo());
@@ -7634,7 +7708,7 @@ private int aplicarAporteAH(ParticipeXCargaArchivo participe, CargaArchivo carga
 
 	// Buscar la entidad. Sin entidad = no se sabe a quién pertenece el dinero: nada que
 	// decidir en pantalla, aborta toda la carga (decisión del usuario, 2026-08-31).
-	List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+	List<Entidad> entidades = entidadesPorCodigoPetro(participe.getCodigoPetro());
 	double montoDescontadoSinEntidad = nullSafe(participe.getTotalDescontado());
 	if ((entidades == null || entidades.isEmpty()) && modoReproceso) {
 		// MODO REPROCESO (C4): el rol Petro no está en el SAA (medido en la carga 352: 14
@@ -7701,8 +7775,10 @@ private int aplicarAporteAH(ParticipeXCargaArchivo participe, CargaArchivo carga
 	System.out.println("📥 Monto total recibido: $" + montoRecibido);
 
 	// ✅ Buscar valores esperados en HistorialSueldo con estado 99
-	com.saa.model.crd.HistorialSueldo historialActivo =
-		historialSueldoDaoService.selectByEntidadYEstadoActivo(entidad.getCodigo());
+	com.saa.ejb.asoprep.service.LoteCargaPetro loteHist = com.saa.ejb.asoprep.service.LoteCargaPetro.actual();
+	com.saa.model.crd.HistorialSueldo historialActivo = loteHist != null && loteHist.tieneHistorial(entidad.getCodigo())
+		? loteHist.historial(entidad.getCodigo())
+		: historialSueldoDaoService.selectByEntidadYEstadoActivo(entidad.getCodigo());
 
 	if (historialActivo == null) {
 		// Se sabe quién es (hay Entidad), falta decidir la cuenta: NOVEDAD, no aborta —

@@ -59,6 +59,25 @@ public class HistorialSueldoDaoServiceImpl extends EntityDaoImpl<HistorialSueldo
 	 * ✅ CRÍTICO: Estado 99 indica el registro vigente con los montos actuales de aportes
 	 */
 	@Override
+	public java.util.Map<Long, HistorialSueldo> selectActivosPorEntidades(java.util.List<Long> codigosEntidad) throws Throwable {
+		java.util.Map<Long, HistorialSueldo> resultado = new java.util.HashMap<>();
+		if (codigosEntidad == null || codigosEntidad.isEmpty()) {
+			return resultado;
+		}
+		for (int i = 0; i < codigosEntidad.size(); i += 900) {
+			java.util.List<Long> bloque = codigosEntidad.subList(i, Math.min(i + 900, codigosEntidad.size()));
+			@SuppressWarnings("unchecked")
+			java.util.List<HistorialSueldo> filas = em.createQuery("SELECT h FROM HistorialSueldo h WHERE h.entidad.codigo IN :ids AND h.estado = 99 "
+				+ "ORDER BY h.entidad.codigo, h.fechaIngreso DESC").setParameter("ids", bloque).getResultList();
+			for (HistorialSueldo h : filas) {
+				// la primera fila de cada entidad es la mas reciente (igual que setMaxResults(1) de la consulta por entidad)
+				resultado.putIfAbsent(h.getEntidad().getCodigo(), h);
+			}
+		}
+		return resultado;
+	}
+
+	@Override
 	public HistorialSueldo selectByEntidadYEstadoActivo(Long codigoEntidad) throws Throwable {
 		System.out.println("HistorialSueldoDaoService.selectByEntidadYEstadoActivo - Entidad: " + codigoEntidad);
 		
