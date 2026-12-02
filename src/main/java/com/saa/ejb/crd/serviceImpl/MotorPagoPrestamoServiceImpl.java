@@ -147,8 +147,6 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
 
     @Override
     public SaldosCuota calcularSaldosCuota(DetallePrestamo cuota, List<PagoPrestamo> pagosVigentes) throws Throwable {
-        System.out.println("MotorPagoPrestamoService.calcularSaldosCuota (solo lectura, pagos en lote) - Cuota: "
-            + (cuota != null ? cuota.getCodigo() : null));
 
         SaldosCuota saldos = new SaldosCuota();
         if (cuota == null) {
@@ -231,8 +229,6 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
 
     @Override
     public SaldosCuota calcularSaldosRealesCuota(DetallePrestamo cuota, LocalDateTime corte) throws Throwable {
-        System.out.println("MotorPagoPrestamoService.calcularSaldosRealesCuota - Cuota: "
-            + (cuota != null ? cuota.getCodigo() : null) + (corte != null ? " - al " + corte : ""));
 
         if (cuota == null) {
             return new SaldosCuota();

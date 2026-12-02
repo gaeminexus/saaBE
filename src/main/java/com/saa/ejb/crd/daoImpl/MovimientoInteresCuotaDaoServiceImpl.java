@@ -304,7 +304,6 @@ public class MovimientoInteresCuotaDaoServiceImpl extends EntityDaoImpl<Movimien
 
     @Override
     public boolean existeAlgunoByCorrida(Long idCorrida) throws Throwable {
-        System.out.println("MovimientoInteresCuotaDaoServiceImpl.existeAlgunoByCorrida - corrida: " + idCorrida);
         if (idCorrida == null) {
             return false;
         }
