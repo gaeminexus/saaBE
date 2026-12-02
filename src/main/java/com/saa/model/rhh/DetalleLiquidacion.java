@@ -113,9 +113,48 @@ public class DetalleLiquidacion implements Serializable, EntidadAuditableFecha {
     @Column(name = "TMLQORDN")
     private Integer orden;
 
+    /** 'S' si el rubro se agrego a mano; el recalculo lo conserva. */
+    @Basic
+    @Column(name = "TMLQMNAL", length = 1)
+    private String manual = "N";
+
+    /** Valor que dio el calculo, cuando el rubro se ajusto. */
+    @Basic
+    @Column(name = "TMLQVLCL")
+    private Double valorCalculado;
+
+    /** Motivo del rubro manual o del ajuste. */
+    @Basic
+    @Column(name = "TMLQMTAJ", length = 300)
+    private String motivoAjuste;
+
     // =============================
     // Getters y Setters
     // =============================
+
+    public String getManual() {
+        return manual;
+    }
+
+    public void setManual(String manual) {
+        this.manual = manual;
+    }
+
+    public Double getValorCalculado() {
+        return valorCalculado;
+    }
+
+    public void setValorCalculado(Double valorCalculado) {
+        this.valorCalculado = valorCalculado;
+    }
+
+    public String getMotivoAjuste() {
+        return motivoAjuste;
+    }
+
+    public void setMotivoAjuste(String motivoAjuste) {
+        this.motivoAjuste = motivoAjuste;
+    }
 
     public Long getCodigo() {
         return codigo;

@@ -32,6 +32,15 @@ public interface DetalleLiquidacionDaoService  extends EntityDao<DetalleLiquidac
 	int eliminaByLiquidacion(Long idLiquidacion) throws Throwable;
 
 	/**
+	 * Elimina solo los rubros calculados; los manuales (TMLQMNAL = 'S') se conservan.
+	 *
+	 * @param idLiquidacion	: Id de la liquidacion
+	 * @return				: Numero de filas eliminadas
+	 * @throws Throwable	: Excepcion
+	 */
+	int eliminaCalculadosByLiquidacion(Long idLiquidacion) throws Throwable;
+
+	/**
 	 * Recupera el detalle de una liquidacion, en orden de presentacion.
 	 *
 	 * @param idLiquidacion	: Id de la liquidacion

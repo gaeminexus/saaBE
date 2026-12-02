@@ -137,4 +137,7 @@ public interface RhhRolConceptoMotor {
 	 */
 	public static final int FINIQUITO_DECIMO_TERCERO_ANTICIPADO = 39;
 
+	/** Concepto que solo se agrega a mano al finiquito (p. ej. «Bonificacion voluntaria»). */
+	public static final int FINIQUITO_MANUAL = 40;
+
 }

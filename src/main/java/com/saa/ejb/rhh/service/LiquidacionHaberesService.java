@@ -136,4 +136,22 @@ public interface LiquidacionHaberesService {
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     Liquidacion sincronizarPagoAlConsultar(Long idLiquidacion) throws Throwable;
 
+    /** Conceptos de la empresa que se pueden agregar como rubro manual del finiquito. */
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    java.util.List<com.saa.model.rhh.ConceptoNomina> conceptosManuales(Long idEmpresa) throws Throwable;
+
+    /** Agrega un rubro manual a un finiquito CALCULADO. Devuelve "liquidacion" y "rubros". */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    Map<String, Object> agregarRubro(Long idLiquidacion, Long idConcepto, String descripcion, Double valor,
+            String motivo, String usuario) throws Throwable;
+
+    /** Ajusta el valor de un rubro, con motivo; guarda el valor calculado. Devuelve "liquidacion" y "rubros". */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    Map<String, Object> ajustarRubro(Long idLiquidacion, Long idDetalle, Double valor, String motivo,
+            String usuario) throws Throwable;
+
+    /** Quita un rubro manual. Devuelve "liquidacion" y "rubros". */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    Map<String, Object> quitarRubro(Long idLiquidacion, Long idDetalle, String usuario) throws Throwable;
+
 }

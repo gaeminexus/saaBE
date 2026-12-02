@@ -44,5 +44,10 @@ public interface CorridaAcreditacionVacacionesDaoService extends EntityDao<Corri
 	 * @return				: true si existe una corrida OK del anio con corte mayor
 	 * @throws Throwable	: Excepcion
 	 */
+	com.saa.model.rhh.CorridaAcreditacionVacaciones selectUltimaOkByEmpresaAnio(Long idEmpresa, Integer anio) throws Throwable;
+
+	/**
+	 * (ver la implementacion)
+	 */
 	boolean existeOkConCortePosterior(Long idEmpresa, Integer anio, LocalDate fechaCorte) throws Throwable;
 }

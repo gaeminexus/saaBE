@@ -81,6 +81,25 @@ public class CorridaAcreditacionVacacionesDaoServiceImpl extends EntityDaoImpl<C
 		return (encontradas == null || encontradas.isEmpty()) ? null : encontradas.get(0);
 	}
 
+	@SuppressWarnings("unchecked")
+	@Override
+	public CorridaAcreditacionVacaciones selectUltimaOkByEmpresaAnio(Long idEmpresa, Integer anio) throws Throwable {
+		System.out.println("Ingresa al metodo selectUltimaOkByEmpresaAnio de CorridaAcreditacionVacaciones, empresa: "
+				+ idEmpresa + ", anio: " + anio);
+		Query query = em.createQuery(" select   t "
+				+ " from     CorridaAcreditacionVacaciones t "
+				+ " where    t.empresa.codigo = :idEmpresa "
+				+ "          and t.anio = :anio "
+				+ "          and t.estado = :ok "
+				+ " order by t.codigo desc ");
+		query.setParameter("idEmpresa", idEmpresa);
+		query.setParameter("anio", anio);
+		query.setParameter("ok", RhhEstadoCorridaAcreditacion.OK);
+		query.setMaxResults(1);
+		List<CorridaAcreditacionVacaciones> encontradas = query.getResultList();
+		return (encontradas == null || encontradas.isEmpty()) ? null : encontradas.get(0);
+	}
+
 	/* (non-Javadoc)
 	 * @see com.saa.ejb.rhh.dao.CorridaAcreditacionVacacionesDaoService#existeOkConCortePosterior(java.lang.Long, java.lang.Integer, java.time.LocalDate)
 	 */

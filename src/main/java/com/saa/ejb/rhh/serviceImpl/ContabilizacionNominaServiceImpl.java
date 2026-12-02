@@ -698,7 +698,6 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
         // la que TMLQ necesitaba CPNMCDGO: sin el concepto no hay forma de saber si un importe
         // es desahucio o vacaciones, y los dos van a cuentas distintas.
         Map<Integer, Double> importes = new LinkedHashMap<Integer, Double>();
-        Double descuentos = Double.valueOf(0D);
         for (DetalleLiquidacion rubro : rubros) {
             Double valor = rubro.getValor();
             if (valor == null || valor.doubleValue() == 0D) {
@@ -716,8 +715,17 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
                 suma(importes, LINEA_AJUSTE_DECIMO_ANTICIPADO, Double.valueOf(-valor.doubleValue()));
                 continue;
             }
+            // Cada descuento va a la linea que usa el rol para su concepto (quirografario, hipotecario, retencion judicial;
+            // el resto, cuentas por cobrar empleados).
             if (Long.valueOf(RhhTipoConceptoNomina.EGRESO).equals(rubro.getTipoConcepto())) {
-                descuentos = RedondeoNomina.suma(descuentos, valor);
+                // El aporte personal del finiquito (rol 31) va a la misma linea de IESS por pagar que el del rol.
+                suma(importes, esRol(rolAnticipo, RhhRolConceptoMotor.FINIQUITO_APORTE_PERSONAL)
+                        ? RhhLineaAsiento.IESS_POR_PAGAR_APORTE_PERSONAL : lineaDeDescuento(rolAnticipo), valor);
+                continue;
+            }
+            // El fondo de reserva que se acumula en el IESS es informativo: no entra al asiento del finiquito.
+            if (esRol(rolAnticipo, RhhRolConceptoMotor.FINIQUITO_FONDOS_DE_RESERVA)
+                    && Long.valueOf(RhhTipoConceptoNomina.INFORMATIVO).equals(rubro.getTipoConcepto())) {
                 continue;
             }
             // Jubilacion patronal y desahucio se reparten entre la provision acumulada y el
@@ -740,10 +748,7 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
             suma(importes, lineaDeRubroFiniquito(rubro), valor);
         }
 
-        // HABER: lo que se debe al trabajador y lo que se le cruza.
-        if (descuentos.doubleValue() != 0D) {
-            suma(importes, RhhLineaAsiento.CUENTAS_POR_COBRAR_EMPLEADOS, descuentos);
-        }
+        // HABER: lo que se debe al trabajador (lo que se le cruza ya entro arriba, por rubro).
         Double neto = liquidacion.getNeto() != null ? liquidacion.getNeto() : Double.valueOf(0D);
         if (neto.doubleValue() != 0D) {
             suma(importes, RhhLineaAsiento.LIQUIDACIONES_POR_PAGAR, neto);
@@ -797,6 +802,8 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
                 return RhhLineaAsiento.PROVISION_DECIMO_CUARTO_POR_PAGAR;
             case RhhRolConceptoMotor.FINIQUITO_VACACIONES:
                 return RhhLineaAsiento.PROVISION_VACACIONES_POR_PAGAR;
+            case RhhRolConceptoMotor.FINIQUITO_FONDOS_DE_RESERVA:
+                return RhhLineaAsiento.GASTO_FONDOS_DE_RESERVA;
             case RhhRolConceptoMotor.FINIQUITO_DESAHUCIO:
                 // Inalcanzable: el for de contabilizarLiquidacion intercepta este rol antes
                 // de llegar aca y llama a descargaProvisionActuarial. Se deja este case como
