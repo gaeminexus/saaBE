@@ -105,9 +105,11 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
             + (filtro != null ? filtro.getFechaHasta() : null));
         FiltroValido f = validar(filtro);
 
-        List<Object[]> candidatos = dao.candidatos(java.sql.Date.valueOf(f.desde), java.sql.Date.valueOf(f.hasta),
-            f.idProducto, f.idFilial, f.estados);
-        long sinFecha = dao.contarSinFecha(f.idProducto, f.idFilial, f.estados);
+        // UNA consulta de fechas derivadas (antes dos, cada una con las cuatro subconsultas por prestamo): se parte en candidatos del rango y «sin fecha».
+        com.saa.ejb.crd.service.ParticionCancelados particion = com.saa.ejb.crd.service.ParticionCancelados.partir(
+            dao.derivadas(f.idProducto, f.idFilial, f.estados), f.desde, f.hasta);
+        List<Object[]> candidatos = particion.candidatos;
+        long sinFecha = particion.sinFecha;
 
         List<PrestamoCanceladoFila> filas = armarFilas(candidatos);
         if (!f.formas.isEmpty()) {

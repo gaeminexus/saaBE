@@ -78,6 +78,52 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
             + " FROM (" + sqlBase(idProducto, idFilial) + ") b";
     }
 
+    /**
+     * La misma regla de fecha y origen que {@link #sqlDerivada}, pero cada subconsulta correlacionada se evalúa SOLO donde su resultado se usa (CASE por estado):
+     * f_sust solo en 5/13 (en 3/4 nunca entra a la fecha ni al origen); f_evento y f_pago solo en 3/4; f_cuota solo cuando ninguna de las anteriores dio fecha
+     * (5/13 sin evento de sustitución; 3/4 sin evento ni pago). Oracle evalúa la subconsulta escalar de un CASE solo si la rama se toma.
+     */
+    private static String sqlDerivadaPerezosa(Long idProducto, Long idFilial) {
+        String cuota = "(SELECT MAX(d.DTPRFCPG) FROM CRD.DTPR d WHERE d.PRSTCDGO = b.prst AND d.DTPRESTD IN (4, 7))";
+        return "SELECT b.prst, b.est,"
+            + " CASE"
+            + "  WHEN b.est IN (" + ESTADOS_SUSTITUCION + ") AND b.f_sust IS NOT NULL THEN TRUNC(b.f_sust)"
+            + "  WHEN b.est IN (" + ESTADOS_PAGO + ") AND (b.f_evento IS NOT NULL OR b.f_pago IS NOT NULL)"
+            + "       THEN TRUNC(GREATEST(NVL(b.f_evento, DATE '1900-01-01'), NVL(b.f_pago, DATE '1900-01-01')))"
+            + "  ELSE TRUNC(" + cuota + ") END AS fecha,"
+            + " CASE"
+            + "  WHEN b.est IN (" + ESTADOS_SUSTITUCION + ") AND b.f_sust IS NOT NULL THEN 'SUSTITUCION'"
+            + "  WHEN b.est IN (" + ESTADOS_PAGO + ") AND b.f_evento IS NOT NULL"
+            + "       AND (b.f_pago IS NULL OR b.f_evento >= b.f_pago) THEN 'EVENTO'"
+            + "  WHEN b.est IN (" + ESTADOS_PAGO + ") AND b.f_pago IS NOT NULL THEN 'PAGO'"
+            + "  WHEN " + cuota + " IS NOT NULL THEN 'CUOTA' END AS origen"
+            + " FROM (SELECT p.PRSTCDGO AS prst, p.PRSTIDST AS est,"
+            + " CASE WHEN p.PRSTIDST IN (" + ESTADOS_SUSTITUCION + ") THEN (SELECT MAX(e.EVPRFCHA) FROM CRD.EVPR e WHERE e.PRSTCDGO = p.PRSTCDGO AND e.EVPRESTD = 1"
+            + "   AND e.EVPRTPOO IN ('" + NOVACION + "', '" + REESTRUCTURACION + "')) END AS f_sust,"
+            + " CASE WHEN p.PRSTIDST IN (" + ESTADOS_PAGO + ") THEN (SELECT MAX(e.EVPRFCHA) FROM CRD.EVPR e WHERE e.PRSTCDGO = p.PRSTCDGO AND e.EVPRESTD = 1"
+            + "   AND e.EVPRTPOO NOT IN ('" + NOVACION + "', '" + REESTRUCTURACION + "')) END AS f_evento,"
+            + " CASE WHEN p.PRSTIDST IN (" + ESTADOS_PAGO + ") THEN (SELECT MAX(g.PGPRFCHA) FROM CRD.PGPR g WHERE g.DTPRCDGO IN (SELECT d2.DTPRCDGO FROM CRD.DTPR d2 WHERE d2.PRSTCDGO = p.PRSTCDGO)"
+            + "   AND g.EVPRCDGO IS NULL AND NVL(g.PGPRANUL, 0) = 0) END AS f_pago"
+            + " FROM CRD.PRST p WHERE p.PRSTIDST IN (:estados)"
+            + (idProducto != null ? " AND p.PRDCCDGO = :idProducto" : "")
+            + (idFilial != null ? " AND p.FLLLCDGO = :idFilial" : "")
+            + ") b";
+    }
+
+    @Override
+    public List<Object[]> derivadas(Long idProducto, Long idFilial, List<Long> estados) {
+        System.out.println("PrestamoCanceladoDaoService.derivadas");
+        Query q = em.createNativeQuery("SELECT d.prst, d.est, d.fecha, d.origen FROM (" + sqlDerivadaPerezosa(idProducto, idFilial) + ") d ORDER BY d.prst");
+        q.setParameter("estados", estados);
+        if (idProducto != null) {
+            q.setParameter("idProducto", idProducto);
+        }
+        if (idFilial != null) {
+            q.setParameter("idFilial", idFilial);
+        }
+        return q.getResultList();
+    }
+
     @Override
     public List<Object[]> candidatos(Date desde, Date hasta, Long idProducto, Long idFilial, List<Long> estados) {
         System.out.println("PrestamoCanceladoDaoService.candidatos - " + desde + " a " + hasta);
