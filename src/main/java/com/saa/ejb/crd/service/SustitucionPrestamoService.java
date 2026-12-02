@@ -32,6 +32,12 @@ public interface SustitucionPrestamoService {
     List<SustituiblePrestamo> sustituibles(Long idEntidad, String tipo) throws Throwable;
 
     /**
+     * Igual que {@link #sustituibles(Long, String)}, pero {@code idSolicitudExcluida} (la solicitud que se está abriendo o editando, si viene) no cuenta como
+     * «solicitud en curso que cancela el original»: sin esto, la solicitud de novación abierta bloquea a su propio original. Puede ser {@code null}.
+     */
+    List<SustituiblePrestamo> sustituibles(Long idEntidad, String tipo, Long idSolicitudExcluida) throws Throwable;
+
+    /**
      * Al guardar un préstamo con {@code idPrestamoOriginal}: el original es del mismo partícipe,
      * está vivo y cumple RN4, RN9 y RN10; reestructuración: monto = VS ± 0,01; novación: monto &gt; VS.
      *
@@ -44,6 +50,9 @@ public interface SustitucionPrestamoService {
      * @throws com.saa.basico.util.IncomeException si el préstamo no existe
      */
     SustituiblePrestamo evaluarOriginal(Long idPrestamo, String tipo) throws Throwable;
+
+    /** Igual, excluyendo la solicitud {@code idSolicitudExcluida} (la que se está evaluando) de las «solicitudes en curso» del original. Puede ser {@code null}. */
+    SustituiblePrestamo evaluarOriginal(Long idPrestamo, String tipo, Long idSolicitudExcluida) throws Throwable;
 
     /**
      * {@code true} si el préstamo es una REESTRUCTURACIÓN (sustituye a otro con un producto RESTRUCTURADO, o ya quedó

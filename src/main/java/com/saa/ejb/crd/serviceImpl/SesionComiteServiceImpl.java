@@ -522,7 +522,7 @@ public class SesionComiteServiceImpl implements SesionComiteService {
                 try {
                     boolean reest = sl.getOperacion() != null && sl.getOperacion().longValue() == ReglaSolicitud.OPERACION_REESTRUCTURACION;
                     com.saa.ejb.crd.service.dto.SustituiblePrestamo o = sustitucionPrestamoService.evaluarOriginal(sl.getIdPrestamoOriginal(),
-                            reest ? SustitucionPrestamoService.TIPO_REESTRUCTURACION : SustitucionPrestamoService.TIPO_NOVACION);
+                            reest ? SustitucionPrestamoService.TIPO_REESTRUCTURACION : SustitucionPrestamoService.TIPO_NOVACION, sl.getCodigo());
                     liquidar = o != null && o.getValorSustitucion() != null ? o.getValorSustitucion() : 0D;
                 } catch (Throwable t) {
                     System.out.println("SesionComiteService.datosActa: no se pudo calcular lo que se liquida de la solicitud " + a.getIdSolicitud() + ": " + t.getMessage());

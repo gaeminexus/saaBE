@@ -518,7 +518,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         // Opcion A (saa.crd.reestructuracionSoloCapital): el monto no pasa del capital pendiente.
         if (operacion == ReglaSolicitud.OPERACION_REESTRUCTURACION && ReglaSolicitud.soloCapitalActiva()) {
             SustituiblePrestamo original = sustitucionPrestamoService.evaluarOriginal(s.getIdPrestamoOriginal(),
-                SustitucionPrestamoService.TIPO_REESTRUCTURACION);
+                SustitucionPrestamoService.TIPO_REESTRUCTURACION, s.getCodigo());
             if (original.getDesglose() != null) {
                 exige(ReglaSolicitud.errorDeMontoReestructuracion((int) operacion, s.getMontoSolicitado(), original.getDesglose().getCapital()));
             }
@@ -1163,7 +1163,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
         if (s.getIdPrestamoOriginal() != null) {
             SustituiblePrestamo o = sustitucionPrestamoService.evaluarOriginal(s.getIdPrestamoOriginal(),
                 s.getOperacion() != null && s.getOperacion() == ReglaSolicitud.OPERACION_REESTRUCTURACION
-                    ? SustitucionPrestamoService.TIPO_REESTRUCTURACION : SustitucionPrestamoService.TIPO_NOVACION);
+                    ? SustitucionPrestamoService.TIPO_REESTRUCTURACION : SustitucionPrestamoService.TIPO_NOVACION, s.getCodigo());
             OperacionQueSeCancela q = new OperacionQueSeCancela();
             q.idPrestamo = o.getIdPrestamo();
             q.idAsoprep = o.getIdAsoprep();

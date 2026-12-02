@@ -91,6 +91,11 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
 
     @Override
     public List<SustituiblePrestamo> sustituibles(Long idEntidad, String tipo) throws Throwable {
+        return sustituibles(idEntidad, tipo, null);
+    }
+
+    @Override
+    public List<SustituiblePrestamo> sustituibles(Long idEntidad, String tipo, Long idSolicitudExcluida) throws Throwable {
         System.out.println("SustitucionPrestamoService.sustituibles - entidad: " + idEntidad + " - tipo: " + tipo);
         if (idEntidad == null) {
             throw new IncomeException("PARAMETRO_INVALIDO: idEntidad es obligatorio");
@@ -111,14 +116,14 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
                     && estado != EstadoPrestamo.VIGENTE_POR_REVISAR && estado != EstadoPrestamo.EN_MORA)) {
                 continue;
             }
-            resultado.add(filaDe(prestamo, novacion, hoy));
+            resultado.add(filaDe(prestamo, novacion, hoy, idSolicitudExcluida));
         }
         return resultado;
     }
 
     /** La fila del listado de un préstamo: evalúa y arma el DTO (una sola fuente para el listado y B6). */
-    private SustituiblePrestamo filaDe(Prestamo prestamo, boolean novacion, LocalDate hoy) throws Throwable {
-        Evaluacion ev = evaluar(prestamo, novacion, hoy, null, null);
+    private SustituiblePrestamo filaDe(Prestamo prestamo, boolean novacion, LocalDate hoy, Long idSolicitudExcluida) throws Throwable {
+        Evaluacion ev = evaluar(prestamo, novacion, hoy, null, null, idSolicitudExcluida);
         SustituiblePrestamo fila = new SustituiblePrestamo();
         fila.setIdPrestamo(prestamo.getCodigo());
         fila.setIdAsoprep(prestamo.getIdAsoprep());
@@ -150,6 +155,11 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
 
     @Override
     public SustituiblePrestamo evaluarOriginal(Long idPrestamo, String tipo) throws Throwable {
+        return evaluarOriginal(idPrestamo, tipo, null);
+    }
+
+    @Override
+    public SustituiblePrestamo evaluarOriginal(Long idPrestamo, String tipo, Long idSolicitudExcluida) throws Throwable {
         System.out.println("SustitucionPrestamoService.evaluarOriginal - préstamo: " + idPrestamo + " - tipo: " + tipo);
         if (idPrestamo == null) {
             throw new IncomeException("PARAMETRO_INVALIDO: idPrestamo es obligatorio");
@@ -158,7 +168,7 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
         if (prestamo == null) {
             throw new IncomeException("PRESTAMO_NO_ENCONTRADO: no existe el préstamo " + idPrestamo);
         }
-        return filaDe(prestamo, esTipoNovacion(tipo), LocalDate.now());
+        return filaDe(prestamo, esTipoNovacion(tipo), LocalDate.now(), idSolicitudExcluida);
     }
 
     @Override

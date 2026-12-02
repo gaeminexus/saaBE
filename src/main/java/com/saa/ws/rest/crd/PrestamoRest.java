@@ -788,14 +788,16 @@ public class PrestamoRest {
     @GET
     @Path("/sustituibles/{idEntidad}")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response sustituibles(@PathParam("idEntidad") Long idEntidad, @QueryParam("tipo") String tipo) {
+    public Response sustituibles(@PathParam("idEntidad") Long idEntidad, @QueryParam("tipo") String tipo,
+            @QueryParam("idSolicitud") Long idSolicitud) {
         System.out.println("SUSTITUIBLES - Entidad: " + idEntidad + ", tipo: " + tipo);
         if (!"REESTRUCTURACION".equals(tipo) && !"NOVACION".equals(tipo)) {
             return respuestaFallo(Response.Status.BAD_REQUEST.getStatusCode(), ETAPA_VALIDACION,
                     "tipo debe ser REESTRUCTURACION o NOVACION", "PARAMETRO_INVALIDO");
         }
         try {
-            return Response.ok(sustitucionPrestamoService.sustituibles(idEntidad, tipo))
+            // idSolicitud (opcional): la solicitud que se está abriendo no cuenta como «solicitud en curso» que cancela el original.
+            return Response.ok(sustitucionPrestamoService.sustituibles(idEntidad, tipo, idSolicitud))
                     .type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return respuestaErrorNegocio(e);
