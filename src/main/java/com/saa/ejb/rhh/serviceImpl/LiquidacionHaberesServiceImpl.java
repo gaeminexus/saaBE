@@ -135,6 +135,10 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
     /** Tamanio de LQDCMTAN. */
     private static final int BYTES_MOTIVO = 500;
 
+    /** Tamanio de TMLQMTAJ y margen de la descripcion de un rubro. */
+    private static final int BYTES_MOTIVO_RUBRO = 300;
+    private static final int BYTES_DESCRIPCION = 150;
+
     /** Meses del anio, divisor de los decimos proporcionales. */
     private static final double MESES_ANIO = 12D;
 
@@ -201,6 +205,9 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
 
     @EJB
     private com.saa.ejb.cnt.service.AsientoService asientoService;
+
+    @EJB
+    private com.saa.ejb.rhh.dao.CorridaAcreditacionVacacionesDaoService corridaAcreditacionVacacionesDaoService;
 
     @EJB
     private com.saa.ejb.cxp.service.PagoProgramadoService pagoProgramadoService;
@@ -541,6 +548,10 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
         agrega(rubros, conceptos, RhhRolConceptoMotor.FINIQUITO_REMUNERACION_PENDIENTE,
                 ultimaRemuneracion, diasTrabajados, remuneracion);
 
+        // --- Fondo de reserva de los dias pendientes ---------------------------------
+        agregaFondoReserva(rubros, conceptos, contrato, prnm, fechaIngreso, desdePendiente, fechaSalida,
+                diasTrabajados, remuneracion);
+
         // --- Aporte personal al IESS ------------------------------------------------
         // La base es la remuneracion pendiente y NADA MAS: indemnizaciones, decimos y
         // vacaciones no son materia gravada. Es ley, no criterio -- 9,45 % de 1.000,00, no de
@@ -741,20 +752,46 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
             // salida. Sin saldo ninguno se arranca en el mes de ingreso.
             int anioDesdeVac = anioAcreditado > 0 ? anioAcreditado + 1 : fechaIngreso.getYear();
             int mesDesdeVac = anioAcreditado > 0 ? 1 : fechaIngreso.getMonthValue();
+            // Con devengo mensual el saldo ya trae los dias hasta el corte de la acreditacion: los tramos 2 y 3 cuentan
+            // solo lo posterior.
+            LocalDate corte = corteVacacionesAcreditadas(empleado, contrato, idEmpresa, fechaSalida);
+            double diasParcialesCorte = 0D;
+            if (corte != null) {
+                LocalDate desdeCorte = corte.withDayOfMonth(1).plusMonths(1L);
+                anioDesdeVac = desdeCorte.getYear();
+                mesDesdeVac = desdeCorte.getMonthValue();
+                if (corte.isBefore(fechaSalida.withDayOfMonth(1)) && corte.getDayOfMonth() < corte.lengthOfMonth()) {
+                    Double diasMesCorte = acumuladoNominaDaoService.sumaDiasRango(empleado.getCodigo(),
+                            Long.valueOf(RhhTipoAcumulado.DIAS_TRABAJADOS), Integer.valueOf(corte.getYear()),
+                            Integer.valueOf(corte.getMonthValue()), Integer.valueOf(corte.getYear()),
+                            Integer.valueOf(corte.getMonthValue()));
+                    diasParcialesCorte = Math.max(0D, (diasMesCorte != null ? diasMesCorte.doubleValue() : 0D)
+                            - Math.min(corte.getDayOfMonth(), 30));
+                }
+            }
             Double diasCerradosVac = acumuladoNominaDaoService.sumaDiasRango(empleado.getCodigo(),
                     Long.valueOf(RhhTipoAcumulado.DIAS_TRABAJADOS),
                     Integer.valueOf(anioDesdeVac), Integer.valueOf(mesDesdeVac),
                     Integer.valueOf(mesAnterior.getYear()),
                     Integer.valueOf(mesAnterior.getMonthValue()));
             double diasVacCerrados = RedondeoNomina.redondeaCantidad(Double.valueOf(
-                    (diasCerradosVac != null ? diasCerradosVac.doubleValue() : 0D)
+                    ((diasCerradosVac != null ? diasCerradosVac.doubleValue() : 0D) + diasParcialesCorte)
                             * factorVacaciones)).doubleValue();
             Double valorCerrados = RedondeoNomina.redondea(Double.valueOf(
                     diasVacCerrados * valorDiaActual.doubleValue()));
 
             // Tramo 3: el mes que se liquida.
+            double diasMesSinAcreditar = diasTrabajados;
+            if (corte != null && !corte.isBefore(fechaSalida)) {
+                diasMesSinAcreditar = 0D;
+                diasVacCerrados = 0D;
+                valorCerrados = Double.valueOf(0D);
+            } else if (corte != null && !corte.isBefore(fechaSalida.withDayOfMonth(1))) {
+                diasMesSinAcreditar = Math.min(diasTrabajados,
+                        Math.max(0D, Math.min(fechaSalida.getDayOfMonth(), 30) - Math.min(corte.getDayOfMonth(), 30)));
+            }
             double diasVacMes = RedondeoNomina.redondeaCantidad(
-                    Double.valueOf(diasTrabajados * factorVacaciones)).doubleValue();
+                    Double.valueOf(diasMesSinAcreditar * factorVacaciones)).doubleValue();
             Double valorMes = RedondeoNomina.redondea(Double.valueOf(
                     diasVacMes * valorDiaActual.doubleValue()));
 
@@ -803,18 +840,41 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
                     + " importe sale del estudio actuarial y se completa a mano.");
         }
 
+        // --- Descuentos recurrentes con saldo: un rubro EGRESO por cada uno ----------
+        agregaDescuentosRecurrentes(rubros, empleado.getCodigo());
+
+        // Los rubros manuales de un finiquito que se recalcula se conservan y entran a los totales.
+        Liquidacion existente = persistir ? localizaLiquidacion(idContrato, fechaSalida) : null;
+        List<DetalleLiquidacion> manuales = new ArrayList<DetalleLiquidacion>();
+        if (existente != null) {
+            for (DetalleLiquidacion detalle : detalleLiquidacionDaoService.selectByLiquidacion(existente.getCodigo())) {
+                if (SI.equals(detalle.getManual())) {
+                    manuales.add(detalle);
+                }
+            }
+        }
+
         // --- Totales ---------------------------------------------------------------
+        ConceptoNomina conceptoFondoReserva = conceptoPorRol(conceptos, RhhRolConceptoMotor.FINIQUITO_FONDOS_DE_RESERVA);
         Double ingresos = Double.valueOf(0D);
         Double descuentos = Double.valueOf(0D);
         for (RenglonCalculado rubro : rubros) {
             if (Long.valueOf(RhhTipoConceptoNomina.EGRESO).equals(rubro.getTipoConcepto())) {
                 descuentos = RedondeoNomina.suma(descuentos, rubro.getValor());
-            } else {
+            } else if (!(conceptoFondoReserva != null
+                    && Long.valueOf(RhhTipoConceptoNomina.INFORMATIVO).equals(rubro.getTipoConcepto())
+                    && conceptoFondoReserva.getCodigoAlterno().equals(rubro.getCodigoConcepto()))) {
+                // El fondo de reserva que se acumula en el IESS no suma al neto.
                 ingresos = RedondeoNomina.suma(ingresos, rubro.getValor());
             }
         }
-        // Los descuentos recurrentes con saldo se cruzan contra el finiquito.
-        descuentos = RedondeoNomina.suma(descuentos, saldoDescuentos(empleado.getCodigo()));
+        for (DetalleLiquidacion manual : manuales) {
+            if (Long.valueOf(RhhTipoConceptoNomina.EGRESO).equals(manual.getTipoConcepto())) {
+                descuentos = RedondeoNomina.suma(descuentos, manual.getValor());
+            } else {
+                ingresos = RedondeoNomina.suma(ingresos, manual.getValor());
+            }
+        }
 
         Double neto = RedondeoNomina.redondea(Double.valueOf(
                 ingresos.doubleValue() - descuentos.doubleValue()));
@@ -826,8 +886,7 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
                     + " queda en " + neto + ". Se registra para gestion de cobro.");
         }
 
-        Liquidacion liquidacion = persistir
-                ? localizaLiquidacion(idContrato, fechaSalida) : null;
+        Liquidacion liquidacion = existente;
         if (liquidacion == null) {
             liquidacion = new Liquidacion();
             liquidacion.setEmpleado(empleado);
@@ -878,7 +937,7 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
         if (persistir) {
             liquidacion = liquidacionDaoService.save(liquidacion, liquidacion.getCodigo());
             em.flush();
-            detalleLiquidacionDaoService.eliminaByLiquidacion(liquidacion.getCodigo());
+            detalleLiquidacionDaoService.eliminaCalculadosByLiquidacion(liquidacion.getCodigo());
             int orden = 1;
             for (RenglonCalculado rubro : rubros) {
                 DetalleLiquidacion detalle = new DetalleLiquidacion();
@@ -893,6 +952,10 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
                 detalle.setFechaRegistro(LocalDate.now());
                 detalle.setUsuarioRegistro(usuario);
                 detalleLiquidacionDaoService.save(detalle, detalle.getCodigo());
+            }
+            for (DetalleLiquidacion manual : manuales) {
+                manual.setOrden(Integer.valueOf(orden++));
+                detalleLiquidacionDaoService.save(manual, manual.getCodigo());
             }
 
             // ===== INICIO enganche valores no pagados (script e2-26, equipo omen-saa-2) =====
@@ -1032,25 +1095,90 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
     }
 
     /**
-     * Suma el saldo pendiente de los descuentos recurrentes vigentes del empleado.
-     *
-     * @param idEmpleado	: Id del empleado
-     * @return				: Saldo total
-     * @throws Throwable	: Excepcion
+     * Un rubro EGRESO por cada descuento recurrente vigente con saldo, con su concepto y una descripcion legible.
      */
-    private Double saldoDescuentos(Long idEmpleado) throws Throwable {
-        Double total = Double.valueOf(0D);
-        List<DescuentoRecurrente> descuentos = descuentoRecurrenteDaoService
-                .selectVigentesByEmpleado(idEmpleado);
+    private void agregaDescuentosRecurrentes(List<RenglonCalculado> rubros, Long idEmpleado) throws Throwable {
+        List<DescuentoRecurrente> descuentos = descuentoRecurrenteDaoService.selectVigentesByEmpleado(idEmpleado);
         if (descuentos == null) {
-            return total;
+            return;
         }
         for (DescuentoRecurrente descuento : descuentos) {
-            if (descuento.getSaldo() != null && descuento.getSaldo().doubleValue() > 0D) {
-                total = RedondeoNomina.suma(total, descuento.getSaldo());
+            if (descuento.getSaldo() == null || descuento.getSaldo().doubleValue() <= 0D) {
+                continue;
             }
+            ConceptoNomina concepto = descuento.getConceptoNomina();
+            String nombre = concepto != null ? concepto.getNombre() : "Descuento recurrente";
+            if (descuento.getNumero() != null && !descuento.getNumero().trim().isEmpty()) {
+                nombre = nombre + " " + descuento.getNumero().trim();
+            }
+            RenglonCalculado rubro = new RenglonCalculado();
+            rubro.setCodigoConcepto(concepto != null ? concepto.getCodigoAlterno() : null);
+            rubro.setNombreConcepto(recortaBytes(nombre, BYTES_DESCRIPCION));
+            rubro.setTipoConcepto(Long.valueOf(RhhTipoConceptoNomina.EGRESO));
+            rubro.setValor(RedondeoNomina.redondea(descuento.getSaldo()));
+            rubro.setOrden(Integer.valueOf(rubros.size() + 1));
+            rubros.add(rubro);
         }
-        return total;
+    }
+
+    /**
+     * Fondo de reserva de los dias pendientes con derecho (desde el dia siguiente al aniversario), con el porcentaje del rol.
+     * Mensualizado: INGRESO. Acumulado en el IESS: INFORMATIVO, no suma al neto.
+     */
+    private void agregaFondoReserva(List<RenglonCalculado> rubros, List<ConceptoNomina> conceptos, ContratoEmpleado contrato,
+            ParametroNomina prnm, LocalDate fechaIngreso, LocalDate desdePendiente, LocalDate fechaSalida,
+            double diasTrabajados, Double remuneracion) throws Throwable {
+        boolean mensualiza = Long.valueOf(com.saa.rubros.RhhModalidadFondosReserva.MENSUALIZADO)
+                .equals(contrato.getModalidadFondosReserva());
+        boolean acumula = Long.valueOf(com.saa.rubros.RhhModalidadFondosReserva.ACUMULADO_EN_EL_IESS)
+                .equals(contrato.getModalidadFondosReserva());
+        LocalDate desdeDerecho = fechaIngreso.plusYears(1).plusDays(1);
+        if ((!mensualiza && !acumula) || diasTrabajados <= 0D || desdeDerecho.isAfter(fechaSalida)) {
+            return;
+        }
+        double dias = diasTrabajados;
+        if (desdeDerecho.isAfter(desdePendiente)) {
+            dias = Math.min(diasTrabajados, Math.max(0D,
+                    Math.min(fechaSalida.getDayOfMonth(), 30) - Math.min(desdeDerecho.getDayOfMonth(), 30) + 1D));
+        }
+        ConceptoNomina conceptoRol = conceptoPorRol(conceptos, RhhRolConceptoMotor.FONDOS_DE_RESERVA);
+        Double porcentaje = conceptoRol != null && conceptoRol.getPorcentaje() != null
+                ? conceptoRol.getPorcentaje() : prnm.getFondosReserva();
+        if (porcentaje == null || dias <= 0D) {
+            return;
+        }
+        Double base = RedondeoNomina.redondea(Double.valueOf(remuneracion.doubleValue() * dias / diasTrabajados));
+        Double valor = RedondeoNomina.porcentaje(base, porcentaje);
+        if (valor.doubleValue() <= 0D) {
+            return;
+        }
+        if (conceptoPorRol(conceptos, RhhRolConceptoMotor.FINIQUITO_FONDOS_DE_RESERVA) == null) {
+            throw new IncomeException("El colaborador tiene derecho a fondo de reserva (" + valor + ") y la empresa no tiene un"
+                    + " concepto de nomina con rol de motor " + RhhRolConceptoMotor.FINIQUITO_FONDOS_DE_RESERVA
+                    + ". Corra la semilla del finiquito antes de liquidar.");
+        }
+        agrega(rubros, conceptos, RhhRolConceptoMotor.FINIQUITO_FONDOS_DE_RESERVA, base, dias, valor);
+        rubros.get(rubros.size() - 1).setTipoConcepto(Long.valueOf(
+                mensualiza ? RhhTipoConceptoNomina.INGRESO : RhhTipoConceptoNomina.INFORMATIVO));
+    }
+
+    /**
+     * Corte hasta el que el saldo de vacaciones ya trae acreditados los dias: solo con la ultima corrida OK del anio de la salida,
+     * en devengo mensual y si el colaborador tiene saldo de ese anio. Nulo = se calcula como siempre.
+     */
+    private LocalDate corteVacacionesAcreditadas(Empleado empleado, ContratoEmpleado contrato, Long idEmpresa,
+            LocalDate fechaSalida) throws Throwable {
+        com.saa.model.rhh.CorridaAcreditacionVacaciones corrida = corridaAcreditacionVacacionesDaoService
+                .selectUltimaOkByEmpresaAnio(idEmpresa, Integer.valueOf(fechaSalida.getYear()));
+        if (corrida == null || corrida.getFechaCorte() == null || corrida.getModalidad() == null
+                || corrida.getModalidad().intValue() != com.saa.rubros.RhhModalidadVacaciones.DEVENGO_MENSUAL
+                || saldoVacacionesDaoService.selectByEmpleadoYAnio(empleado.getCodigo(),
+                        Integer.valueOf(fechaSalida.getYear())) == null) {
+            return null;
+        }
+        LocalDate corte = corrida.getFechaCorte();
+        LocalDate finContrato = contrato.getFechaTerminacion() != null ? contrato.getFechaTerminacion() : contrato.getFechaFin();
+        return finContrato != null && finContrato.isBefore(corte) ? finContrato : corte;
     }
 
     /**
@@ -1639,6 +1767,198 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
             i += Character.charCount(punto);
         }
         return texto.substring(0, i);
+    }
+
+    // =====================================================================
+    // Rubros manuales y ajustes (solo en CALCULADA)
+    // =====================================================================
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public Map<String, Object> agregarRubro(Long idLiquidacion, Long idConcepto, String descripcion, Double valor,
+            String motivo, String usuario) throws Throwable {
+        usuario = usuarioValidacionService.validar(usuario);
+        System.out.println("Ingresa al metodo agregarRubro de liquidacionHaberes service, liquidacion: " + idLiquidacion);
+        Liquidacion liquidacion = liquidacionEditable(idLiquidacion);
+        motivo = exigeMotivo(motivo);
+        if (valor == null || RedondeoNomina.redondea(valor).doubleValue() <= 0D) {
+            throw new IncomeException("El valor del rubro debe ser mayor que cero.");
+        }
+        Long idEmpresa = liquidacion.getEmpleado() != null && liquidacion.getEmpleado().getEmpresa() != null
+                ? liquidacion.getEmpleado().getEmpresa().getCodigo() : null;
+        ConceptoNomina concepto = null;
+        for (ConceptoNomina candidato : conceptoNominaDaoService.selectActivosByEmpresa(idEmpresa)) {
+            if (candidato.getCodigo().equals(idConcepto)) {
+                concepto = candidato;
+                break;
+            }
+        }
+        if (concepto == null || !admiteRubroManual(concepto)) {
+            throw new IncomeException("El concepto " + idConcepto + " no se puede usar como rubro manual del finiquito.");
+        }
+        int orden = 0;
+        for (DetalleLiquidacion detalle : detalleLiquidacionDaoService.selectByLiquidacion(idLiquidacion)) {
+            if (detalle.getOrden() != null && detalle.getOrden().intValue() > orden) {
+                orden = detalle.getOrden().intValue();
+            }
+        }
+        DetalleLiquidacion detalle = new DetalleLiquidacion();
+        detalle.setLiquidacion(liquidacion);
+        detalle.setConceptoNomina(concepto);
+        detalle.setDescripcion(recortaBytes(descripcion != null && !descripcion.trim().isEmpty()
+                ? descripcion.trim() : concepto.getNombre(), BYTES_DESCRIPCION));
+        detalle.setTipoConcepto(concepto.getTipoConcepto());
+        detalle.setValor(RedondeoNomina.redondea(valor));
+        detalle.setOrden(Integer.valueOf(orden + 1));
+        detalle.setManual(SI);
+        detalle.setMotivoAjuste(motivo);
+        detalle.setFechaRegistro(LocalDate.now());
+        detalle.setUsuarioRegistro(usuario);
+        detalleLiquidacionDaoService.save(detalle, detalle.getCodigo());
+        return recalculaTotales(liquidacion);
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public Map<String, Object> ajustarRubro(Long idLiquidacion, Long idDetalle, Double valor, String motivo, String usuario)
+            throws Throwable {
+        usuario = usuarioValidacionService.validar(usuario);
+        System.out.println("Ingresa al metodo ajustarRubro de liquidacionHaberes service, liquidacion: " + idLiquidacion
+                + ", rubro: " + idDetalle);
+        Liquidacion liquidacion = liquidacionEditable(idLiquidacion);
+        motivo = exigeMotivo(motivo);
+        if (valor == null || valor.doubleValue() < 0D) {
+            throw new IncomeException("El valor ajustado no puede ser vacio ni negativo.");
+        }
+        DetalleLiquidacion detalle = rubroDe(idLiquidacion, idDetalle);
+        if (!SI.equals(detalle.getManual()) && detalle.getValorCalculado() == null) {
+            detalle.setValorCalculado(detalle.getValor());
+        }
+        detalle.setValor(RedondeoNomina.redondea(valor));
+        detalle.setMotivoAjuste(motivo);
+        detalle.setUsuarioRegistro(usuario);
+        detalleLiquidacionDaoService.save(detalle, detalle.getCodigo());
+        return recalculaTotales(liquidacion);
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public Map<String, Object> quitarRubro(Long idLiquidacion, Long idDetalle, String usuario) throws Throwable {
+        usuario = usuarioValidacionService.validar(usuario);
+        System.out.println("Ingresa al metodo quitarRubro de liquidacionHaberes service, liquidacion: " + idLiquidacion
+                + ", rubro: " + idDetalle + ", usuario: " + usuario);
+        Liquidacion liquidacion = liquidacionEditable(idLiquidacion);
+        DetalleLiquidacion detalle = rubroDe(idLiquidacion, idDetalle);
+        if (!SI.equals(detalle.getManual())) {
+            throw new IncomeException("Solo se quitan rubros manuales. Un rubro calculado se ajusta.");
+        }
+        em.remove(em.contains(detalle) ? detalle : em.merge(detalle));
+        em.flush();
+        return recalculaTotales(liquidacion);
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    public List<ConceptoNomina> conceptosManuales(Long idEmpresa) throws Throwable {
+        System.out.println("Ingresa al metodo conceptosManuales de liquidacionHaberes service, empresa: " + idEmpresa);
+        if (idEmpresa == null) {
+            throw new IncomeException("Debe indicar la empresa.");
+        }
+        List<ConceptoNomina> permitidos = new ArrayList<ConceptoNomina>();
+        for (ConceptoNomina concepto : conceptoNominaDaoService.selectActivosByEmpresa(idEmpresa)) {
+            if (admiteRubroManual(concepto)) {
+                permitidos.add(concepto);
+            }
+        }
+        return permitidos;
+    }
+
+    private Liquidacion liquidacionEditable(Long idLiquidacion) throws Throwable {
+        Liquidacion liquidacion = recuperaLiquidacion(idLiquidacion);
+        if (!Long.valueOf(RhhEstadoLiquidacion.CALCULADA).equals(liquidacion.getEstado())) {
+            throw new IncomeException("Los rubros solo se modifican en un finiquito CALCULADO. El " + idLiquidacion
+                    + " esta en estado " + textoEstadoLiquidacion(liquidacion.getEstado() != null
+                            ? liquidacion.getEstado().longValue() : 0L) + ".");
+        }
+        return liquidacion;
+    }
+
+    private String exigeMotivo(String motivo) throws IncomeException {
+        if (motivo == null || motivo.trim().isEmpty()) {
+            throw new IncomeException("Debe indicar el motivo.");
+        }
+        return recortaBytes(motivo.trim(), BYTES_MOTIVO_RUBRO);
+    }
+
+    private DetalleLiquidacion rubroDe(Long idLiquidacion, Long idDetalle) throws Throwable {
+        for (DetalleLiquidacion detalle : detalleLiquidacionDaoService.selectByLiquidacion(idLiquidacion)) {
+            if (detalle.getCodigo().equals(idDetalle)) {
+                return detalle;
+            }
+        }
+        throw new IncomeException("El rubro " + idDetalle + " no pertenece al finiquito " + idLiquidacion + ".");
+    }
+
+    /** INGRESO o EGRESO con rol de finiquito, el rol manual, o uno de los descuentos del rol. */
+    static boolean admiteRubroManual(ConceptoNomina concepto) {
+        Long tipo = concepto.getTipoConcepto();
+        if (!Long.valueOf(RhhTipoConceptoNomina.INGRESO).equals(tipo)
+                && !Long.valueOf(RhhTipoConceptoNomina.EGRESO).equals(tipo)) {
+            return false;
+        }
+        if (concepto.getRolMotor() == null) {
+            return false;
+        }
+        int rol = concepto.getRolMotor().intValue();
+        return (rol >= RhhRolConceptoMotor.FINIQUITO_DECIMO_TERCERO && rol <= RhhRolConceptoMotor.FINIQUITO_APORTE_PERSONAL)
+                || rol == RhhRolConceptoMotor.FINIQUITO_DECIMO_TERCERO_ANTICIPADO
+                || rol == RhhRolConceptoMotor.FINIQUITO_MANUAL
+                || (rol >= RhhRolConceptoMotor.PRESTAMO_QUIROGRAFARIO && rol <= RhhRolConceptoMotor.RETENCION_JUDICIAL);
+    }
+
+    /** Totales, neto y los tres importes de ley de la cabecera, a partir de los rubros grabados. */
+    private Map<String, Object> recalculaTotales(Liquidacion liquidacion) throws Throwable {
+        em.flush();
+        List<DetalleLiquidacion> detalles = detalleLiquidacionDaoService.selectByLiquidacion(liquidacion.getCodigo());
+        Double ingresos = Double.valueOf(0D);
+        Double descuentos = Double.valueOf(0D);
+        Double desahucio = Double.valueOf(0D);
+        Double despido = Double.valueOf(0D);
+        Double jubilacion = Double.valueOf(0D);
+        for (DetalleLiquidacion detalle : detalles) {
+            Long rol = detalle.getConceptoNomina() != null ? detalle.getConceptoNomina().getRolMotor() : null;
+            if (Long.valueOf(RhhTipoConceptoNomina.EGRESO).equals(detalle.getTipoConcepto())) {
+                descuentos = RedondeoNomina.suma(descuentos, detalle.getValor());
+                continue;
+            }
+            if (rol != null && rol.intValue() == RhhRolConceptoMotor.FINIQUITO_FONDOS_DE_RESERVA
+                    && Long.valueOf(RhhTipoConceptoNomina.INFORMATIVO).equals(detalle.getTipoConcepto())) {
+                continue;
+            }
+            ingresos = RedondeoNomina.suma(ingresos, detalle.getValor());
+            if (rol == null) {
+                continue;
+            }
+            if (rol.intValue() == RhhRolConceptoMotor.FINIQUITO_DESAHUCIO) {
+                desahucio = RedondeoNomina.suma(desahucio, detalle.getValor());
+            } else if (rol.intValue() == RhhRolConceptoMotor.FINIQUITO_DESPIDO_INTEMPESTIVO) {
+                despido = RedondeoNomina.suma(despido, detalle.getValor());
+            } else if (rol.intValue() == RhhRolConceptoMotor.FINIQUITO_JUBILACION_PATRONAL) {
+                jubilacion = RedondeoNomina.suma(jubilacion, detalle.getValor());
+            }
+        }
+        liquidacion.setTotalIngresos(ingresos);
+        liquidacion.setTotalDescuentos(descuentos);
+        liquidacion.setDesahucio(desahucio);
+        liquidacion.setDespidoIntempestivo(despido);
+        liquidacion.setJubilacionPatronal(jubilacion);
+        liquidacion.setNeto(RedondeoNomina.redondea(Double.valueOf(ingresos.doubleValue() - descuentos.doubleValue())));
+        liquidacion = liquidacionDaoService.save(liquidacion, liquidacion.getCodigo());
+
+        Map<String, Object> resultado = new LinkedHashMap<String, Object>();
+        resultado.put("liquidacion", liquidacion);
+        resultado.put("rubros", detalles);
+        return resultado;
     }
 
 }

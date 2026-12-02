@@ -324,6 +324,79 @@ public class LiquidacionRest {
         }
     }
 
+    @POST
+    @Path("/{id}/rubro")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response agregarRubro(@PathParam("id") Long id,
+            @QueryParam("usuarioRegistro") String usuarioRegistro, Map<String, Object> datos) {
+        System.out.println("LLEGA AL SERVICIO agregarRubro - LIQUIDACION, liquidacion: " + id);
+        try {
+            return Response.status(Response.Status.OK).entity(liquidacionHaberesService.agregarRubro(id, leeLong(datos, "idConcepto"),
+                    leeTexto(datos, "descripcion"), leeDecimal(datos, "valor"), leeTexto(datos, "motivo"), usuarioRegistro)).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al agregar el rubro: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    @PUT
+    @Path("/{id}/rubro/{idDetalle}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response ajustarRubro(@PathParam("id") Long id, @PathParam("idDetalle") Long idDetalle,
+            @QueryParam("usuarioRegistro") String usuarioRegistro, Map<String, Object> datos) {
+        System.out.println("LLEGA AL SERVICIO ajustarRubro - LIQUIDACION, liquidacion: " + id);
+        try {
+            return Response.status(Response.Status.OK).entity(liquidacionHaberesService.ajustarRubro(id, idDetalle, leeDecimal(datos, "valor"),
+                    leeTexto(datos, "motivo"), usuarioRegistro)).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al ajustar el rubro: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    @DELETE
+    @Path("/{id}/rubro/{idDetalle}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response quitarRubro(@PathParam("id") Long id, @PathParam("idDetalle") Long idDetalle,
+            @QueryParam("usuarioRegistro") String usuarioRegistro) {
+        System.out.println("LLEGA AL SERVICIO quitarRubro - LIQUIDACION, liquidacion: " + id);
+        try {
+            return Response.status(Response.Status.OK).entity(liquidacionHaberesService.quitarRubro(id, idDetalle, usuarioRegistro)).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al quitar el rubro: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    @GET
+    @Path("/conceptosManuales")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response conceptosManuales(@QueryParam("idEmpresa") Long idEmpresa) {
+        System.out.println("LLEGA AL SERVICIO conceptosManuales - LIQUIDACION, empresa: " + idEmpresa);
+        try {
+            return Response.status(Response.Status.OK).entity(liquidacionHaberesService.conceptosManuales(idEmpresa))
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al consultar los conceptos manuales: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    private Double leeDecimal(Map<String, Object> datos, String clave) {
+        Object valor = datos != null ? datos.get(clave) : null;
+        return valor != null ? Double.valueOf(valor.toString()) : null;
+    }
+
     /** Sincroniza el pago de un finiquito APROBADA con pago. Un fallo no corta la consulta: queda como estaba. */
     private Liquidacion sincronizaAlConsultar(Liquidacion registro) {
         if (registro == null || registro.getIdPago() == null) {
