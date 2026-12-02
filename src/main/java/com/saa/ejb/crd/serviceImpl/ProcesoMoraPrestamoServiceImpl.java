@@ -464,7 +464,7 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
      * <li>{@code desde} (opcional): los días se cuentan desde {@code max(vencimiento, desde)}.</li>
      * <li>Con mora pagada: {@code moraBase = DTPRMRPG} (lo pagado nunca se vuelve a cobrar) y los días nuevos corren desde
      * {@code max(vencimiento, desde, fecha del último PGPR vigente con PGPRMRPG > 0)}, solo mientras quede capital
-     * pendiente en la cuota ({@code DTPRCPTL − DTPRCPPG}); sin capital pendiente la mora queda en lo pagado. Si la mora
+     * pendiente en la cuota ({@code DTPRCPTL − Σ PGPRCPPG vigentes}, no el campo DTPRCPPG, que en la cartera migrada puede venir lleno sin pagos detrás); sin capital pendiente la mora queda en lo pagado. Si la mora
      * pagada no tiene ningún PGPR con fecha (dato migrado), se conserva la fórmula de siempre.</li>
      * </ul>
      */
@@ -482,6 +482,7 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
         if (moraPagado > 0.0) {
             LocalDate ultimoCobro = null;
             List<PagoPrestamo> pagos = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
+            double capitalPagadoReal = com.saa.ejb.crd.service.CuotaDesdePagos.capitalPagado(pagos);
             if (pagos != null) {
                 for (PagoPrestamo pago : pagos) {
                     if (nvl(pago.getMoraPagada()) > 0.0 && pago.getFecha() != null
@@ -499,12 +500,12 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
             if (ultimoCobro.isAfter(inicio)) {
                 inicio = ultimoCobro;
             }
-            if (nvl(cuota.getCapital()) - nvl(cuota.getCapitalPagado()) <= 0.004) {
+            if (nvl(cuota.getCapital()) - capitalPagadoReal <= 0.004) {
                 return redondear(moraBase);
             }
             // C19 (P3-e1): con saa.mora.respetarMoraPagada (apagada) la mora pagada queda congelada a la fecha del pago y desde ahi corre solo sobre el capital PENDIENTE de la cuota.
             if (com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.activa() && inicio.isBefore(fecha)) {
-                return com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.moraTrasCobro(moraBase, nvl(cuota.getCapital()) - nvl(cuota.getCapitalPagado()), tasaDiaria,
+                return com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.moraTrasCobro(moraBase, nvl(cuota.getCapital()) - capitalPagadoReal, tasaDiaria,
                     ChronoUnit.DAYS.between(inicio, fecha));
             }
         }

@@ -18,6 +18,7 @@ import com.saa.ejb.crd.service.MotorPagoPrestamoService;
 import com.saa.ejb.crd.service.PagoPrestamoService;
 import com.saa.ejb.crd.service.PrelacionCuotas;
 import com.saa.ejb.crd.service.ProcesoMoraPrestamoService;
+import com.saa.ejb.crd.service.CuotaDesdePagos;
 import com.saa.ejb.crd.service.SaldoOtrosRespaldo;
 import com.saa.ejb.crd.service.dto.ContextoPago;
 import com.saa.ejb.crd.service.dto.DetalleAplicacionCuota;
@@ -612,33 +613,12 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
             retirarMoraNoCobrada(cuota, moraApartada);
         }
 
+        // Acumular en la cuota: lo pagado sale de los PGPR vigentes mas lo aplicado ahora, NUNCA del campo de la cuota. En la cartera migrada
+        // DTPRCPPG / DTPRINPG / DTPRDSPG / DTPRMRPG / DTPRIVPG pueden venir llenos sin ningun pago detras; sumar encima los duplicaba.
+        // Misma formula que recalcularCuotaDesdePagos (CuotaDesdePagos). El reparto de arriba ya usa los saldos desde pagos (calcularSaldosRealesCuota).
         // ------------------------------------------------------------------
-        // Acumular en la cuota (NUNCA reemplazar)
-        // ------------------------------------------------------------------
-        double capitalPagadoAcum     = redondear(nullSafe(cuota.getCapitalPagado()) + aplicadoCapital);
-        double interesPagadoAcum     = redondear(nullSafe(cuota.getInteresPagado()) + aplicadoInteres);
-        double desgravamenPagadoAcum = redondear(nullSafe(cuota.getDesgravamenPagado()) + aplicadoDesgravamen);
-        double moraPagadaAcum        = redondear(nullSafe(cuota.getMoraPagado()) + aplicadoMora);
-        double ivPagadoAcum          = redondear(nullSafe(cuota.getInteresVendidoPagado()) + aplicadoIV);
-
-        cuota.setCapitalPagado(capitalPagadoAcum);
-        cuota.setInteresPagado(interesPagadoAcum);
-        cuota.setDesgravamenPagado(desgravamenPagadoAcum);
-        cuota.setMoraPagado(moraPagadaAcum);
-        cuota.setInteresVendidoPagado(ivPagadoAcum);
-
-        // Saldos persistidos
-        cuota.setSaldoCapital(Math.max(0, redondear(nullSafe(cuota.getSaldoInicialCapital()) - capitalPagadoAcum)));
-        cuota.setSaldoInteres(Math.max(0, redondear(nullSafe(cuota.getInteres()) - interesPagadoAcum)));
-        cuota.setSaldoMora(Math.max(0, redondear(nullSafe(cuota.getMora()) - moraPagadaAcum)));
-        cuota.setSaldoInteresVencido(Math.max(0, redondear(nullSafe(cuota.getInteresVencido()) - ivPagadoAcum)));
-
-        // El seguro de incendio no tiene campo "pagado" en la cuota: su acumulado vive en PGPR.
-        double seguroPagadoPrevio = Math.max(0,
-            redondear(nullSafe(cuota.getValorSeguroIncendio()) - saldos.getSaldoSeguroIncendio()));
-        double totalPagadoAcumulado = redondear(capitalPagadoAcum + interesPagadoAcum + desgravamenPagadoAcum
-            + moraPagadaAcum + ivPagadoAcum + seguroPagadoPrevio + aplicadoSeguro);
-        cuota.setSaldo(Math.max(0, redondear(totalConMoraIV(cuota) - totalPagadoAcumulado)));
+        CuotaDesdePagos.Sumas previas = CuotaDesdePagos.sumar(pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo()));
+        CuotaDesdePagos.aplicar(cuota, previas.mas(aplicadoDesgravamen, aplicadoMora, aplicadoIV, aplicadoInteres, aplicadoCapital, aplicadoSeguro));
 
         // ------------------------------------------------------------------
         // Estado de la cuota
@@ -963,57 +943,9 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
             historizarResiduo(cuota, slotRespaldado, SaldoOtrosRespaldo.MOTIVO_RECALCULO, null);
         }
 
-        double desgravamenPagado = 0.0;
-        double moraPagada        = 0.0;
-        double ivPagado          = 0.0;
-        double interesPagado     = 0.0;
-        double capitalPagado     = 0.0;
-        double seguroPagado      = 0.0;
-
-        if (pagos != null) {
-            for (PagoPrestamo pago : pagos) {
-                desgravamenPagado += nullSafe(pago.getDesgravamen());
-                moraPagada        += nullSafe(pago.getMoraPagada());
-                ivPagado          += nullSafe(pago.getInteresVencidoPagado());
-                interesPagado     += nullSafe(pago.getInteresPagado());
-                capitalPagado     += nullSafe(pago.getCapitalPagado());
-                seguroPagado      += nullSafe(pago.getValorSeguroIncendio());
-            }
-        }
-
-        desgravamenPagado = redondear(desgravamenPagado);
-        moraPagada        = redondear(moraPagada);
-        ivPagado          = redondear(ivPagado);
-        interesPagado     = redondear(interesPagado);
-        capitalPagado     = redondear(capitalPagado);
-        seguroPagado      = redondear(seguroPagado);
-
-        // Campos *Pagado = las sumas reales
-        cuota.setCapitalPagado(capitalPagado);
-        cuota.setInteresPagado(interesPagado);
-        cuota.setDesgravamenPagado(desgravamenPagado);
-        cuota.setMoraPagado(moraPagada);
-        cuota.setInteresVendidoPagado(ivPagado);
-
-        // Saldos por componente
-        double saldoDesgravamen = Math.max(0, redondear(nullSafe(cuota.getDesgravamen()) - desgravamenPagado));
-        double saldoMora        = Math.max(0, redondear(nullSafe(cuota.getMora()) - moraPagada));
-        double saldoIV          = Math.max(0, redondear(nullSafe(cuota.getInteresVencido()) - ivPagado));
-        double saldoInteres     = Math.max(0, redondear(nullSafe(cuota.getInteres()) - interesPagado));
-        double saldoCapitalCuota = Math.max(0, redondear(nullSafe(cuota.getCapital()) - capitalPagado));
-        double saldoSeguro      = Math.max(0, redondear(nullSafe(cuota.getValorSeguroIncendio()) - seguroPagado));
-
-        cuota.setSaldoInteres(saldoInteres);
-        cuota.setSaldoMora(saldoMora);
-        cuota.setSaldoInteresVencido(saldoIV);
-        cuota.setSaldoCapital(Math.max(0, redondear(nullSafe(cuota.getSaldoInicialCapital()) - capitalPagado)));
-
-        double totalPagado = redondear(desgravamenPagado + moraPagada + ivPagado
-            + interesPagado + capitalPagado + seguroPagado);
-        double totalPendiente = redondear(saldoDesgravamen + saldoMora + saldoIV
-            + saldoInteres + saldoCapitalCuota + saldoSeguro);
-
-        cuota.setSaldo(Math.max(0, redondear(totalConMoraIV(cuota) - totalPagado)));
+        CuotaDesdePagos.Resultado calculo = CuotaDesdePagos.aplicar(cuota, CuotaDesdePagos.sumar(pagos));
+        double totalPagado = calculo.totalPagado;
+        double totalPendiente = calculo.totalPendiente;
 
         // Estado reconstruido
         if (totalPendiente <= TOLERANCIA_CUOTA) {
