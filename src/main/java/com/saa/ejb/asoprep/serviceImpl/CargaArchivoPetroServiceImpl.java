@@ -5535,8 +5535,6 @@ private boolean procesarSeguroIncendioHuerfano(ParticipeXCargaArchivo participeH
 	ParticipeXCargaArchivo filaPP = participeXCargaArchivoDaoService.selectByCodigoPetroYProductoEnCarga(
 		participeHS.getCodigoPetro(), CODIGO_PRODUCTO_PP, cargaArchivo.getCodigo());
 	if (filaPH != null || filaPP != null) {
-		System.out.println("  HS NO huérfano - Partícipe " + participeHS.getCodigoPetro()
-			+ " tiene fila PH/PP en esta carga; su HS ya viaja sumado a ese monto.");
 		return false;
 	}
 
@@ -7762,7 +7760,6 @@ private int aplicarAporteAH(ParticipeXCargaArchivo participe, CargaArchivo carga
 	// con AVPC las ignoraba y repartia por devengo, y la carga abortaba en recibido != aplicado.
 	// Misma semantica que en las filas de prestamo: si la fila tiene AVPC se aplican SOLO ellas
 	// y no corre el devengo. Se devuelve 1 (> 0) para que el llamador la cuente como exito.
-	System.out.println("🔍 Verificando existencia de registros AfectacionValoresParticipeCarga (AH)...");
 	boolean aplicadoManual = verificarYAplicarAfectacionesManualesTotales(participe, CODIGO_PRODUCTO_APORTES, cargaArchivo);
 	if (aplicadoManual) {
 		System.out.println("✅ Se aplicaron afectaciones manuales - AH finalizado para el partícipe "
@@ -7770,9 +7767,7 @@ private int aplicarAporteAH(ParticipeXCargaArchivo participe, CargaArchivo carga
 		System.out.println("========================================");
 		return 1;
 	}
-	System.out.println("   No se encontraron afectaciones manuales - Continuando con el reparto por devengo");
 
-	System.out.println("📥 Monto total recibido: $" + montoRecibido);
 
 	// ✅ Buscar valores esperados en HistorialSueldo con estado 99
 	com.saa.ejb.asoprep.service.LoteCargaPetro loteHist = com.saa.ejb.asoprep.service.LoteCargaPetro.actual();
@@ -7803,18 +7798,11 @@ private int aplicarAporteAH(ParticipeXCargaArchivo participe, CargaArchivo carga
 	double montoEsperadoCesantia = nullSafe(historialActivo.getMontoCesantia());
 	double montoEsperadoTotal = montoEsperadoJubilacion + montoEsperadoCesantia;
 
-	System.out.println("💰 Valores esperados (HistorialSueldo):");
-	System.out.println("   - Jubilación: $" + montoEsperadoJubilacion);
-	System.out.println("   - Cesantía: $" + montoEsperadoCesantia);
-	System.out.println("   - TOTAL: $" + montoEsperadoTotal);
 
 	// ✅ VALIDAR QUE AL MENOS UNO DE LOS APORTES TENGA VALOR
 	boolean tieneJubilacion = montoEsperadoJubilacion > 0.0;
 	boolean tieneCesantia = montoEsperadoCesantia > 0.0;
 
-	System.out.println("🔍 Análisis de aportes activos:");
-	System.out.println("   - Tiene Jubilación: " + tieneJubilacion);
-	System.out.println("   - Tiene Cesantía: " + tieneCesantia);
 
 	if (!tieneJubilacion && !tieneCesantia) {
 		// Mismo criterio que arriba: se sabe quién es, falta decidir la cuenta -> NOVEDAD.
