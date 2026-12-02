@@ -237,10 +237,14 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         if (cuota == null) {
             return new SaldosCuota();
         }
+        return calcularSaldosRealesCuota(cuota, corte, pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo()));
+    }
+
+    /** Igual que {@link #calcularSaldosRealesCuota(DetallePrestamo, LocalDateTime)} con los pagos vigentes de la cuota ya leidos (una sola lectura por cuota en la cascada). */
+    private SaldosCuota calcularSaldosRealesCuota(DetallePrestamo cuota, LocalDateTime corte, List<PagoPrestamo> vigentes) throws Throwable {
         // C33 (punto 2): con corte, solo los pagos con fecha <= corte. Saldada al corte => saldada hoy (más pagos
         // solo cubren más), así que la autocorrección de abajo sigue siendo correcta.
-        List<PagoPrestamo> pagosAlCorte = PrelacionCuotas.alCorte(
-            pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo()), corte);
+        List<PagoPrestamo> pagosAlCorte = PrelacionCuotas.alCorte(vigentes, corte);
         SaldosCuota saldos = calcularSaldosCuota(cuota, pagosAlCorte);
 
         // ✅ AUTOCORRECCIÓN: la cuota está liquidada según PGPR pero su estado dice otra cosa
@@ -256,8 +260,7 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
             double interesPagado     = 0.0;
             double capitalPagado     = 0.0;
             double seguroPagado      = 0.0;
-            List<PagoPrestamo> pagos = corte == null ? pagosAlCorte
-                : pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
+            List<PagoPrestamo> pagos = corte == null ? pagosAlCorte : vigentes;
             if (pagos != null) {
                 for (PagoPrestamo pago : pagos) {
                     desgravamenPagado += nullSafe(pago.getDesgravamen());
@@ -361,14 +364,16 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         while (valorRestante > MEDIO_CENTAVO && iteraciones < MAX_ITERACIONES) {
             iteraciones++;
 
-            DetallePrestamo cuota = buscarSiguienteCuotaConSaldo(idPrestamo, corte);
+            @SuppressWarnings("unchecked")
+            List<PagoPrestamo>[] vigentesDeLaCuota = new List[1];
+            DetallePrestamo cuota = buscarSiguienteCuotaConSaldo(idPrestamo, corte, vigentesDeLaCuota);
             if (cuota == null) {
                 System.out.println("  ℹ️ No hay más cuotas pendientes - Excedente no aplicado: $" + valorRestante);
                 break;
             }
 
             // La cascada ya eligió la cuota más antigua con saldo: el invariante C33 se cumple por construcción.
-            DetalleAplicacionCuota detalle = aplicarPagoACuotaInterno(cuota, valorRestante, ctx, corte);
+            DetalleAplicacionCuota detalle = aplicarPagoACuotaInterno(cuota, valorRestante, ctx, corte, vigentesDeLaCuota[0]);
             resultado.getCuotasAfectadas().add(detalle);
 
             if (detalle.getTotalAplicado() <= MEDIO_CENTAVO && detalle.getMoraNoCobrada() <= MEDIO_CENTAVO) {
@@ -421,7 +426,7 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
      * Las cuotas de saldo insignificante se van autocorrigiendo a PAGADA dentro de
      * {@code calcularSaldosRealesCuota}, así que dejan de aparecer en la siguiente consulta.
      */
-    private DetallePrestamo buscarSiguienteCuotaConSaldo(Long idPrestamo, LocalDateTime corte) throws Throwable {
+    private DetallePrestamo buscarSiguienteCuotaConSaldo(Long idPrestamo, LocalDateTime corte, List<PagoPrestamo>[] vigentesDeLaElegida) throws Throwable {
         List<DetallePrestamo> pendientes = detallePrestamoDaoService.selectCuotasConSaldoPosibleOrdenadas(idPrestamo,
             PrelacionCuotas.desde(), corte);
 
@@ -430,8 +435,11 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         }
 
         for (DetallePrestamo cuota : pendientes) {
-            SaldosCuota saldos = calcularSaldosRealesCuota(cuota, corte);
+            List<PagoPrestamo> vigentes = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
+            SaldosCuota saldos = calcularSaldosRealesCuota(cuota, corte, vigentes);
             if (saldos.getTotalPendiente() > TOLERANCIA_CUOTA) {
+                // La cascada aplica el pago a esta cuota: se le pasan los pagos ya leidos (nadie los cambia entre la busqueda y la aplicacion).
+                vigentesDeLaElegida[0] = vigentes != null ? vigentes : new ArrayList<PagoPrestamo>();
                 return cuota;
             }
         }
@@ -491,12 +499,12 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
                 System.out.println("  ⚠️ C33 (" + PrelacionCuotas.PROPIEDAD_MODO + "=avisar) " + mensaje);
             }
         }
-        return aplicarPagoACuotaInterno(cuota, valorDisponible, ctx, corte);
+        return aplicarPagoACuotaInterno(cuota, valorDisponible, ctx, corte, null);
     }
 
     /** Cuerpo de {@link #aplicarPagoACuota}: sin el invariante (la cascada ya eligió la cuota más antigua con saldo). */
     private DetalleAplicacionCuota aplicarPagoACuotaInterno(DetallePrestamo cuota, double valorDisponible,
-            ContextoPago ctx, LocalDateTime corte) throws Throwable {
+            ContextoPago ctx, LocalDateTime corte, List<PagoPrestamo> vigentesLeidos) throws Throwable {
         System.out.println("MotorPagoPrestamoService.aplicarPagoACuota - Cuota #"
             + (cuota != null ? cuota.getNumeroCuota() : null) + " - Disponible: $" + valorDisponible);
 
@@ -509,8 +517,11 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         detalle.setNumeroCuota(cuota.getNumeroCuota());
         detalle.setEstadoAnterior(cuota.getEstado());
 
+        // Los PGPR vigentes de la cuota se leen UNA vez (antes: saldos, acumulados y fecha de saldada los leian cada uno); entre estas lecturas no se graba ningun PGPR de la cuota.
+        List<PagoPrestamo> vigentes = vigentesLeidos != null ? vigentesLeidos
+            : pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
         // C33 (punto 2): saldos al corte del pago.
-        SaldosCuota saldos = calcularSaldosRealesCuota(cuota, corte);
+        SaldosCuota saldos = calcularSaldosRealesCuota(cuota, corte, vigentes);
         // calcularSaldosRealesCuota pudo autocorregir el estado: se relee para el resultado
         detalle.setEstadoNuevo(cuota.getEstado());
 
@@ -617,7 +628,7 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         // DTPRCPPG / DTPRINPG / DTPRDSPG / DTPRMRPG / DTPRIVPG pueden venir llenos sin ningun pago detras; sumar encima los duplicaba.
         // Misma formula que recalcularCuotaDesdePagos (CuotaDesdePagos). El reparto de arriba ya usa los saldos desde pagos (calcularSaldosRealesCuota).
         // ------------------------------------------------------------------
-        CuotaDesdePagos.Sumas previas = CuotaDesdePagos.sumar(pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo()));
+        CuotaDesdePagos.Sumas previas = CuotaDesdePagos.sumar(vigentes);
         CuotaDesdePagos.aplicar(cuota, previas.mas(aplicadoDesgravamen, aplicadoMora, aplicadoIV, aplicadoInteres, aplicadoCapital, aplicadoSeguro));
 
         // ------------------------------------------------------------------
@@ -644,8 +655,7 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
             // corte del mes la cuota sigue pendiente con exactamente el capital que falta, igual que
             // una PARCIAL (CierreCarteraDaoServiceImpl.pendiente/pagos al corte), y hoy sigue
             // saldada: el reparto del dinero, la cascada y los asientos no cambian.
-            LocalDateTime ultimoPagoPrevio = ultimaFechaPago(
-                pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo()));
+            LocalDateTime ultimoPagoPrevio = ultimaFechaPago(vigentes);
             LocalDateTime fechaSaldada = ultimoPagoPrevio != null && ultimoPagoPrevio.isAfter(fechaPago)
                 ? ultimoPagoPrevio : fechaPago;
             cuota.setFechaPagado(fechaSaldada);
