@@ -1,0 +1,5 @@
+# Apaga saa.petro.vaciarContextoPorParticipe: se quita la propiedad (por defecto, apagada = la aplicacion Petro no vuelca ni desprende entre participes).
+# Ejecutar: jboss-cli.bat --connect --file=config/cli/vaciar-contexto-petro-apagar.cli
+# Control: /system-property=saa.petro.vaciarContextoPorParticipe:read-resource  (esperado: no existe).
+/system-property=saa.petro.vaciarContextoPorParticipe:remove
+/system-property=saa.petro.vaciarContextoPorParticipe:read-resource

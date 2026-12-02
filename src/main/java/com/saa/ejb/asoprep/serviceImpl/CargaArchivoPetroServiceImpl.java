@@ -530,7 +530,8 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
      * @return cuántas entidades desprendió (0 si no hizo falta)
      */
     private int aliviarContextoReproceso() {
-        if (!modoReproceso) {
+        // Aplicacion normal: solo con saa.petro.vaciarContextoPorParticipe (apagada por defecto). Los campos de este bean no guardan entidades (lo verifica ContextoPorParticipePruebas).
+        if (!modoReproceso && !com.saa.ejb.asoprep.service.ReglaVaciarContextoPorParticipe.activa()) {
             return 0;
         }
         int desprendidas = contextoPersistenciaService.volcarYDesprenderSiExcede(

@@ -1,0 +1,5 @@
+# Enciende saa.petro.vaciarContextoPorParticipe: la aplicacion de pagos Petro vuelca y desprende el contexto de persistencia entre participes (mismo mecanismo del reproceso).
+# Ejecutar: jboss-cli.bat --connect --file=config/cli/vaciar-contexto-petro-encender.cli
+# Control: /system-property=saa.petro.vaciarContextoPorParticipe:read-resource  (esperado value=true). Solo esta propiedad: no listar todas.
+/system-property=saa.petro.vaciarContextoPorParticipe:add(value=true)
+/system-property=saa.petro.vaciarContextoPorParticipe:read-resource
