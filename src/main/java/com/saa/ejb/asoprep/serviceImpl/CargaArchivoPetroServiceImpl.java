@@ -254,6 +254,12 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
     private Set<Long> prestamosConMoraRecalculadaCargaActual = new HashSet<>();
 
     /**
+     * Avance en memoria de la aplicacion en curso (GET asgn/avanceAplicacionPetro/{idCarga}); se abre al ENTRAR a la aplicacion y se cierra (TERMINADO o ERROR) en el finally.
+     * Campo de instancia por la misma razon que los de arriba (bean {@code @Stateful}); nulo fuera de una aplicacion.
+     */
+    private com.saa.ejb.asoprep.service.AvanceAplicacionPetro avanceActual;
+
+    /**
      * B6-b (2026-11-01): usuario que pulsa «Procesar» en la ejecucion en curso de {@link #aplicarPagosArchivoPetro}.
      * Ya validado (existe). Lo lee {@link #usuarioDeLaCarga}. Se fija al entrar a la fase 3 y NO se rellena con nada:
      * en modo reproceso queda nulo (el reproceso conserva su comportamiento).
@@ -1945,12 +1951,23 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 		// B6-b: LO PRIMERO, antes de tocar nada: el usuario que pulsa «Procesar» tiene que existir. Si no, no se
 		// procesa y no queda nada a medias (UsuarioInvalidoException -> 400 en el REST).
 		String usuarioValido = usuarioValidacionService.validar(usuario);
+		// Doble arranque: si ya hay un avance EN_CURSO de esta carga, lanza IncomeException (el REST responde 409) antes de tocar nada.
+		com.saa.ejb.asoprep.service.AvanceAplicacionPetro avance = com.saa.ejb.asoprep.service.RegistroAvanceAplicacionPetro.iniciar(codigoCargaArchivo, usuarioValido);
+		avanceActual = avance;
 		usuarioProcesoCargaActual = usuarioValido;
-		// L-10: una carga con alerta de cuadre (CRARALCD, C46) no se aplica sin una excepcion con motivo; la de la confirmacion de la recepcion ya vale.
-		exigeExcepcionAlertaCuadre(codigoCargaArchivo, usuarioValido, motivoExcepcionAlerta);
 		try {
-			return aplicarPagosArchivoPetroNucleo(codigoCargaArchivo);
+			// L-10: una carga con alerta de cuadre (CRARALCD, C46) no se aplica sin una excepcion con motivo; la de la confirmacion de la recepcion ya vale.
+			exigeExcepcionAlertaCuadre(codigoCargaArchivo, usuarioValido, motivoExcepcionAlerta);
+			String resumen = aplicarPagosArchivoPetroNucleo(codigoCargaArchivo);
+			avance.terminar(resumen);
+			return resumen;
+		} catch (Throwable e) {
+			avance.error(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+			throw e;
 		} finally {
+			// Si no llego a TERMINADO ni a ERROR (p. ej. aborto por tiempo de transaccion), queda en ERROR.
+			avance.abortarSiNoTerminado("la aplicación terminó sin completarse (posible aborto por tiempo de transacción)");
+			avanceActual = null;
 			usuarioProcesoCargaActual = null;
 		}
 	}
@@ -1980,15 +1997,59 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 	private String aplicarPagosArchivoPetroNucleo(Long codigoCargaArchivo) throws Throwable {
 		// Memoria de vida corta (corrida de cierre por empresa/mes) para los reversos por cobro tardio: se abre al ENTRAR y se cierra al SALIR, en el hilo de la llamada.
 		com.saa.ejb.crd.service.MemoCobroTardio.abrir();
+		// Camino normal: el avance ya lo abrio aplicarPagosArchivoPetro. Modo reproceso (llama directo al nucleo): se abre aqui y se cierra aqui.
+		com.saa.ejb.asoprep.service.AvanceAplicacionPetro propio = null;
+		if (avanceActual == null) {
+			propio = com.saa.ejb.asoprep.service.RegistroAvanceAplicacionPetro.iniciar(codigoCargaArchivo,
+				usuarioProcesoCargaActual != null ? usuarioProcesoCargaActual : usuarioReproceso);
+			avanceActual = propio;
+		}
 		try {
-			return aplicarPagosArchivoPetroNucleoInterno(codigoCargaArchivo);
+			String resumen = aplicarPagosArchivoPetroNucleoInterno(codigoCargaArchivo);
+			if (propio != null) {
+				propio.terminar(resumen);
+			}
+			return resumen;
+		} catch (Throwable e) {
+			if (propio != null) {
+				propio.error(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+			}
+			throw e;
 		} finally {
+			if (propio != null) {
+				propio.abortarSiNoTerminado("la aplicación terminó sin completarse (posible aborto por tiempo de transacción)");
+				avanceActual = null;
+			}
 			com.saa.ejb.crd.service.MemoCobroTardio.cerrar();
 		}
 	}
 
 	private String aplicarPagosArchivoPetroNucleoInterno(Long codigoCargaArchivo) throws Throwable {
 		System.out.println("=== INICIANDO APLICACIÓN DE PAGOS - Carga: " + codigoCargaArchivo + " ===");
+		final com.saa.ejb.asoprep.service.AvanceAplicacionPetro av = avanceActual;
+		if (av != null) {
+			av.definirPasos(modoReproceso
+				? new String[][] {
+					{"VALIDACION_CARGA", "Validar la carga (estado, orden, confirmación y mes abierto)"},
+					{"REPROCESO_PREPARACION", "Preparar las operaciones vigentes al corte (reproceso)"},
+					{"VALIDACION_DESTINO", "Validar que todo valor descontado tenga destino"},
+					{"VALIDACION_TOPE", "Validar tope de afectación manual"},
+					{"PREPARACION_PRODUCTOS", "Cargar los productos y datos de la carga"},
+					{"VALIDACION_RECIBIDO_APLICADO", "Validar que lo recibido sea igual a lo aplicado"},
+					{"ASIENTO_REPARTO", "Asiento de reparto"},
+					{"ASIENTO_APLICACION", "Asiento de aplicación"},
+					{"CIERRE_CARGA", "Marcar la carga como procesada"}}
+				: new String[][] {
+					{"VALIDACION_CARGA", "Validar la carga (estado, orden, confirmación y mes abierto)"},
+					{"VALIDACION_DESTINO", "Validar que todo valor descontado tenga destino"},
+					{"VALIDACION_TOPE", "Validar tope de afectación manual"},
+					{"PREPARACION_PRODUCTOS", "Cargar los productos y datos de la carga"},
+					{"VALIDACION_RECIBIDO_APLICADO", "Validar que lo recibido sea igual a lo aplicado"},
+					{"ASIENTO_REPARTO", "Asiento de reparto"},
+					{"ASIENTO_APLICACION", "Asiento de aplicación"},
+					{"CIERRE_CARGA", "Marcar la carga como procesada"}});
+			av.iniciar("VALIDACION_CARGA");
+		}
 
 		// Reset AL ENTRAR, no al salir — ver el javadoc de los campos.
 		advertenciasVigenciaCargaActual.clear();
@@ -2077,6 +2138,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// estaba al corte. Misma transacción: si algo de abajo lanza, esto revierte con todo.
 			// ==========================================
 			if (modoReproceso) {
+				if (av != null) {
+					av.iniciar("REPROCESO_PREPARACION");
+				}
 				long inicioFase = inicioFaseReproceso("preparar operaciones vigentes al corte");
 				prepararOperacionesVigentesAlCorteReproceso(cargaArchivo);
 				// Borde de fase (§11 Rendimiento): lo preparado ya está en la base; las
@@ -2093,6 +2157,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// entidades, préstamos y cuotas; no escribe nada), así que corre con el auto-flush
 			// suspendido después de volcar todo: ninguna consulta puede ver algo distinto.
 			// ==========================================
+			if (av != null) {
+				av.iniciar("VALIDACION_DESTINO");
+			}
 			if (modoReproceso) {
 				long inicioFase = inicioFaseReproceso("validarValoresConDestino");
 				org.hibernate.FlushMode modoAnterior = contextoPersistenciaService.suspenderAutoFlush();
@@ -2114,6 +2181,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// partícipes antes de aplicar el primer pago.
 			// MODO REPROCESO (§11 Rendimiento): solo lectura, igual que la anterior.
 			// ==========================================
+			if (av != null) {
+				av.iniciar("VALIDACION_TOPE");
+			}
 			if (modoReproceso) {
 				long inicioFase = inicioFaseReproceso("validarTopeAfectacionManualPorParticipe");
 				org.hibernate.FlushMode modoAnterior = contextoPersistenciaService.suspenderAutoFlush();
@@ -2175,6 +2245,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 
 			// 2. ✅ OPTIMIZACIÓN: Obtener SOLO los detalles de esta carga específica
 			// En lugar de traer TODOS los detalles de TODAS las cargas con selectAll()
+			if (av != null) {
+				av.iniciar("PREPARACION_PRODUCTOS");
+			}
 			List<DetalleCargaArchivo> detallesCarga = detalleCargaArchivoDaoService.selectByCargaArchivo(codigoCargaArchivo);
 
 			// Memoización de productoDaoService.selectAllByCodigoPetro (2026-09-02), acotada al
@@ -2204,6 +2277,25 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 					cargaArchivo.getFilial().getCodigo());
 			}
 
+			// Los pasos de producto se publican apenas se conocen (la lista ya cargada), con el total de partícipes del detalle; el total real se fija al cargar la lista de cada producto.
+			final java.util.Map<Long, String> pasoDeDetalle = new java.util.HashMap<>();
+			if (av != null && detallesCarga != null) {
+				List<String[]> productosAvance = new ArrayList<>();
+				java.util.Set<String> usados = new java.util.HashSet<>();
+				for (DetalleCargaArchivo d : detallesCarga) {
+					String cod = d.getCodigoPetroProducto() != null ? d.getCodigoPetroProducto().trim().toUpperCase() : "SIN_CODIGO";
+					String codigoPaso = "PRODUCTO_" + cod;
+					int n = 2;
+					while (!usados.add(codigoPaso)) {
+						codigoPaso = "PRODUCTO_" + cod + "_" + (n++);
+					}
+					pasoDeDetalle.put(d.getCodigo(), codigoPaso);
+					productosAvance.add(new String[] {codigoPaso, "Producto " + cod,
+						d.getTotalParticipes() != null ? String.valueOf(d.getTotalParticipes().intValue()) : null});
+				}
+				av.publicarPasosDespuesDe("PREPARACION_PRODUCTOS", productosAvance);
+			}
+
 			int totalProcesados = 0;
 			int totalExitosos = 0;
 			int totalErrores = 0;
@@ -2228,6 +2320,11 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 					participeXCargaArchivoDaoService.selectByDetalleCargaArchivo(detalle.getCodigo());
 				
 				System.out.println("  Total partícipes en este producto: " + (participesDetalle != null ? participesDetalle.size() : 0));
+				final String pasoProducto = pasoDeDetalle.get(detalle.getCodigo());
+				if (av != null && pasoProducto != null) {
+					av.iniciar(pasoProducto);
+					av.fijarTotal(pasoProducto, participesDetalle != null ? participesDetalle.size() : 0);
+				}
 				
 				// 4. Procesar cada partícipe
 				for (ParticipeXCargaArchivo participe : participesDetalle) {
@@ -2240,6 +2337,10 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 							                   " - Novedad: " + participe.getNovedadesCarga() +
 							                   " - Monto: $" + participe.getTotalDescontado());
 							totalOmitidos++;
+							if (av != null && pasoProducto != null) {
+								av.participe(pasoProducto, participe.getCodigoPetro() + " / " + codigoProducto);
+								av.novedades(novedadesGeneradasCargaActual.size());
+							}
 							continue;
 						}
 
@@ -2267,6 +2368,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 								int aportesCreados = aplicarAporteAH(participe, cargaArchivo, esperadoEnLoteAportes,
 								entidadesCubiertasAportes);
 								totalAportesGenerados += aportesCreados;
+								if (av != null) {
+									av.aportesCreados(aportesCreados);
+								}
 								if (aportesCreados > 0) {
 									totalExitosos++;
 								} else if (advertenciasVigenciaCargaActual.size()
@@ -2285,11 +2389,17 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 								// es el caso normal, así que no toca ningún contador.
 								if (procesarSeguroIncendioHuerfano(participe, cargaArchivo, productosCache)) {
 									totalExitosos++;
+									if (av != null) {
+										av.pagoCreado();
+									}
 								}
 							} else {
 								// OTROS PRODUCTOS: Aplicar pagos a préstamos
 								aplicarPagoParticipe(participe, codigoProducto, cargaArchivo, productosCache);
 								totalExitosos++;
+								if (av != null) {
+									av.pagoCreado();
+								}
 							}
 						} catch (Throwable e) {
 							throw new RuntimeException("TODO O NADA: falló el procesamiento del partícipe "
@@ -2304,6 +2414,10 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 						// participesDetalle (solo se leen) y productosCache, que no se desprenden o
 						// no se modifican. Fuera del modo reproceso no hace nada.
 						desprendidasFase3 += aliviarContextoReproceso();
+						if (av != null && pasoProducto != null) {
+							av.participe(pasoProducto, participe.getCodigoPetro() + " / " + codigoProducto);
+							av.novedades(novedadesGeneradasCargaActual.size());
+						}
 				}
 			}
 			if (modoReproceso) {
@@ -2389,6 +2503,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// lanza ANTES de generar ningún asiento: la transacción revierte sola y no queda un
 			// asiento equivocado que después haya que deshacer restaurando la base.
 			// ==========================================
+			if (av != null) {
+				av.iniciar("VALIDACION_RECIBIDO_APLICADO");
+			}
 			long inicioInvariante = modoReproceso ? inicioFaseReproceso("validarRecibidoIgualAplicado") : 0L;
 			validarRecibidoIgualAplicado(cargaArchivo);
 			if (modoReproceso) {
@@ -2405,14 +2522,23 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// sin cambio, sigue grabando «SISTEMA» (ahora explícito, antes era el relleno de cnt).
 			// B8-r: en reproceso, el usuario de la regla del periodo (REPROCESO hasta 2026-08; desde 2026-09 el usuarioCarga).
 			String usuarioAsientos = usuarioDeLaCarga(cargaArchivo);
+			if (av != null) {
+				av.iniciar("ASIENTO_REPARTO");
+			}
 			cobroPetroContableService.contabilizarReparto(codigoCargaArchivo, usuarioAsientos);
 			// 2b. APLICACION: D 2.3.02.05/2.3.02.10 -> H cuentas reales, plantilla 21 + bandas.
+			if (av != null) {
+				av.iniciar("ASIENTO_APLICACION");
+			}
 			cobroPetroContableService.contabilizarAplicacion(codigoCargaArchivo, usuarioAsientos);
 			if (modoReproceso) {
 				finFaseReproceso("asientos REPARTO y APLICACION", inicioAsientos, null);
 			}
 
 			// Actualizar estado de CargaArchivo a 3 (PROCESADO)
+			if (av != null) {
+				av.iniciar("CIERRE_CARGA");
+			}
 			cargaArchivo.setEstado(3L);
 			cargaArchivoService.saveSingle(cargaArchivo);
 			System.out.println("✅ CargaArchivo actualizado a estado PROCESADO (3)");

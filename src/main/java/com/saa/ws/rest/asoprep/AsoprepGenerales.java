@@ -437,6 +437,17 @@ public class AsoprepGenerales {
     }
 
     /**
+     * Avance EN VIVO de la aplicación de pagos de una carga (pantalla «procesar archivo Petro»). Se lee directamente del registro en memoria: no abre transacción
+     * ni espera al bean que procesa. 200 siempre; {@code estado = SIN_PROCESO} si en este arranque del servidor no se procesó esa carga. Ver REGLAS-CARGA-PETRO.md.
+     */
+    @GET
+    @Path("/avanceAplicacionPetro/{idCargaArchivo}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response avanceAplicacionPetro(@PathParam("idCargaArchivo") Long idCargaArchivo) {
+        return Response.ok(com.saa.ejb.asoprep.service.RegistroAvanceAplicacionPetro.leer(idCargaArchivo)).build();
+    }
+
+    /**
      * Devuelve los registros de la carga cuyo valor descontado todavía no tiene
      * definido a qué préstamo, cuota o aporte aplicarse.
      *

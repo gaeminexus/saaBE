@@ -1088,3 +1088,32 @@ Encendida y con un destino activo de **devolución (3)** o **aporte (2)** del pa
 - **Nunca en silencio:** si el destino elegido aplica menos de lo que le tocaba, queda una novedad bloqueante «Destino elegido sin efecto» (MONTO_INCONSISTENTE) con lo que faltó.
 - Fuera de alcance (sin cambio): el reproceso sigue mandando el excedente devuelto D-010 a un aporte `EXCEDENTE_PETRO` y no vuelve a aplicar el DSSB. En una fila con varios préstamos el exigible es el del préstamo al que va el pago normal.
 Pruebas: `tools/pruebas/correr-pruebas-p5destino.sh` (reglas puras). Control de solo lectura para el cuadre: `crd/sql/426`.
+
+## Avance en vivo de la aplicación de pagos (2026-12-01)
+
+La pantalla «procesar archivo Petro» muestra el avance mientras corre `POST /rest/asgn/aplicarPagosArchivoPetro/{idCarga}`.
+
+**Registro en memoria, sin base ni tabla.** `RegistroAvanceAplicacionPetro` (holder estático, un solo servidor) guarda un `AvanceAplicacionPetro` por carga. No participa en la transacción larga ni hace consultas: la aplicación solo actualiza contadores en memoria (sin `println` por actualización). Se conservan las últimas 20 cargas; una `EN_CURSO` nunca se expulsa. Al terminar (bien o mal) el avance queda con su estado final aunque se haya caído la conexión del POST. Se pierde si el servidor se reinicia (entonces responde `SIN_PROCESO`).
+
+**Lectura:** `GET /SaaBE/rest/asgn/avanceAplicacionPetro/{idCargaArchivo}` (clase `AsoprepGenerales`, `@Path("asgn")`). Siempre 200. Lee el holder directamente: no abre transacción ni espera al bean `@Stateful`.
+
+```
+{"idCarga":511,"estado":"EN_CURSO","inicio":"2026-12-01T22:12:43","fin":null,"segundos":754,"usuario":"...",
+ "pasoActual":"Aplicando pagos: PE",
+ "pasos":[{"codigo":"VALIDACION_CARGA","nombre":"...","estado":"HECHO","total":null,"procesados":null,"segundos":3},
+          {"codigo":"PRODUCTO_PE","nombre":"Producto PE","estado":"EN_CURSO","total":581,"procesados":198,"segundos":110},
+          {"codigo":"PRODUCTO_AH","nombre":"Producto AH","estado":"PENDIENTE","total":1600,"procesados":0,"segundos":null}, ...],
+ "totalParticipes":2448,"participesProcesados":227,"ultimoParticipe":"123456 / PE",
+ "pagosCreados":310,"aportesCreados":0,"novedades":0,"mensaje":null}
+```
+- `estado`: `EN_CURSO | TERMINADO | ERROR | SIN_PROCESO` (esta última: no hay avance en memoria para esa carga; 200, no 404). Estado de un paso: `PENDIENTE | EN_CURSO | HECHO | ERROR`.
+- `mensaje`: en `ERROR`, el mensaje del error; en `TERMINADO`, el resumen que devuelve el POST. Un aborto sin excepción propia (p. ej. por tiempo de transacción) queda `ERROR` por el `finally` del núcleo.
+- `segundos` de un paso/avance en curso se calcula al leer; terminado, queda fijo. `inicio`/`fin` en ISO sin zona.
+- `ultimoParticipe` = «código Petro / producto» del último procesado (sin nombre ni cédula). Los totales salen de lo que el proceso ya tiene cargado (`DetalleCargaArchivo.totalParticipes`, corregido con el tamaño real de la lista de cada producto al empezarlo): no hay consultas nuevas.
+- `pagosCreados` = partícipes cuyo pago de préstamo (o HS huérfano) se aplicó; `aportesCreados` = aportes AH generados; `novedades` = novedades generadas hasta el momento.
+
+**Pasos (en su orden real):** `VALIDACION_CARGA` (estado, orden, confirmación y mes abierto) → `[REPROCESO_PREPARACION]` (solo reproceso) → `VALIDACION_DESTINO` → `VALIDACION_TOPE` → `PREPARACION_PRODUCTOS` → un `PRODUCTO_<código Petro>` por detalle de la carga (se publican al cargar los detalles, con su total; si se repite el código, `_2`, `_3`) → `VALIDACION_RECIBIDO_APLICADO` → `ASIENTO_REPARTO` → `ASIENTO_APLICACION` → `CIERRE_CARGA`.
+
+**Doble arranque:** si ya hay un avance `EN_CURSO` de la carga, un segundo `POST` responde **409** «la carga N ya se está procesando (inicio hh:mm, usuario X)» antes de tocar nada. No bloquea otras cargas. Si el servidor cae a mitad, el avance en memoria se pierde y no bloquea nada (no hay estado persistido).
+
+Código: `ejb/asoprep/service/AvanceAplicacionPetro.java` (puro), `RegistroAvanceAplicacionPetro.java` (holder); se abre en `aplicarPagosArchivoPetro` (o en el núcleo, en modo reproceso) y se cierra en su `finally`. Pruebas: `tools/pruebas/correr-pruebas-avanceaplicacionpetro.sh`.
