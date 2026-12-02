@@ -4,7 +4,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.saa.basico.util.IncomeException;
 import com.saa.ejb.rhh.dao.AcumuladoNominaDaoService;
@@ -127,6 +129,12 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
     /** Mes en que arranca el periodo del decimo cuarto en Costa e Insular. */
     private static final int MES_INICIO_COSTA = 3;
 
+    /** Minimo de caracteres (sin espacios) del motivo de anulacion. */
+    private static final int LARGO_MINIMO_MOTIVO = 10;
+
+    /** Tamanio de LQDCMTAN. */
+    private static final int BYTES_MOTIVO = 500;
+
     /** Meses del anio, divisor de los decimos proporcionales. */
     private static final double MESES_ANIO = 12D;
 
@@ -190,6 +198,21 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
     // Ver docs/logica-negocio/rhh/PLAN-VALORES-NO-PAGADOS.md §7.5.
     @EJB
     private ValorNoPagadoDaoService valorNoPagadoDaoService;
+
+    @EJB
+    private com.saa.ejb.cnt.service.AsientoService asientoService;
+
+    @EJB
+    private com.saa.ejb.cxp.service.PagoProgramadoService pagoProgramadoService;
+
+    @EJB
+    private com.saa.ejb.cxp.dao.PagoProgramadoDaoService pagoProgramadoDaoService;
+
+    @EJB
+    private com.saa.ejb.rhh.service.ContabilizacionNominaService contabilizacionNominaService;
+
+    @EJB
+    private com.saa.ejb.rhh.dao.CuentaBancariaEmpleadoDaoService cuentaBancariaEmpleadoDaoService;
     // ===== FIN enganche valores no pagados =====
 
     /* (non-Javadoc)
@@ -814,6 +837,26 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
         } else if (Long.valueOf(RhhEstadoLiquidacion.APROBADA).equals(liquidacion.getEstado())) {
             throw new IncomeException("La liquidacion " + liquidacion.getCodigo()
                     + " ya esta aprobada y no se puede recalcular.");
+        } else if (Long.valueOf(RhhEstadoLiquidacion.REGISTRADA_EN_SUT).equals(liquidacion.getEstado())) {
+            throw new IncomeException("La liquidacion " + liquidacion.getCodigo()
+                    + " esta REGISTRADA EN EL SUT y no se puede recalcular.");
+        } else if (Long.valueOf(RhhEstadoLiquidacion.PAGADA).equals(liquidacion.getEstado())) {
+            throw new IncomeException("La liquidacion " + liquidacion.getCodigo()
+                    + " esta PAGADA y no se puede recalcular.");
+        } else if (Long.valueOf(RhhEstadoLiquidacion.ANULADA).equals(liquidacion.getEstado())) {
+            // «Des-anular»: la fila se reutiliza limpia. El asiento anulado se suelta para poder contabilizar de nuevo.
+            if (liquidacion.getAsiento() != null) {
+                System.out.println("Liquidacion " + liquidacion.getCodigo() + " anulada que se recalcula: suelta el asiento anulado "
+                        + liquidacion.getAsiento() + ".");
+            }
+            liquidacion.setAsiento(null);
+            liquidacion.setIdPago(null);
+            liquidacion.setFechaPago(null);
+            liquidacion.setFechaAprobacion(null);
+            liquidacion.setUsuarioAprueba(null);
+            liquidacion.setUsuarioAnulacion(null);
+            liquidacion.setFechaAnulacion(null);
+            liquidacion.setMotivoAnulacion(null);
         }
 
         liquidacion.setFechaSalida(fechaSalida);
@@ -1296,4 +1339,306 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
         }
         return false;
     }
+
+    // =====================================================================
+    // Anular y pagar el finiquito (saaFE/docs/rrh/API-FINIQUITO-ANULAR-PAGAR.md)
+    // =====================================================================
+
+    /* (non-Javadoc)
+     * @see com.saa.ejb.rhh.service.LiquidacionHaberesService#anular(java.lang.Long, java.lang.String, java.lang.String)
+     */
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public Liquidacion anular(Long idLiquidacion, String usuario, String motivo) throws Throwable {
+        // U-4: lo primero, el usuario existe; sin usuario válido no se hace nada.
+        usuario = usuarioValidacionService.validar(usuario);
+        System.out.println("Ingresa al metodo anular de liquidacionHaberes service, liquidacion: " + idLiquidacion);
+
+        if (motivo == null || motivo.replaceAll("\\s", "").length() < LARGO_MINIMO_MOTIVO) {
+            throw new IncomeException("Debe indicar el motivo de la anulacion, con al menos " + LARGO_MINIMO_MOTIVO
+                    + " caracteres sin contar espacios.");
+        }
+        motivo = recortaBytes(motivo.trim(), BYTES_MOTIVO);
+
+        Liquidacion liquidacion = recuperaLiquidacion(idLiquidacion);
+        long estado = liquidacion.getEstado() != null ? liquidacion.getEstado().longValue() : 0L;
+        if (estado != RhhEstadoLiquidacion.BORRADOR && estado != RhhEstadoLiquidacion.CALCULADA
+                && estado != RhhEstadoLiquidacion.APROBADA) {
+            throw new IncomeException("El finiquito " + idLiquidacion + " esta en estado " + textoEstadoLiquidacion(estado)
+                    + ": solo se anula en borrador, calculado o aprobado.");
+        }
+
+        // Salida no ejecutada POR ESTE finiquito. En borrador o calculado un contrato cerrado lo cerro otro finiquito.
+        ContratoEmpleado contrato = liquidacion.getContrato();
+        Empleado empleado = liquidacion.getEmpleado();
+        boolean contratoCerrado = contrato != null && ESTADO_CONTRATO_CERRADO.equals(contrato.getEstado());
+        boolean cesante = empleado != null && Long.valueOf(RhhEstadoEmpleado.CESANTE).equals(empleado.getEstado());
+        if (estado == RhhEstadoLiquidacion.APROBADA && (contratoCerrado || cesante)) {
+            throw new IncomeException("Ya se ejecuto la salida: el finiquito no se puede anular desde la pantalla.");
+        }
+        List<ValorNoPagado> ligados = valoresNoPagadosLigados(idLiquidacion);
+        if (contratoCerrado && !ligados.isEmpty()) {
+            throw new IncomeException("El finiquito tiene " + ligados.size() + " valores no pagados ligados y el colaborador"
+                    + " ya salio: corrijalo con Sistemas.");
+        }
+
+        List<com.saa.model.cxp.PagoProgramado> vivos = pagoProgramadoDaoService
+                .selectVigentesByOrigen(com.saa.rubros.OrigenPagoExterno.RHH_FINIQUITO, idLiquidacion);
+        if (!vivos.isEmpty()) {
+            com.saa.model.cxp.PagoProgramado pago = vivos.get(0);
+            throw new IncomeException("El finiquito tiene el pago N.º " + pago.getId() + " en Tesoreria en estado "
+                    + textoEstadoPago(pago.getEstado()) + ": anulelo o rechacelo en Tesoreria antes de anular el finiquito.");
+        }
+
+        // ASNTCDGO se conserva como pista; si el periodo esta mayorizado, anulaAsiento reversa.
+        if (liquidacion.getAsiento() != null) {
+            asientoService.anulaAsiento(liquidacion.getAsiento(), usuario,
+                    "Anulación del finiquito " + idLiquidacion + ": " + motivo);
+        }
+
+        // Inverso del enganche de calcular: FINIQUITADO vuelve a RETENIDO y se desliga.
+        for (ValorNoPagado valorNoPagado : ligados) {
+            if (Long.valueOf(RhhEstadoValorNoPagado.FINIQUITADO).equals(valorNoPagado.getEstado())) {
+                valorNoPagado.setEstado(Long.valueOf(RhhEstadoValorNoPagado.RETENIDO));
+                valorNoPagado.setLiquidacion(null);
+                valorNoPagadoDaoService.save(valorNoPagado, valorNoPagado.getCodigo());
+            }
+        }
+
+        liquidacion.setEstado(Long.valueOf(RhhEstadoLiquidacion.ANULADA));
+        liquidacion.setIdPago(null);
+        liquidacion.setUsuarioAnulacion(usuario);
+        liquidacion.setFechaAnulacion(LocalDateTime.now());
+        liquidacion.setMotivoAnulacion(motivo);
+        return liquidacionDaoService.save(liquidacion, liquidacion.getCodigo());
+    }
+
+    /* (non-Javadoc)
+     * @see com.saa.ejb.rhh.service.LiquidacionHaberesService#pagar(java.lang.Long, java.lang.String, java.lang.Long)
+     */
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public Map<String, Object> pagar(Long idLiquidacion, String usuario, Long idUsuario) throws Throwable {
+        // U-4: lo primero, los dos datos del usuario existen; sin usuario válido no se hace nada.
+        usuario = usuarioValidacionService.validar(usuario);
+        usuarioValidacionService.validarPorId(idUsuario);
+        System.out.println("Ingresa al metodo pagar de liquidacionHaberes service, liquidacion: " + idLiquidacion);
+        if (idUsuario == null) {
+            throw new IncomeException("Falta idUsuario para registrar el pago en Tesoreria.");
+        }
+
+        Liquidacion liquidacion = recuperaLiquidacion(idLiquidacion);
+        if (!Long.valueOf(RhhEstadoLiquidacion.APROBADA).equals(liquidacion.getEstado())) {
+            throw new IncomeException("Solo se paga un finiquito APROBADO. El " + idLiquidacion + " esta en estado "
+                    + textoEstadoLiquidacion(liquidacion.getEstado() != null ? liquidacion.getEstado().longValue() : 0L) + ".");
+        }
+        if (liquidacion.getAsiento() == null) {
+            throw new IncomeException("El finiquito " + idLiquidacion + " no esta contabilizado: contabilicelo antes de pagarlo.");
+        }
+        // Pagar solo despues de la salida: si no, al confirmarse pasaria a PAGADA y ya no se podria ejecutar.
+        ContratoEmpleado contrato = liquidacion.getContrato();
+        Empleado colaborador = liquidacion.getEmpleado();
+        if (contrato == null || !ESTADO_CONTRATO_CERRADO.equals(contrato.getEstado())
+                || colaborador == null || !Long.valueOf(RhhEstadoEmpleado.CESANTE).equals(colaborador.getEstado())) {
+            throw new IncomeException("Ejecute la salida antes de pagar el finiquito.");
+        }
+        double neto = liquidacion.getNeto() != null ? liquidacion.getNeto().doubleValue() : 0D;
+        if (neto <= 0D) {
+            throw new IncomeException("El neto del finiquito es " + neto + ": no hay nada que pagar. Un neto negativo es una"
+                    + " cuenta por cobrar al excolaborador.");
+        }
+
+        Long idPago;
+        List<com.saa.model.cxp.PagoProgramado> vivos = pagoProgramadoDaoService
+                .selectVigentesByOrigen(com.saa.rubros.OrigenPagoExterno.RHH_FINIQUITO, idLiquidacion);
+        if (!vivos.isEmpty()) {
+            idPago = vivos.get(0).getId();
+            System.out.println("El finiquito " + idLiquidacion + " ya tiene un pago vivo (" + idPago + "): no se crea otro.");
+        } else {
+            idPago = registraPagoDelFiniquito(liquidacion, Double.valueOf(neto), idUsuario);
+        }
+
+        liquidacion.setIdPago(idPago);
+        liquidacion = liquidacionDaoService.save(liquidacion, liquidacion.getCodigo());
+        llenaEstadoPago(liquidacion);
+
+        Map<String, Object> resultado = new LinkedHashMap<String, Object>();
+        resultado.put("liquidacion", liquidacion);
+        resultado.put("idPago", idPago);
+        return resultado;
+    }
+
+    /** Beneficiario desde la cuenta bancaria principal del empleado y una sola linea con el producto CFNMPRLQ. */
+    private Long registraPagoDelFiniquito(Liquidacion liquidacion, Double neto, Long idUsuario) throws Throwable {
+        Empleado empleado = liquidacion.getEmpleado();
+        Long idEmpresa = empleado != null && empleado.getEmpresa() != null ? empleado.getEmpresa().getCodigo() : null;
+        if (idEmpresa == null) {
+            throw new IncomeException("El finiquito " + liquidacion.getCodigo() + " no tiene empresa: sin ella no se puede"
+                    + " registrar el pago en la bandeja de Tesoreria.");
+        }
+        com.saa.model.rhh.CuentaBancariaEmpleado cuenta = null;
+        for (com.saa.model.rhh.CuentaBancariaEmpleado candidata : cuentaBancariaEmpleadoDaoService
+                .selectActivasByEmpleado(empleado.getCodigo())) {
+            if (SI.equals(candidata.getPrincipal())) {
+                cuenta = candidata;
+                break;
+            }
+        }
+        if (cuenta == null) {
+            throw new IncomeException("El colaborador no tiene cuenta bancaria principal registrada.");
+        }
+        Long idProducto = contabilizacionNominaService.resolverProductoPagoFiniquito(idEmpresa);
+
+        String nombre = cuenta.getTitular() != null ? cuenta.getTitular()
+                : empleado.getApellidos() + " " + empleado.getNombres();
+        com.saa.ejb.cxp.service.dto.BeneficiarioOcasional beneficiario = new com.saa.ejb.cxp.service.dto.BeneficiarioOcasional();
+        beneficiario.setNombre(nombre);
+        beneficiario.setIdentificacion(cuenta.getIdentificacionTitular() != null
+                ? cuenta.getIdentificacionTitular() : empleado.getIdentificacion());
+        if (cuenta.getBanco() != null) {
+            beneficiario.setIdBancoExterno(cuenta.getBanco().getCodigo());
+        }
+        beneficiario.setTipoCuenta(cuenta.getTipoCuenta());
+        beneficiario.setNumeroCuenta(cuenta.getNumeroCuenta());
+
+        com.saa.ejb.cxp.service.dto.LineaContablePago linea = new com.saa.ejb.cxp.service.dto.LineaContablePago();
+        linea.setIdProductoPago(idProducto);
+        linea.setValor(neto);
+        linea.setConcepto("Finiquito " + liquidacion.getCodigo() + " - " + nombre);
+        List<com.saa.ejb.cxp.service.dto.LineaContablePago> desglose = new ArrayList<com.saa.ejb.cxp.service.dto.LineaContablePago>();
+        desglose.add(linea);
+
+        Map<String, Object> respuesta = pagoProgramadoService.registrarPagoDeOrigenExterno(
+                com.saa.rubros.OrigenPagoExterno.RHH_FINIQUITO, liquidacion.getCodigo(), idEmpresa, null, neto,
+                LocalDate.now().toString(), beneficiario, desglose, "Finiquito " + liquidacion.getCodigo(),
+                idUsuario, false, null);
+        Long idPago = (Long) respuesta.get("pago");
+        if (idPago == null) {
+            throw new IncomeException("El circuito de pagos no devolvio el pago generado para el finiquito "
+                    + liquidacion.getCodigo() + ".");
+        }
+        return idPago;
+    }
+
+    /* (non-Javadoc)
+     * @see com.saa.ejb.rhh.service.LiquidacionHaberesService#sincronizarPago(java.lang.Long, java.lang.String)
+     */
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public Liquidacion sincronizarPago(Long idLiquidacion, String usuario) throws Throwable {
+        // U-4: lo primero, el usuario existe; sin usuario válido no se hace nada.
+        usuario = usuarioValidacionService.validar(usuario);
+        System.out.println("Ingresa al metodo sincronizarPago de liquidacionHaberes service, liquidacion: " + idLiquidacion);
+        return sincroniza(recuperaLiquidacion(idLiquidacion));
+    }
+
+    /* (non-Javadoc)
+     * @see com.saa.ejb.rhh.service.LiquidacionHaberesService#sincronizarPagoAlConsultar(java.lang.Long)
+     */
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public Liquidacion sincronizarPagoAlConsultar(Long idLiquidacion) throws Throwable {
+        System.out.println("Ingresa al metodo sincronizarPagoAlConsultar de liquidacionHaberes service, liquidacion: " + idLiquidacion);
+        return sincroniza(recuperaLiquidacion(idLiquidacion));
+    }
+
+    /** CONFIRMADO: PAGADA con la fecha del pago. RECHAZADO o ANULADO: suelta el pago. No genera asiento (lo hace Tesoreria). */
+    private Liquidacion sincroniza(Liquidacion liquidacion) throws Throwable {
+        if (liquidacion.getIdPago() == null) {
+            return liquidacion;
+        }
+        com.saa.model.cxp.PagoProgramado pago = em.find(com.saa.model.cxp.PagoProgramado.class, liquidacion.getIdPago());
+        if (pago == null || pago.getEstado() == null) {
+            return liquidacion;
+        }
+        int estadoPago = pago.getEstado().intValue();
+        if (Long.valueOf(RhhEstadoLiquidacion.APROBADA).equals(liquidacion.getEstado())) {
+            if (estadoPago == com.saa.rubros.EstadoPagoProgramado.CONFIRMADO) {
+                liquidacion.setEstado(Long.valueOf(RhhEstadoLiquidacion.PAGADA));
+                liquidacion.setFechaPago(pago.getFechaRespuesta() != null ? pago.getFechaRespuesta() : pago.getFechaProgramada());
+                liquidacion = liquidacionDaoService.save(liquidacion, liquidacion.getCodigo());
+                System.out.println("Finiquito " + liquidacion.getCodigo() + " sincronizado: PAGADA.");
+            } else if (estadoPago == com.saa.rubros.EstadoPagoProgramado.RECHAZADO
+                    || estadoPago == com.saa.rubros.EstadoPagoProgramado.ANULADO) {
+                liquidacion.setIdPago(null);
+                liquidacion = liquidacionDaoService.save(liquidacion, liquidacion.getCodigo());
+                System.out.println("Finiquito " + liquidacion.getCodigo() + " sincronizado: se suelta el pago rechazado o anulado.");
+            }
+        }
+        llenaEstadoPago(liquidacion);
+        return liquidacion;
+    }
+
+    private void llenaEstadoPago(Liquidacion liquidacion) {
+        if (liquidacion.getIdPago() == null) {
+            liquidacion.setEstadoPago(null);
+            return;
+        }
+        com.saa.model.cxp.PagoProgramado pago = em.find(com.saa.model.cxp.PagoProgramado.class, liquidacion.getIdPago());
+        liquidacion.setEstadoPago(pago != null ? textoEstadoPago(pago.getEstado()) : null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<ValorNoPagado> valoresNoPagadosLigados(Long idLiquidacion) {
+        return em.createQuery("select v from ValorNoPagado v where v.liquidacion.codigo = :id")
+                .setParameter("id", idLiquidacion)
+                .getResultList();
+    }
+
+    private static String textoEstadoPago(Long estado) {
+        if (estado == null) {
+            return "SIN ESTADO";
+        }
+        switch (estado.intValue()) {
+            case com.saa.rubros.EstadoPagoProgramado.POR_APROBAR:
+                return "POR APROBAR";
+            case com.saa.rubros.EstadoPagoProgramado.REGISTRADO:
+                return "REGISTRADO";
+            case com.saa.rubros.EstadoPagoProgramado.EN_ARCHIVO:
+                return "EN ARCHIVO";
+            case com.saa.rubros.EstadoPagoProgramado.CONFIRMADO:
+                return "CONFIRMADO";
+            case com.saa.rubros.EstadoPagoProgramado.RECHAZADO:
+                return "RECHAZADO";
+            case com.saa.rubros.EstadoPagoProgramado.ANULADO:
+                return "ANULADO";
+            default:
+                return "ESTADO " + estado;
+        }
+    }
+
+    private static String textoEstadoLiquidacion(long estado) {
+        switch ((int) estado) {
+            case RhhEstadoLiquidacion.BORRADOR:
+                return "BORRADOR";
+            case RhhEstadoLiquidacion.CALCULADA:
+                return "CALCULADA";
+            case RhhEstadoLiquidacion.APROBADA:
+                return "APROBADA";
+            case RhhEstadoLiquidacion.REGISTRADA_EN_SUT:
+                return "REGISTRADA EN EL SUT";
+            case RhhEstadoLiquidacion.PAGADA:
+                return "PAGADA";
+            case RhhEstadoLiquidacion.ANULADA:
+                return "ANULADA";
+            default:
+                return String.valueOf(estado);
+        }
+    }
+
+    /** Las columnas se miden en bytes: recorta sin partir un caracter. */
+    private static String recortaBytes(String texto, int maximo) {
+        int bytes = 0;
+        int i = 0;
+        while (i < texto.length()) {
+            int punto = texto.codePointAt(i);
+            bytes += punto < 0x80 ? 1 : punto < 0x800 ? 2 : punto < 0x10000 ? 3 : 4;
+            if (bytes > maximo) {
+                break;
+            }
+            i += Character.charCount(punto);
+        }
+        return texto.substring(0, i);
+    }
+
 }

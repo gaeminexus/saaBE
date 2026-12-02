@@ -56,6 +56,9 @@ public class LiquidacionRest {
     public Response getAll() {
         try {
             List<Liquidacion> lista = LiquidacionDaoService.selectAll(NombreEntidadesRhh.LIQUIDACION);
+            for (int i = 0; i < lista.size(); i++) {
+                lista.set(i, sincronizaAlConsultar(lista.get(i)));
+            }
             return Response.status(Response.Status.OK).entity(lista).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al obtener registros: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
@@ -71,6 +74,7 @@ public class LiquidacionRest {
             if (registro == null) {
                 return Response.status(Response.Status.NOT_FOUND).entity("Registro con ID " + id + " no encontrado").type(MediaType.APPLICATION_JSON).build();
             }
+            registro = sincronizaAlConsultar(registro);
             return Response.status(Response.Status.OK).entity(registro).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al obtener registro: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
@@ -257,6 +261,79 @@ public class LiquidacionRest {
         			.type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al contabilizar la liquidacion: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** Anula un finiquito no pagado y sin salida ejecutada. Body: {"motivo": "..."}. */
+    @POST
+    @Path("/anular/{id}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response anular(@PathParam("id") Long id,
+            @QueryParam("usuarioRegistro") String usuarioRegistro, Map<String, Object> datos) {
+        System.out.println("LLEGA AL SERVICIO anular - LIQUIDACION, liquidacion: " + id);
+        try {
+            Liquidacion anulada = liquidacionHaberesService.anular(id, usuarioRegistro, leeTexto(datos, "motivo"));
+            return Response.status(Response.Status.OK).entity(anulada).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            // U-4: usuario faltante o inexistente -> 400; no se proceso nada.
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al anular la liquidacion: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** Registra el pago del finiquito en la bandeja de Tesoreria. */
+    @POST
+    @Path("/pagar/{id}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response pagar(@PathParam("id") Long id,
+            @QueryParam("usuarioRegistro") String usuarioRegistro, @QueryParam("idUsuario") Long idUsuario) {
+        System.out.println("LLEGA AL SERVICIO pagar - LIQUIDACION, liquidacion: " + id);
+        try {
+            Map<String, Object> resultado = liquidacionHaberesService.pagar(id, usuarioRegistro, idUsuario);
+            return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            // U-4: usuario faltante o inexistente -> 400; no se proceso nada.
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al pagar la liquidacion: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** Trae el estado del pago desde Tesoreria. */
+    @POST
+    @Path("/sincronizarPago/{id}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response sincronizarPago(@PathParam("id") Long id,
+            @QueryParam("usuarioRegistro") String usuarioRegistro) {
+        System.out.println("LLEGA AL SERVICIO sincronizarPago - LIQUIDACION, liquidacion: " + id);
+        try {
+            Liquidacion liquidacion = liquidacionHaberesService.sincronizarPago(id, usuarioRegistro);
+            return Response.status(Response.Status.OK).entity(liquidacion).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            // U-4: usuario faltante o inexistente -> 400; no se proceso nada.
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al sincronizar el pago de la liquidacion: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** Sincroniza el pago de un finiquito APROBADA con pago. Un fallo no corta la consulta: queda como estaba. */
+    private Liquidacion sincronizaAlConsultar(Liquidacion registro) {
+        if (registro == null || registro.getIdPago() == null) {
+            return registro;
+        }
+        try {
+            return liquidacionHaberesService.sincronizarPagoAlConsultar(registro.getCodigo());
+        } catch (Throwable e) {
+            System.out.println("No se pudo sincronizar el pago de la liquidacion " + registro.getCodigo() + ": " + e.getMessage());
+            return registro;
         }
     }
 

@@ -52,6 +52,16 @@ public interface ContabilizacionNominaService {
     Long resolverProductoPagoNominaIndividual(com.saa.model.rhh.PeriodoNomina periodo) throws Throwable;
 
     /**
+     * Producto de pago del finiquito (RHH.CFNM.CFNMPRLQ), validado contra la cuenta de la linea
+     * LIQUIDACIONES_POR_PAGAR de la plantilla de liquidacion.
+     *
+     * @param idEmpresa	: Id de la empresa
+     * @return			: Id del producto de pago
+     * @throws Throwable	: IncomeException con el motivo si no se puede resolver
+     */
+    Long resolverProductoPagoFiniquito(Long idEmpresa) throws Throwable;
+
+    /**
      * Comprueba que todas las lineas de plantilla que el periodo va a usar tengan una cuenta
      * contable real asignada.
      *
