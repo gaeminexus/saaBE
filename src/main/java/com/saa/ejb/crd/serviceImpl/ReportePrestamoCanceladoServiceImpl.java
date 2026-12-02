@@ -449,6 +449,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
             f.setCanal(CANAL_SIN_DATO);
             f.setOrigenFecha(ORIGEN_CUOTA);
             advertencias.add("la fecha sale de las cuotas: sin operación registrada");
+            advertencias.add("origen del dinero SIN_DATO: sin pagos ni eventos registrados (no hay rastro de cómo se canceló)");
             return;
         }
 
@@ -465,6 +466,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
                 f.setFormaDescripcion(DESCRIPCION_FORMA.get(FORMA_SIN_DETERMINAR));
                 f.setCanal(CANAL_SIN_DATO);
                 f.setOrigenFecha(ORIGEN_EVENTO);
+                advertencias.add("origen del dinero SIN_DATO: el evento de la operación final (código " + codigo + ") no se encontró");
                 return;
             }
             String tipo = str(ev[1]);
@@ -561,6 +563,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
             f.setFormaDescripcion(DESCRIPCION_FORMA.get(FORMA_SIN_DETERMINAR));
             f.setCanal(CANAL_SIN_DATO);
             f.setOrigenFecha(ORIGEN_PAGO_CARGA);
+            advertencias.add("origen del dinero SIN_DATO: el pago de la operación final (código " + codigo + ") no se encontró");
             return;
         }
         String tipoPago = str(pg[1]);
@@ -594,15 +597,11 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         f.setIdCargaArchivo(lng(pg[6]));
         f.setIdAsiento(lng(pg[8]));
 
-        String canal;
-        if (migracion) {
-            canal = CANAL_MIGRACION;
-        } else if ("DESCUENTO_NOMINA".equals(tipoPago)) {
-            canal = CANAL_DESCUENTO_ROL_PETRO;
-        } else if (filialCarga != null) {
-            canal = filialCarga == Filiales.ARCH ? CANAL_ARCH : CANAL_DESCUENTO_ROL_PETRO;
-        } else {
-            canal = CANAL_SIN_DATO;
+        com.saa.ejb.crd.service.CanalPagoSinEvento.Resultado clasificado = com.saa.ejb.crd.service.CanalPagoSinEvento.clasificar(tipoPago,
+            lng(pg[6]), filialCarga, Filiales.ARCH, r2(aportes), r2(aportesGarante), r2(Math.max(valor - aportes, 0.0)));
+        String canal = clasificado.canal;
+        if (clasificado.causa != null) {
+            advertencias.add("origen del dinero SIN_DATO: " + clasificado.causa);
         }
         f.setCanal(canal);
     }

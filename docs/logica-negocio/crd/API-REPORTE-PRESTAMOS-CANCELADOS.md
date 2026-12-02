@@ -182,7 +182,19 @@ Si hay un EVPR `NOVACION`/`REESTRUCTURACION` vigente en un préstamo 3/4, se ign
 | `APORTES` | toda la operación final se pagó con aportes del propio deudor |
 | `MIXTO` | efectivo > 0 **y** aportes > 0 en la operación final, o `CBCRTPOO = COBRO_MIXTO` |
 | `CAJA` | efectivo y sin aportes (cobro de caja, depósito, transferencia registrada por cobros) |
-| `SIN_DATO` | SIN_DETERMINAR, o no se pudo establecer |
+| `SIN_DATO` | SIN_DETERMINAR, o no se pudo establecer (ver abajo: cada caso dice su causa en `observacionReporte`) |
+
+**Operación final = pago SIN evento** (carga Petro/ARCH, migración, o un pago que perdió su evento): el canal se deduce, en este orden, de los rastros del propio pago, sin suponer (2026-12-01):
+1. tipo `MIGRACION` o `DEP` → `MIGRACION`; 2. tipo `DESCUENTO_NOMINA` → `DESCUENTO_ROL_PETRO`; 3. el pago trae carga con filial (`CRAR.FLLLCDGO`): `ARCH` si es la filial 2, `DESCUENTO_ROL_PETRO` si no;
+4. **nuevo:** el pago tiene aportes usados (PGAP) o su tipo es `PAGO_APORTES` → `MIXTO` (si además hubo efectivo), `APORTES_GARANTE` (si algún aporte es de otra entidad) o `APORTES`;
+5. si nada de lo anterior: `SIN_DATO`.
+
+**Causas de `SIN_DATO`** (siempre en `observacionReporte`, «origen del dinero SIN_DATO: …»):
+- «sin pagos ni eventos registrados (no hay rastro de cómo se canceló)»: estado 3/4 sin ningún EVPR vigente ni PGPR sin evento (préstamo legado; las cuotas figuran pagadas sin pago ni evento);
+- «el evento / el pago de la operación final … no se encontró»: la operación elegida no tiene su detalle (inconsistencia);
+- «pago de una carga (código N) cuya filial no está registrada»: PGPR con `CRARCDGO` pero la carga no tiene filial;
+- «pago sin evento, sin carga, sin tipo y sin aportes registrados» y «pago sin evento ni carga (tipo X) y sin aportes registrados»: no hay rastro. **No se supone `CAJA`** de un tipo `PAGO_MANUAL` sin evento: el pago de pensión usa el mismo tipo.
+`crd/sql/445` (solo lectura) cuenta los cancelados del rango por canal y, para `SIN_DATO`, por causa.
 
 `efectivoOperacionFinal = valorOperacionFinal − aportesOperacionFinal` (nunca negativo; en el acuerdo es `ACCNVLDP`).
 
