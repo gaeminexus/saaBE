@@ -73,6 +73,18 @@ public class SesionComite implements Serializable {
     @Column(name = "SSCMASVR", length = 2000)
     private String asuntosVarios;
 
+    /** Compromisos de la sesion (numeral 5 del acta), texto libre. DDL sql/443. */
+    @Basic
+    @Column(name = "SSCMCMPR", length = 4000)
+    private String compromisos;
+
+    /**
+     * Solo al guardar (POST/PUT /sscm): la lista COMPLETA de asistentes, que reemplaza la anterior. Nulo = no se tocan. No es columna; la lectura va en
+     * DetalleSesion.asistentes.
+     */
+    @jakarta.persistence.Transient
+    private java.util.List<AsistenteSesionComite> asistentes;
+
     /** 1 abierta, 2 cerrada. */
     @Basic
     @Column(name = "SSCMESTD")
@@ -112,6 +124,10 @@ public class SesionComite implements Serializable {
     public void setHoraFin(String horaFin) { this.horaFin = horaFin; }
     public String getAsuntosVarios() { return asuntosVarios; }
     public void setAsuntosVarios(String asuntosVarios) { this.asuntosVarios = asuntosVarios; }
+    public String getCompromisos() { return compromisos; }
+    public void setCompromisos(String compromisos) { this.compromisos = compromisos; }
+    public java.util.List<AsistenteSesionComite> getAsistentes() { return asistentes; }
+    public void setAsistentes(java.util.List<AsistenteSesionComite> asistentes) { this.asistentes = asistentes; }
     public Long getEstado() { return estado; }
     public void setEstado(Long estado) { this.estado = estado; }
     public String getUsuarioRegistro() { return usuarioRegistro; }

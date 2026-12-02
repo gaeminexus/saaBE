@@ -14,13 +14,16 @@ import com.saa.ejb.crd.service.ReglaSolicitud;
 import com.saa.ejb.crd.service.SesionComiteService;
 import com.saa.ejb.crd.service.SolicitudPrestamoService;
 import com.saa.ejb.crd.service.SustitucionPrestamoService;
+import com.saa.ejb.crd.service.dto.SesionComiteDtos.AsistenteDto;
 import com.saa.ejb.crd.service.dto.SesionComiteDtos.DatosActa;
+import com.saa.ejb.crd.service.dto.SesionComiteDtos.FilaFirma;
 import com.saa.ejb.crd.service.dto.SesionComiteDtos.DetalleSesion;
 import com.saa.ejb.crd.service.dto.SesionComiteDtos.FilaActa;
 import com.saa.ejb.crd.service.dto.SesionComiteDtos.FilaSesion;
 import com.saa.ejb.crd.service.dto.SesionComiteDtos.ResultadoResolucion;
 import com.saa.ejb.crd.service.dto.SesionComiteDtos.SesionDeSolicitud;
 import com.saa.ejb.crd.service.dto.SolicitudDtos.ResultadoAprobacionSolicitud;
+import com.saa.model.crd.AsistenteSesionComite;
 import com.saa.model.crd.Entidad;
 import com.saa.model.crd.SesionComite;
 import com.saa.model.crd.SesionComiteSolicitud;
@@ -78,6 +81,8 @@ public class SesionComiteServiceImpl implements SesionComiteService {
             throw error(ReglaSesionComite.CODIGO + ": faltan los datos de la sesion.");
         }
         exige(ReglaSesionComite.errorDeSesion(d.getNumero(), d.getFecha(), d.getTipo(), d.getHoraInicio(), d.getHoraFin()));
+        exige(ReglaSesionComite.errorDeCompromisos(d.getCompromisos()));
+        exige(ReglaSesionComite.errorDeAsistentes(d.getAsistentes()));
         exigeNumeroLibre(d.getNumero(), null);
         SesionComite s = new SesionComite();
         copiar(d, s);
@@ -85,6 +90,7 @@ public class SesionComiteServiceImpl implements SesionComiteService {
         s.setUsuarioRegistro(usuario);
         s.setFechaRegistro(LocalDateTime.now());
         em.persist(s);
+        reemplazarAsistentes(s, d.getAsistentes(), usuario);
         return s;
     }
 
@@ -101,6 +107,32 @@ public class SesionComiteServiceImpl implements SesionComiteService {
         s.setHoraInicio(limpio(d.getHoraInicio()));
         s.setHoraFin(limpio(d.getHoraFin()));
         s.setAsuntosVarios(limpio(d.getAsuntosVarios()));
+        s.setCompromisos(limpio(d.getCompromisos()));
+    }
+
+    /** Reemplaza la lista completa de asistentes (nulo = sin cambios). El orden es la posicion en la lista. */
+    private void reemplazarAsistentes(SesionComite s, List<AsistenteSesionComite> nuevos, String usuario) {
+        if (nuevos == null) {
+            return;
+        }
+        em.createQuery("delete from AsistenteSesionComite a where a.idSesion = :s").setParameter("s", s.getCodigo()).executeUpdate();
+        long orden = 0;
+        for (AsistenteSesionComite n : nuevos) {
+            AsistenteSesionComite a = new AsistenteSesionComite();
+            a.setIdSesion(s.getCodigo());
+            a.setOrden(Long.valueOf(++orden));
+            a.setNombre(n.getNombre().trim());
+            a.setCargo(limpio(n.getCargo()));
+            a.setCorreo(limpio(n.getCorreo()));
+            a.setUsuarioRegistro(usuario);
+            a.setFechaRegistro(LocalDateTime.now());
+            em.persist(a);
+        }
+    }
+
+    private List<AsistenteSesionComite> asistentes(Long idSesion) {
+        return em.createQuery("select a from AsistenteSesionComite a where a.idSesion = :s order by a.orden, a.codigo", AsistenteSesionComite.class)
+                .setParameter("s", idSesion).getResultList();
     }
 
     @Override
@@ -111,8 +143,11 @@ public class SesionComiteServiceImpl implements SesionComiteService {
             throw error(ReglaSesionComite.CODIGO + ": faltan los datos de la sesion.");
         }
         exige(ReglaSesionComite.errorDeSesion(d.getNumero(), d.getFecha(), d.getTipo(), d.getHoraInicio(), d.getHoraFin()));
+        exige(ReglaSesionComite.errorDeCompromisos(d.getCompromisos()));
+        exige(ReglaSesionComite.errorDeAsistentes(d.getAsistentes()));
         exigeNumeroLibre(d.getNumero(), idSesion);
         copiar(d, s);
+        reemplazarAsistentes(s, d.getAsistentes(), s.getUsuarioRegistro());
         return em.merge(s);
     }
 
@@ -182,6 +217,15 @@ public class SesionComiteServiceImpl implements SesionComiteService {
         SesionComite s = cargar(idSesion);
         DetalleSesion d = new DetalleSesion();
         d.sesion = s;
+        for (AsistenteSesionComite a : asistentes(idSesion)) {
+            AsistenteDto dto = new AsistenteDto();
+            dto.codigo = a.getCodigo();
+            dto.orden = a.getOrden();
+            dto.nombre = a.getNombre();
+            dto.cargo = a.getCargo();
+            dto.correo = a.getCorreo();
+            d.asistentes.add(dto);
+        }
         d.tipoNombre = ReglaSesionComite.nombreTipo(s.getTipo());
         d.estadoNombre = ReglaSesionComite.nombreEstado(s.getEstado());
         double total = 0D;
@@ -504,6 +548,18 @@ public class SesionComiteServiceImpl implements SesionComiteService {
         p.put("P_NUM_SOLICITUDES", String.valueOf(n));
         p.put("P_MONTO_TOTAL", monto(total));
         p.put("P_ASUNTOS_VARIOS", s.getAsuntosVarios() != null ? s.getAsuntosVarios() : "");
+        p.put("P_COMPROMISOS", s.getCompromisos() != null ? s.getCompromisos() : "");
+        // Numeral 7 FIRMAS: una fila por asistente; sin asistentes, las tres filas vacias de siempre para firmar a mano.
+        List<FilaFirma> firmas = new ArrayList<FilaFirma>();
+        for (AsistenteSesionComite a : asistentes(idSesion)) {
+            firmas.add(new FilaFirma(firmas.size() + 1, a.getNombre(), a.getCargo(), a.getCorreo()));
+        }
+        if (firmas.isEmpty()) {
+            for (int i = 1; i <= 3; i++) {
+                firmas.add(new FilaFirma(i, "", "", ""));
+            }
+        }
+        p.put("P_FIRMAS", firmas);
         p.put("P_RESUELTA", hayResueltas);
         p.put("P_TOTAL_LIQUIDAR", monto(totalLiquidar));
         p.put("P_TOTAL_NETO", monto(totalNeto));

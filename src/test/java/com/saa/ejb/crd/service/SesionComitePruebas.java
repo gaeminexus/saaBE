@@ -16,6 +16,14 @@ public class SesionComitePruebas {
         }
     }
 
+    private static com.saa.model.crd.AsistenteSesionComite asistente(String nombre, String cargo, String correo) {
+        com.saa.model.crd.AsistenteSesionComite a = new com.saa.model.crd.AsistenteSesionComite();
+        a.setNombre(nombre);
+        a.setCargo(cargo);
+        a.setCorreo(correo);
+        return a;
+    }
+
     public static void main(String[] args) {
         LocalDate f = LocalDate.of(2026, 12, 3);
         verifica("sesion valida", ReglaSesionComite.errorDeSesion("FCPC-CRE-ACT-COM-012-2026", f, 1L, "09:00", "11:30") == null);
@@ -45,6 +53,28 @@ public class SesionComitePruebas {
 
         verifica("cierre con pendientes", ReglaSesionComite.errorDeCierre(2) != null && ReglaSesionComite.errorDeCierre(0) == null);
         verifica("sesion cerrada no admite cambios", ReglaSesionComite.errorSiCerrada(2L) != null && ReglaSesionComite.errorSiCerrada(1L) == null && ReglaSesionComite.errorSiCerrada(null) == null);
+
+        // 443: asistentes y compromisos (solo para el acta)
+        verifica("asistentes nulos = sin cambios", ReglaSesionComite.errorDeAsistentes(null) == null);
+        verifica("lista vacia vale (limpia los asistentes)", ReglaSesionComite.errorDeAsistentes(new java.util.ArrayList<com.saa.model.crd.AsistenteSesionComite>()) == null);
+        verifica("asistente completo vale", ReglaSesionComite.errorDeAsistentes(java.util.Arrays.asList(asistente("Ana Prueba", "Presidenta", "ana.prueba@example.com"))) == null);
+        verifica("cargo y correo son opcionales", ReglaSesionComite.errorDeAsistentes(java.util.Arrays.asList(asistente("Ana Prueba", null, null), asistente("Luis Prueba", " ", " "))) == null);
+        verifica("nombre obligatorio", ReglaSesionComite.errorDeAsistentes(java.util.Arrays.asList(asistente("  ", "Presidenta", null))) != null
+                && ReglaSesionComite.errorDeAsistentes(java.util.Arrays.asList(asistente(null, null, null))) != null);
+        verifica("correo con formato invalido", ReglaSesionComite.errorDeAsistentes(java.util.Arrays.asList(asistente("Ana", null, "sin-arroba"))) != null
+                && ReglaSesionComite.errorDeAsistentes(java.util.Arrays.asList(asistente("Ana", null, "a@b"))) != null
+                && ReglaSesionComite.errorDeAsistentes(java.util.Arrays.asList(asistente("Ana", null, "a b@c.com"))) != null);
+        java.util.List<com.saa.model.crd.AsistenteSesionComite> treinta = new java.util.ArrayList<com.saa.model.crd.AsistenteSesionComite>();
+        for (int i = 1; i <= 30; i++) treinta.add(asistente("Asistente " + i, null, null));
+        verifica("30 asistentes valen", ReglaSesionComite.errorDeAsistentes(treinta) == null);
+        treinta.add(asistente("Uno mas", null, null));
+        verifica("mas de 30 no", ReglaSesionComite.errorDeAsistentes(treinta) != null);
+        verifica("el mensaje dice cual asistente falla", ReglaSesionComite.errorDeAsistentes(java.util.Arrays.asList(asistente("Ana", null, null), asistente("", null, null))).contains("asistente 2"));
+        StringBuilder cmp = new StringBuilder();
+        for (int i = 0; i < 4000; i++) cmp.append('c');
+        verifica("compromisos hasta 4000", ReglaSesionComite.errorDeCompromisos(cmp.toString()) == null && ReglaSesionComite.errorDeCompromisos(null) == null);
+        cmp.append('c');
+        verifica("compromisos de mas de 4000 no", ReglaSesionComite.errorDeCompromisos(cmp.toString()) != null);
 
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {

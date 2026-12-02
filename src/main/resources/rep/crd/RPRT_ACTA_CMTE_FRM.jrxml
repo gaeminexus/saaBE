@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Subreporte de firmas del acta de comite (numeral 7). Sintaxis compacta, SIN query ni SELECT *, SIN fontName (el exportador PDF pierde la negrita con Tahoma).
+     Lo llama RPRT_ACTA_CMTE con una coleccion de FilaFirma (numero, nombre, cargo, correo). La celda de Firma queda vacia y alta: ahi se estampa la firma electronica. -->
+<jasperReport name="RPRT_ACTA_CMTE_FRM" language="java" pageWidth="515" pageHeight="842" columnWidth="515" leftMargin="0" rightMargin="0" topMargin="0" bottomMargin="0" whenNoDataType="AllSectionsNoDetail" uuid="c1000002-0000-0000-0000-000000000000">
+	<field name="numero" class="java.lang.Integer"/>
+	<field name="nombre" class="java.lang.String"/>
+	<field name="cargo" class="java.lang.String"/>
+	<field name="correo" class="java.lang.String"/>
+	<detail>
+		<band height="45" splitType="Prevent">
+			<element kind="textField" uuid="c1000002-0000-0000-0000-000000000001" stretchType="ContainerHeight" x="0" y="0" width="30" height="45" textAdjust="StretchHeight" fontSize="8.0" hTextAlign="Center" vTextAlign="Middle"><expression><![CDATA[$F{numero} != null ? String.valueOf($F{numero}) : ""]]></expression><box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box></element>
+			<element kind="textField" uuid="c1000002-0000-0000-0000-000000000002" stretchType="ContainerHeight" x="30" y="0" width="160" height="45" textAdjust="StretchHeight" fontSize="8.0" hTextAlign="Center" vTextAlign="Middle"><expression><![CDATA[$F{nombre} != null ? $F{nombre} : ""]]></expression><box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box></element>
+			<element kind="textField" uuid="c1000002-0000-0000-0000-000000000003" stretchType="ContainerHeight" x="190" y="0" width="110" height="45" textAdjust="StretchHeight" fontSize="8.0" hTextAlign="Center" vTextAlign="Middle"><expression><![CDATA[$F{cargo} != null ? $F{cargo} : ""]]></expression><box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box></element>
+			<element kind="textField" uuid="c1000002-0000-0000-0000-000000000004" stretchType="ContainerHeight" x="300" y="0" width="115" height="45" textAdjust="StretchHeight" fontSize="8.0" hTextAlign="Center" vTextAlign="Middle"><expression><![CDATA[$F{correo} != null ? $F{correo} : ""]]></expression><box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box></element>
+			<element kind="staticText" uuid="c1000002-0000-0000-0000-000000000005" stretchType="ContainerHeight" x="415" y="0" width="100" height="45" fontSize="8.0" hTextAlign="Center" vTextAlign="Middle"><text><![CDATA[]]></text><box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box></element>
+		</band>
+	</detail>
+</jasperReport>

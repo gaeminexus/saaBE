@@ -113,3 +113,46 @@ Con `saa.crd.reglasOtorgamiento` apagada la respuesta trae igual la evaluación 
 
 ## No probado contra la base
 Las consultas JPQL de marca (requisitos y adjuntos por solicitud), el mapeo de las columnas nuevas, el flujo completo devolver–ajustar–reenviar–confirmar con niveles reales y la inyección circular de `SesionComiteService` (compila; el arranque no se vio). Las reglas puras tienen suite (`tools/pruebas/correr-pruebas-comitepormarca.sh`, 49 verificaciones).
+
+---
+
+# Ajuste 443 (2026-12-01): asistentes y compromisos de la sesión de comité
+
+Script: `crd/sql/443_DDL_ASISTENTES_Y_COMPROMISOS_COMITE.sql` (DDL, va ANTES del EAR: Hibernate mapea `SSCMCMPR` y `CRD.SSAS`). Requiere el 441. Cambia la decisión del 441 («sin miembros»): ahora se registran los **asistentes**, pero **solo para el acta** (numeral 7 FIRMAS). Siguen **sin votos** ni validación de asistencia.
+
+## Guardado: el mismo `POST /sscm` y `PUT /sscm/{id}`
+Se eligió el guardado existente de la sesión (no hay endpoint aparte): el cuerpo (`SesionComite`) acepta dos campos nuevos.
+```
+PUT /sscm/12
+{"numero":"ACTA-001-2026","fecha":"2026-12-03","tipo":1,"modalidad":"Virtual","horaInicio":"09:00","horaFin":"10:30",
+ "asuntosVarios":"...",
+ "compromisos":"Revisar el cupo de colocación en la próxima sesión.",
+ "asistentes":[{"nombre":"Ana Prueba","cargo":"Presidenta del comité","correo":"ana.prueba@example.com"},
+               {"nombre":"Luis Prueba","cargo":"Jefe de Crédito"}]}
+```
+- `compromisos` (texto libre, hasta 4000 caracteres). Como el resto de campos del PUT, si no viene queda vacío.
+- `asistentes`: la lista **completa**, que **reemplaza** a la anterior. **Si el campo no viene (null) no se tocan los asistentes**; con `[]` se borran todos. El orden en el acta es la posición en la lista (el servidor asigna `orden` 1..n; el `orden` y el `codigo` que mande el cliente se ignoran).
+- Cada asistente: `nombre` (obligatorio, hasta 200), `cargo` (opcional, 200), `correo` (opcional, formato `algo@dominio.tld`, 200).
+- Validación (422, `SESION_COMITE: ...`): nombre vacío («el asistente N no tiene nombre»), correo inválido, más de **30** asistentes, compromisos de más de 4000 caracteres.
+- Con la sesión **cerrada** (`estado = 2`) ni asistentes ni compromisos se cambian (el PUT completo se rechaza, igual que el resto).
+
+## Lectura: `GET /sscm/detalle/{id}`
+Además de lo de siempre trae `asistentes` (en el mismo nivel que `sesion` y `solicitudes`, ordenados por `orden`) y, dentro de `sesion`, el campo `compromisos`:
+```
+{"sesion":{"codigo":12,"numero":"ACTA-001-2026",...,"compromisos":"Revisar el cupo ..."},
+ "asistentes":[{"codigo":5,"orden":1,"nombre":"Ana Prueba","cargo":"Presidenta del comité","correo":"ana.prueba@example.com"},
+               {"codigo":6,"orden":2,"nombre":"Luis Prueba","cargo":"Jefe de Crédito","correo":null}],
+ "solicitudes":[...],"pendientes":0,"resueltas":1,"montoTotal":1000.0,"tipoNombre":"...","estadoNombre":"..."}
+```
+`sesion.asistentes` viaja `null` en la lectura: la lista está en `asistentes` (la del cuerpo del PUT es solo de entrada).
+
+## Acta impresa (`GET /sscm/acta/{id}`)
+- **5. COMPROMISOS** imprime el texto de `compromisos` (el cuadro se estira y empuja las secciones siguientes). Sin texto, quedan las cuatro líneas para escribir a mano.
+- **7. FIRMAS**: una fila por asistente con No, Nombre y apellido, **Cargo** (antes «Departamento»), Correo y la celda de **Firma** vacía y alta (45 pt) para el sello de la firma electrónica. Sin asistentes quedan las tres filas vacías de siempre.
+- Nuevo subreporte `rep/crd/RPRT_ACTA_CMTE_FRM.jasper` (va compilado junto al acta). El servicio pasa `P_COMPROMISOS` y `P_FIRMAS` (lista de filas `numero, nombre, cargo, correo`) además de los parámetros de antes.
+
+## Despliegue
+`crd/sql/443` ANTES del EAR (sin él, ORA-00904/ORA-00942 al leer SSCM). Sin propiedad: es compatible hacia atrás (si no se manda `asistentes` ni `compromisos`, el acta sale como antes).
+
+## No probado contra la base
+El mapeo de `CRD.SSAS` y `SSCMCMPR`, y el reemplazo de la lista (borrar + insertar). El acta sí se renderizó a PDF con datos ficticios por el mismo camino del servicio (con y sin asistentes).

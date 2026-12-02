@@ -22,6 +22,47 @@ public final class ReglaSesionComite {
     }
 
     /** Validacion de la cabecera de la sesion. Devuelve el mensaje o null. */
+    public static final int MAX_ASISTENTES = 30;
+    public static final int MAX_COMPROMISOS = 4000;
+
+    private static final java.util.regex.Pattern CORREO = java.util.regex.Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+
+    /** Los compromisos son texto libre de hasta 4000 caracteres. */
+    public static String errorDeCompromisos(String compromisos) {
+        if (compromisos != null && compromisos.trim().length() > MAX_COMPROMISOS) {
+            return CODIGO + ": los compromisos no pueden pasar de " + MAX_COMPROMISOS + " caracteres.";
+        }
+        return null;
+    }
+
+    /** Asistentes de la sesion (solo para el acta): hasta 30; nombre obligatorio; correo con formato valido si viene. Nulo = sin cambios. */
+    public static String errorDeAsistentes(java.util.List<com.saa.model.crd.AsistenteSesionComite> asistentes) {
+        if (asistentes == null) {
+            return null;
+        }
+        if (asistentes.size() > MAX_ASISTENTES) {
+            return CODIGO + ": una sesion admite hasta " + MAX_ASISTENTES + " asistentes.";
+        }
+        int n = 0;
+        for (com.saa.model.crd.AsistenteSesionComite a : asistentes) {
+            n++;
+            if (a == null || a.getNombre() == null || a.getNombre().trim().isEmpty()) {
+                return CODIGO + ": el asistente " + n + " no tiene nombre.";
+            }
+            if (a.getNombre().trim().length() > 200) {
+                return CODIGO + ": el nombre del asistente " + n + " no puede pasar de 200 caracteres.";
+            }
+            if (a.getCargo() != null && a.getCargo().trim().length() > 200) {
+                return CODIGO + ": el cargo del asistente " + n + " no puede pasar de 200 caracteres.";
+            }
+            String correo = a.getCorreo() != null ? a.getCorreo().trim() : "";
+            if (!correo.isEmpty() && (correo.length() > 200 || !CORREO.matcher(correo).matches())) {
+                return CODIGO + ": el correo del asistente " + n + " no tiene un formato valido.";
+            }
+        }
+        return null;
+    }
+
     public static String errorDeSesion(String numero, java.time.LocalDate fecha, Long tipo, String horaInicio, String horaFin) {
         if (numero == null || numero.trim().isEmpty()) {
             return CODIGO + ": el numero de referencia de la sesion es obligatorio.";

@@ -45,8 +45,38 @@ public final class SesionComiteDtos {
         public boolean condicionAbierta;
     }
 
+    /** Asistente en la lectura (GET /sscm/detalle/{id}): solo para el acta. */
+    public static class AsistenteDto {
+        public Long codigo;
+        public Long orden;
+        public String nombre;
+        public String cargo;
+        public String correo;
+    }
+
+    /** Una fila de firmas del acta (numeral 7). Getters: JRBeanCollectionDataSource los lee por propiedad. */
+    public static class FilaFirma {
+        private int numero;
+        private String nombre = "";
+        private String cargo = "";
+        private String correo = "";
+
+        public FilaFirma() { }
+        public FilaFirma(int numero, String nombre, String cargo, String correo) {
+            this.numero = numero;
+            this.nombre = nombre != null ? nombre : "";
+            this.cargo = cargo != null ? cargo : "";
+            this.correo = correo != null ? correo : "";
+        }
+        public int getNumero() { return numero; }
+        public String getNombre() { return nombre; }
+        public String getCargo() { return cargo; }
+        public String getCorreo() { return correo; }
+    }
+
     public static class DetalleSesion {
         public SesionComite sesion;
+        public List<AsistenteDto> asistentes = new ArrayList<AsistenteDto>();
         public String tipoNombre;
         public String estadoNombre;
         public List<FilaSesion> solicitudes = new ArrayList<FilaSesion>();
