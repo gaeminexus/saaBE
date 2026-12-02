@@ -150,4 +150,7 @@ public interface OrigenPagoExterno {
 	 */
 	public static final String RHH_NOMINA_EMPLEADO = "RHH_NOMINA_EMPLEADO";
 
+	/** Pago del finiquito (RHH.LQDC) por la bandeja de Tesoreria. PGTRIDOR lleva LQDCCDGO. */
+	public static final String RHH_FINIQUITO = "RHH_FINIQUITO";
+
 }

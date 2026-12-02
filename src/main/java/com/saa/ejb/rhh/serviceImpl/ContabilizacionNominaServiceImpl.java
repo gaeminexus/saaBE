@@ -1785,6 +1785,50 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
         return idProducto;
     }
 
+    @Override
+    public Long resolverProductoPagoFiniquito(Long idEmpresa) throws Throwable {
+        System.out.println("Ingresa al metodo resolverProductoPagoFiniquito, empresa: " + idEmpresa);
+        ConfiguracionNomina configuracion = idEmpresa != null ? configuracionNominaDaoService.selectByEmpresa(idEmpresa) : null;
+        if (configuracion == null) {
+            throw new IncomeException("No existe configuracion de nomina (RHH.CFNM) para la empresa " + idEmpresa + ".");
+        }
+        Long idPlantilla = resuelvePlantilla(configuracion.getPlantillaLiquidacion(), "liquidacion", idEmpresa);
+        Long marcadora = exigeCuentaMarcadora(configuracion);
+        DetallePlantilla linea = exigeLinea(idPlantilla, RhhLineaAsiento.LIQUIDACIONES_POR_PAGAR, "liquidacion");
+        exigeCuentaReal(linea, marcadora, "liquidacion");
+        PlanCuenta cuenta = linea.getPlanCuenta();
+        String cuentaTexto = cuenta.getCuentaContable() + " (" + cuenta.getNombre() + ")";
+        Long idProducto = configuracion.getProductoPagoLiquidacion();
+        if (idProducto == null) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: la configuracion de nomina de la empresa " + idEmpresa
+                    + " (RHH.CFNM) no tiene el producto de pago de los finiquitos (CFNMPRLQ). Debe ser un producto activo"
+                    + " cuyo grupo tenga la cuenta " + cuentaTexto + " (linea " + RhhLineaAsiento.LIQUIDACIONES_POR_PAGAR
+                    + " de la plantilla de liquidacion).");
+        }
+        com.saa.model.cxp.ProductoPago producto = em.find(com.saa.model.cxp.ProductoPago.class, idProducto);
+        if (producto == null) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: el producto de pago " + idProducto
+                    + " (RHH.CFNM.CFNMPRLQ) no existe en PGS.PRDP.");
+        }
+        if (producto.getEstado() == null || producto.getEstado().longValue() != com.saa.rubros.Estado.ACTIVO) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: el producto de pago " + idProducto + " «"
+                    + producto.getNombre() + "» no esta ACTIVO. Activelo en CXP o corrija RHH.CFNM.CFNMPRLQ.");
+        }
+        if (producto.getGrupoProducto() == null || producto.getGrupoProducto().getPlanCuenta() == null) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: el producto de pago " + idProducto + " «"
+                    + producto.getNombre() + "» no tiene grupo o el grupo no tiene cuenta contable.");
+        }
+        PlanCuenta cuentaProducto = producto.getGrupoProducto().getPlanCuenta();
+        if (cuentaProducto.getCodigo() == null || !cuentaProducto.getCodigo().equals(cuenta.getCodigo())) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: la cuenta de la linea "
+                    + RhhLineaAsiento.LIQUIDACIONES_POR_PAGAR + " de la plantilla de liquidacion (" + cuentaTexto
+                    + ") no coincide con la del grupo del producto de pago " + idProducto + " «" + producto.getNombre()
+                    + "» (" + cuentaProducto.getCuentaContable() + " (" + cuentaProducto.getNombre() + ")). Corrija"
+                    + " RHH.CFNM.CFNMPRLQ o el grupo del producto.");
+        }
+        return idProducto;
+    }
+
     private boolean esMarcadora(PlanCuenta cuenta, Long marcadora) {
         if (cuenta == null) {
             return true;

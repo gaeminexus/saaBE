@@ -76,6 +76,11 @@ public class ConfiguracionNomina implements Serializable, EntidadAuditableFechaH
     @Column(name = "CFNMPRPG")
     private Long productoPagoNomina;
 
+    /** Producto de pago (PGS.PRDP) con el que Tesoreria paga los finiquitos. */
+    @Basic
+    @Column(name = "CFNMPRLQ")
+    private Long productoPagoLiquidacion;
+
     /**
      * Codigo alterno de la plantilla del asiento de liquidacion.
      */
@@ -244,6 +249,14 @@ public class ConfiguracionNomina implements Serializable, EntidadAuditableFechaH
 
     public void setPlantillaProvision(Long plantillaProvision) {
         this.plantillaProvision = plantillaProvision;
+    }
+
+    public Long getProductoPagoLiquidacion() {
+        return productoPagoLiquidacion;
+    }
+
+    public void setProductoPagoLiquidacion(Long productoPagoLiquidacion) {
+        this.productoPagoLiquidacion = productoPagoLiquidacion;
     }
 
     public Long getProductoPagoNomina() {
