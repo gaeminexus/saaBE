@@ -5244,7 +5244,7 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 		System.out.println("   No se encontraron afectaciones manuales - Continuando con proceso normal");
 		
 		// ✅ OPTIMIZACIÓN: Buscar entidad UNA SOLA VEZ
-		List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+		List<Entidad> entidades = entidadesPorCodigoPetro(participe.getCodigoPetro());
 		if (entidades == null || entidades.isEmpty()) {
 			System.out.println("⚠️ PROCESAMIENTO OMITIDO - No se encontró entidad con código Petro: " + participe.getCodigoPetro());
 			if (modoReproceso) {
@@ -5559,7 +5559,7 @@ private boolean procesarSeguroIncendioHuerfano(ParticipeXCargaArchivo participeH
 	System.out.println("  ⚠️ HS HUÉRFANO - Partícipe " + participeHS.getCodigoPetro() + " ("
 		+ participeHS.getNombre() + ") - Monto: $" + montoHS + " - Sin fila PH/PP en esta carga");
 
-	List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participeHS.getCodigoPetro());
+	List<Entidad> entidades = entidadesPorCodigoPetro(participeHS.getCodigoPetro());
 	if (entidades == null || entidades.isEmpty()) {
 		if (modoReproceso) {
 			// MODO REPROCESO (C4): HS huérfano de un rol sin partícipe — misma constancia y
@@ -6111,7 +6111,7 @@ private double aplicarDestinoSobrante(ParticipeXCargaArchivo participe, CargaArc
 	if (modoReproceso || aplicandoDestinoSobrante || participe == null || monto <= 0.01) {
 		return 0.0;
 	}
-	List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+	List<Entidad> entidades = entidadesPorCodigoPetro(participe.getCodigoPetro());
 	if (entidades == null || entidades.isEmpty()) {
 		return 0.0;
 	}
@@ -6267,7 +6267,7 @@ private boolean tieneDestinoSobrante(CargaArchivo cargaArchivo, ParticipeXCargaA
 	if (modoReproceso) {
 		return false;
 	}
-	List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+	List<Entidad> entidades = entidadesPorCodigoPetro(participe.getCodigoPetro());
 	if (entidades == null || entidades.isEmpty()) {
 		return false;
 	}
