@@ -618,7 +618,8 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
 
         double tasaDiaria = tasaDiariaDelPrestamo(prestamo, false);
 
-        List<DetallePrestamo> todas = detallePrestamoDaoService.selectByPrestamo(idPrestamo);
+        // Solo las no pagadas ni canceladas anticipadamente (el filtro va en el SELECT: las otras se descartaban abajo y quedaban administradas para nada).
+        List<DetallePrestamo> todas = detallePrestamoDaoService.selectNoPagadasByPrestamo(idPrestamo);
         List<Object[]> detalle = new ArrayList<>();
 
         // Los PGPR vigentes del PRESTAMO en UNA consulta, agrupados por cuota en memoria (antes: una consulta por cuota no pagada).
