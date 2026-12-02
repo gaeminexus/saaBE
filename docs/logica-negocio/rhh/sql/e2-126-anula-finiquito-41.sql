@@ -23,16 +23,39 @@
 --   Si despues hace falta un finiquito real con el mismo contrato y la misma
 --   fecha de salida, "Calcular" reutiliza esta fila y la deja otra vez en 2.
 --
--- COMO CORRERLO EN DBEAVER: primero el bloque 1 (solo lectura), luego el
+-- CORRECCION 2026-12-02 (v2): la v1 se negaba si el contrato estaba CERRADO
+-- (ORA-20003). Era un control mal planteado: "Ejecutar salida" solo acepta un
+-- finiquito APROBADO, asi que uno en CALCULADA nunca pudo cerrar el contrato.
+-- Si el contrato esta cerrado, la salida la hizo OTRO finiquito del mismo
+-- contrato y el 41 es un duplicado. El bloque 0 lo muestra.
+-- Lo que si se cuida en ese caso: si el 41 se llevo valores no pagados (VNPG)
+-- de un colaborador que ya salio, devolverlos a RETENIDO los dejaria colgados
+-- (no hay mas nomina que los pague). Entonces el script se detiene (ORA-20005)
+-- y se decide aparte.
+--
+-- COMO CORRERLO EN DBEAVER: primero los bloques 0 y 1 (solo lectura), luego el
 -- bloque 2 completo con Alt+X y al final el bloque 3.
 -- =====================================================================
 
 
 -- ---------------------------------------------------------------------
+-- 0. DIAGNOSTICO (solo lectura): todos los finiquitos del mismo contrato.
+-- Esperado: otro finiquito (no el 41) en estado 3, 4 o 5, que es el que
+-- ejecuto la salida.
+-- ---------------------------------------------------------------------
+SELECT l.LQDCCDGO, l.LQDCESTD, l.LQDCFCHS, l.LQDCNETO, l.ASNTCDGO,
+       l.LQDCFCHR, c.CNTEESTD, c.CNTEFCTR
+  FROM RHH.LQDC l
+  JOIN RHH.CNTE c ON c.CNTECDGO = l.CNTECDGO
+ WHERE l.CNTECDGO = (SELECT CNTECDGO FROM RHH.LQDC WHERE LQDCCDGO = 41)
+ ORDER BY l.LQDCCDGO;
+
+
+-- ---------------------------------------------------------------------
 -- 1. CONTROL ANTES (solo lectura)
--- Esperado: LQDC 41 con LQDCESTD = 2, ASNTCDGO NULL, LQDCFCAP NULL;
---           contrato distinto de 'CERRADO'. VNPG: las filas con
---           VNPGLQDC = 41 (puede no haber ninguna).
+-- Esperado: LQDC 41 con LQDCESTD = 2, ASNTCDGO NULL, LQDCFCAP NULL.
+--           VNPG: las filas con VNPGLQDC = 41 (lo normal es que no haya
+--           ninguna si el 41 es un duplicado).
 -- ---------------------------------------------------------------------
 SELECT l.LQDCCDGO, l.LQDCESTD, l.ASNTCDGO, l.LQDCFCAP, l.LQDCFCHS,
        l.LQDCNETO, l.MPLDCDGO, l.CNTECDGO, c.CNTEESTD
@@ -54,6 +77,7 @@ DECLARE
     v_contrato VARCHAR2(30);
     v_lqdc    NUMBER;
     v_vnpg    NUMBER;
+    v_ligados NUMBER;
 BEGIN
     SELECT l.LQDCESTD, l.ASNTCDGO, c.CNTEESTD
       INTO v_estado, v_asiento, v_contrato
@@ -70,9 +94,15 @@ BEGIN
         RAISE_APPLICATION_ERROR(-20002, 'LQDC 41 ya tiene asiento ' || v_asiento
             || '. No se toca nada.');
     END IF;
-    IF v_contrato = 'CERRADO' THEN
-        RAISE_APPLICATION_ERROR(-20003, 'El contrato ya esta CERRADO: se ejecuto'
-            || ' la salida. Este script no basta. No se toca nada.');
+    -- v2: un contrato CERRADO no impide anular un finiquito CALCULADO (lo
+    -- cerro otro finiquito). Solo se para si el 41 se llevo VNPG.
+    SELECT COUNT(*) INTO v_ligados
+      FROM RHH.VNPG
+     WHERE VNPGLQDC = 41;
+    IF v_contrato = 'CERRADO' AND v_ligados > 0 THEN
+        RAISE_APPLICATION_ERROR(-20005, 'El contrato esta CERRADO y el finiquito 41'
+            || ' tiene ' || v_ligados || ' valor(es) no pagado(s) ligados: devolverlos'
+            || ' a RETENIDO los dejaria sin pagar. No se toca nada; avisar al arbitro.');
     END IF;
 
     UPDATE RHH.VNPG
