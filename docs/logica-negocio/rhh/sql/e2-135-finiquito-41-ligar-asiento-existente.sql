@@ -160,7 +160,49 @@ END;
 
 
 -- ---------------------------------------------------------------------
+-- C. CERRAR EL DESCUENTO RECURRENTE 1 (anticipo de apertura), COBRADO EN EL FINIQUITO
+--    El e2-130 mostro que ningun rol desconto sus cuotas (saldo completo, 0
+--    cuotas pagadas), asi que el finiquito lo cobra entero o por el valor del acta
+--    (ajuste en pantalla). Como no se ejecuta la salida (que lo cancelaria),
+--    se cancela aqui: saldo 0, estado 3 (CANCELADO), con la observacion.
+--    Controles: el finiquito 41 ya tiene asiento (bloque A) y tiene un rubro
+--    con el concepto del descuento 1.
+-- ---------------------------------------------------------------------
+DECLARE
+    v_asiento NUMBER;
+    v_rubro   NUMBER;
+BEGIN
+    SELECT ASNTCDGO INTO v_asiento FROM RHH.LQDC WHERE LQDCCDGO = 41;
+    IF v_asiento IS NULL THEN
+        RAISE_APPLICATION_ERROR(-20021, 'El finiquito 41 todavia no tiene asiento (bloque A). No se toca nada.');
+    END IF;
+    SELECT COUNT(*) INTO v_rubro FROM RHH.TMLQ t
+     WHERE t.LQDCCDGO = 41 AND t.CPNMCDGO = (SELECT CPNMCDGO FROM RHH.DSRC WHERE DSRCCDGO = 1);
+    IF v_rubro = 0 THEN
+        RAISE_APPLICATION_ERROR(-20022, 'El finiquito 41 no tiene un rubro con el concepto del descuento 1.'
+            || ' Avisar al arbitro. No se toca nada.');
+    END IF;
+    UPDATE RHH.DSRC
+       SET DSRCSLDD = 0, DSRCESTD = 3,
+           DSRCOBSR = SUBSTR(DSRCOBSR || ' | e2-135: cobrado en el finiquito 41', 1, 500)
+     WHERE DSRCCDGO = 1 AND DSRCESTD = 1;
+    IF SQL%ROWCOUNT <> 1 THEN
+        RAISE_APPLICATION_ERROR(-20023, 'El descuento 1 no estaba VIGENTE. No se toca nada.');
+    END IF;
+    COMMIT;
+    DBMS_OUTPUT.PUT_LINE('OK: descuento recurrente 1 cancelado (cobrado en el finiquito 41).');
+EXCEPTION
+    WHEN OTHERS THEN
+        ROLLBACK;
+        RAISE;
+END;
+/
+
+
+-- ---------------------------------------------------------------------
 -- 1. CONTROL DESPUES: repetir 0a. ESPERADO: estado 3 (o 5), con el asiento.
+--    Y el descuento 1:
+--    SELECT DSRCCDGO, DSRCSLDD, DSRCESTD FROM RHH.DSRC WHERE DSRCCDGO = 1;
 -- ---------------------------------------------------------------------
 
 
@@ -168,4 +210,5 @@ END;
 -- REVERSO
 --   A: UPDATE RHH.LQDC SET ASNTCDGO = NULL WHERE LQDCCDGO = 41; COMMIT;
 --   B: UPDATE RHH.LQDC SET LQDCESTD = 3, LQDCFCPG = NULL WHERE LQDCCDGO = 41; COMMIT;
+--   C: UPDATE RHH.DSRC SET DSRCSLDD = <saldo del bloque 1c del e2-130>, DSRCESTD = 1 WHERE DSRCCDGO = 1; COMMIT;
 -- ---------------------------------------------------------------------
