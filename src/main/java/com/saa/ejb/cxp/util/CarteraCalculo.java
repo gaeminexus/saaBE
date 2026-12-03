@@ -39,6 +39,59 @@ public final class CarteraCalculo {
         return Math.round(valor * 100.0) / 100.0;
     }
 
+    /** Lo aplicado a un documento, por tipo. La usan la cartera y el reporte de documentos por tercero: una sola regla. */
+    public static final class Componentes {
+        public double pagado;
+        public double notasCredito;
+        public double retenciones;
+        public double anticipos;
+        public double notasDebito;
+        public double cajaChica;
+        public double aplicado;
+    }
+
+    /** Saldo = total - aplicado, ambos a dos decimales (la nota de debito llega con monto negativo y por eso SUMA al saldo). */
+    public static double saldo(double total, double aplicado) {
+        return redondear(redondear(total) - redondear(aplicado));
+    }
+
+    /** Filas {tipoDocPago, montoAplicado} de UN documento, ya filtradas (activas y hasta el corte). */
+    public static Componentes componentes(String tipoDocumento, Long idDocumento, List<Object[]> aplicaciones, List<String> avisos) {
+        Componentes c = new Componentes();
+        double pagado = 0.0, notasCredito = 0.0, retenciones = 0.0, anticipos = 0.0,
+                notasDebito = 0.0, cajaChica = 0.0, aplicado = 0.0;
+        for (Object[] fila : aplicaciones) {
+            int tipoDocPago = ((Number) fila[0]).intValue();
+            double monto = redondear(((Number) fila[1]).doubleValue());
+            aplicado += monto;
+            if (tipoDocPago == TipoDocPagoAplicacion.COBRO_DIRECTO) {
+                pagado += monto;
+            } else if (tipoDocPago == TipoDocPagoAplicacion.NOTA_CREDITO) {
+                notasCredito += monto;
+            } else if (tipoDocPago == TipoDocPagoAplicacion.RETENCION) {
+                retenciones += monto;
+            } else if (tipoDocPago == TipoDocPagoAplicacion.ANTICIPO) {
+                anticipos += monto;
+            } else if (tipoDocPago == TipoDocPagoAplicacion.NOTA_DEBITO) {
+                notasDebito += Math.abs(monto);
+            } else if (tipoDocPago == TipoDocPagoAplicacion.CAJA_CHICA) {
+                cajaChica += monto;
+            } else {
+                avisos.add("Documento " + tipoDocumento + " " + idDocumento + ": tipo de aplicación "
+                        + tipoDocPago + " no reconocido (fuera de 1-6) -- se sumó igual al aplicado "
+                        + "para que el saldo coincida con /aplp/saldo o /aplc/saldo.");
+            }
+        }
+        c.pagado = pagado;
+        c.notasCredito = notasCredito;
+        c.retenciones = retenciones;
+        c.anticipos = anticipos;
+        c.notasDebito = notasDebito;
+        c.cajaChica = cajaChica;
+        c.aplicado = redondear(aplicado);
+        return c;
+    }
+
     /**
      * Calcula el documento de cartera de una fila de P1, o {@code null} si no entra al reporte
      * (§3.3: {@code |saldo| <= TOLERANCIA}).
@@ -68,33 +121,11 @@ public final class CarteraCalculo {
             List<Object[]> aplicaciones, List<Object[]> plazos, LocalDate fechaCorte,
             Set<String> unidadesDesconocidas, List<String> avisos) {
 
-        double pagado = 0.0, notasCredito = 0.0, retenciones = 0.0, anticipos = 0.0,
-                notasDebito = 0.0, cajaChica = 0.0, aplicado = 0.0;
-        for (Object[] fila : aplicaciones) {
-            int tipoDocPago = ((Number) fila[0]).intValue();
-            double monto = redondear(((Number) fila[1]).doubleValue());
-            aplicado += monto;
-            if (tipoDocPago == TipoDocPagoAplicacion.COBRO_DIRECTO) {
-                pagado += monto;
-            } else if (tipoDocPago == TipoDocPagoAplicacion.NOTA_CREDITO) {
-                notasCredito += monto;
-            } else if (tipoDocPago == TipoDocPagoAplicacion.RETENCION) {
-                retenciones += monto;
-            } else if (tipoDocPago == TipoDocPagoAplicacion.ANTICIPO) {
-                anticipos += monto;
-            } else if (tipoDocPago == TipoDocPagoAplicacion.NOTA_DEBITO) {
-                notasDebito += Math.abs(monto);
-            } else if (tipoDocPago == TipoDocPagoAplicacion.CAJA_CHICA) {
-                cajaChica += monto;
-            } else {
-                avisos.add("Documento " + tipoDocumento + " " + idDocumento + ": tipo de aplicación "
-                        + tipoDocPago + " no reconocido (fuera de 1-6) -- se sumó igual al aplicado "
-                        + "para que el saldo coincida con /aplp/saldo o /aplc/saldo.");
-            }
-        }
-        aplicado = redondear(aplicado);
+        Componentes c = componentes(tipoDocumento, idDocumento, aplicaciones, avisos);
+        double pagado = c.pagado, notasCredito = c.notasCredito, retenciones = c.retenciones, anticipos = c.anticipos,
+                notasDebito = c.notasDebito, cajaChica = c.cajaChica, aplicado = c.aplicado;
         double totalRedondeado = redondear(total);
-        double saldo = redondear(totalRedondeado - aplicado);
+        double saldo = saldo(total, aplicado);
 
         if (Math.abs(saldo) <= TOLERANCIA) {
             return null;
