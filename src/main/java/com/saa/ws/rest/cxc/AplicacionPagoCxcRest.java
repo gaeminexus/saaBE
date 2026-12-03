@@ -9,6 +9,7 @@ import com.saa.basico.util.DatosBusqueda;
 import com.saa.basico.util.IncomeException;
 import com.saa.ejb.cxc.service.AplicacionPagoCxcService;
 import com.saa.ejb.cxc.service.ReporteDocumentosCxcService;
+import com.saa.ejb.cxp.service.dto.ConsultaDocumentosTercero;
 import com.saa.ejb.cxp.util.DocumentosTerceroCalculo;
 import com.saa.ejb.cxp.service.dto.ReporteCartera;
 import com.saa.model.cxc.AplicacionPagoCxc;
@@ -84,6 +85,29 @@ public class AplicacionPagoCxcRest {
         } catch (Throwable e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                     .entity(java.util.Collections.singletonMap("mensaje", "Error al generar el reporte: " + e.getMessage()))
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** Lo mismo que /reporteDocumentos, en JSON para verlo en pantalla: filas, totales generales y cantidad de documentos. */
+    @GET
+    @Path("/consultaDocumentos")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response consultaDocumentos(@QueryParam("idEmpresa") Long idEmpresa, @QueryParam("desde") String desde,
+            @QueryParam("hasta") String hasta, @QueryParam("idTitular") Long idTitular, @QueryParam("estado") String estado,
+            @QueryParam("corte") String corte, @QueryParam("idUsuario") Long idUsuario) {
+        System.out.println("LLEGA AL SERVICIO GET - APLC consultaDocumentos: " + desde + " a " + hasta);
+        try {
+            DocumentosTerceroCalculo.Filtro filtro = DocumentosTerceroCalculo.filtro(idEmpresa, desde, hasta, idTitular, estado, corte,
+                    null, idUsuario, java.time.LocalDate.now());
+            return Response.ok(ConsultaDocumentosTercero.de(filtro, reporteDocumentosService.filas(filtro)))
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (DocumentosTerceroCalculo.ReporteError e) {
+            return Response.status(e.estadoHttp).entity(java.util.Collections.singletonMap("mensaje", e.getMessage()))
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(java.util.Collections.singletonMap("mensaje", "Error al consultar los documentos: " + e.getMessage()))
                     .type(MediaType.APPLICATION_JSON).build();
         }
     }
