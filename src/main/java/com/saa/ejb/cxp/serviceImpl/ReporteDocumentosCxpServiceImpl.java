@@ -48,6 +48,11 @@ public class ReporteDocumentosCxpServiceImpl implements ReporteDocumentosCxpServ
 
     @Override
     public byte[] generar(Filtro filtro) throws Exception {
+        return exportar(filtro, filas(filtro));
+    }
+
+    @Override
+    public List<FilaDocumentoTercero> filas(Filtro filtro) throws Exception {
         System.out.println("ReporteDocumentosCxp: empresa " + filtro.idEmpresa + " | " + filtro.desde + " a " + filtro.hasta);
         List<Documento> documentos = new ArrayList<>();
         List<Long> facturas = new ArrayList<>();
@@ -112,7 +117,7 @@ public class ReporteDocumentosCxpServiceImpl implements ReporteDocumentosCxpServ
         if (filas.isEmpty()) {
             throw new ReporteError(404, "No hay documentos en el rango");
         }
-        return exportar(filtro, filas);
+        return filas;
     }
 
     private Map<String, Object> parametros(Filtro filtro) {

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import com.saa.ejb.cxp.service.dto.ConsultaDocumentosTercero;
 import com.saa.ejb.cxp.service.dto.FilaDocumentoTercero;
 import com.saa.ejb.cxp.util.DocumentosTerceroCalculo.Documento;
 import com.saa.ejb.cxp.util.DocumentosTerceroCalculo.Filtro;
@@ -129,6 +130,15 @@ public class DocumentosTerceroPruebas {
         verifica("en tramite se lista y no resta", "En trámite".equals(r.get(0).getMovTipo()) && r.get(0).getSaldo() == 40.0 && r.get(0).getMovAsiento() == null);
         verifica("anexo al final, solo lo pendiente, sin sumar", r.size() == 2 && r.get(1).getSeccion() == 2 && r.get(1).getSinAplicar() == 15.0
                 && r.get(1).getTotal() == null && r.get(1).getSaldo() == null);
+
+        // Consulta en pantalla: totales iguales a los del PDF (suma de la columna; el anexo solo aporta sinAplicar)
+        ConsultaDocumentosTercero c = ConsultaDocumentosTercero.de(filtro(null, null), r);
+        verifica("consulta: documentos sin contar el anexo", c.getDocumentos() == 1 && c.getFilas() == r);
+        verifica("consulta: totales", c.getTotales().getTotal() == 40.0 && c.getTotales().getSaldo() == 40.0 && c.getTotales().getPagado() == 0.0
+                && c.getTotales().getSinAplicar() == 15.0);
+        Filtro fc = filtro(null, null);
+        ConsultaDocumentosTercero cf = ConsultaDocumentosTercero.de(fc, r);
+        verifica("consulta: fechas yyyy-MM-dd", cf.getDesde().equals(fc.desde.toString()) && cf.getHasta().equals(fc.hasta.toString()) && cf.getCorte().equals(fc.corte.toString()) && cf.getCorte().matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"));
 
         // Parametros
         verifica("empresa obligatoria", error(null, "2026-01-01", "2026-02-01", null, null) == 400);

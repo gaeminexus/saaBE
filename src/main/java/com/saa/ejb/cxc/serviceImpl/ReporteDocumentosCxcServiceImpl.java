@@ -46,6 +46,11 @@ public class ReporteDocumentosCxcServiceImpl implements ReporteDocumentosCxcServ
 
     @Override
     public byte[] generar(Filtro filtro) throws Exception {
+        return exportar(filtro, filas(filtro));
+    }
+
+    @Override
+    public List<FilaDocumentoTercero> filas(Filtro filtro) throws Exception {
         System.out.println("ReporteDocumentosCxc: empresa " + filtro.idEmpresa + " | " + filtro.desde + " a " + filtro.hasta);
         // Misma regla de empresa y de venta vigente que /aplc/cartera.
         List<Object[]> ventas = filas("select x.id, x.numEstablecimiento, x.numPtoEmision, x.secuencial, x.fecha, x.total, x.vIVA, x.vIVA5, "
@@ -91,7 +96,7 @@ public class ReporteDocumentosCxcServiceImpl implements ReporteDocumentosCxcServ
         if (filas.isEmpty()) {
             throw new ReporteError(404, "No hay documentos en el rango");
         }
-        return exportar(filtro, filas);
+        return filas;
     }
 
     private static Map<String, Object> parametros(Filtro filtro, Object desde, Object hasta) {
