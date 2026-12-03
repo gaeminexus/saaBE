@@ -961,3 +961,8 @@ Detrás de `saa.crd.reglasOtorgamiento` (apagada por defecto). Solo lectura: cal
 - `documentos` lista los adjuntos obligatorios de la operación y de la condición del partícipe; `presente` = hay un adjunto activo de ese tipo; `cubiertoPorRequisito` solo para los dos documentos de la reestructuración (el requisito validado del mismo código los cubre mientras crédito no retire la transición).
 - Una fila activa de la tabla que el código no evalúa sale `NO_EVALUADA` («pendiente de definición de crédito»): el FE puede ocultarla o mostrarla en gris. `EXCEPCION_CAPACIDAD` no sale como regla (es un parámetro); solo aparece, `NO_CUMPLE`, cuando la cuota pasa del tope.
 - La excepción del Comité (`POST /slpr/excepcion/{id}`) con la propiedad encendida: la registra un usuario de CUALQUIER nivel Comité de cualquier regla activa, y se rechaza si `excedeTopeExcepcion`.
+
+## Descarga de adjuntos y usuario que ingresó
+
+- `GET /rest/slpr/adjuntosZip/{idSolicitud}`: `application/zip`, `attachment; filename="Solicitud_<id>_adjuntos.zip"`. Entran los adjuntos vigentes de ADJN con esa `idSolicitud`; cada entrada es `<tipo>_<nombre original>` (repetidos con `_2`, `_3`). Solo se leen archivos dentro de la carpeta de subida; lo que falte o quede fuera se lista en `FALTANTES.txt`. Sin adjuntos: 404 `ADJUNTOS_NO_ENCONTRADOS`; solicitud inexistente: 404 `SOLICITUD_NO_ENCONTRADA` (cuerpo `{exito, etapa, mensaje, error}`).
+- `usuarioRegistro` (login) viaja en la entidad de la solicitud (`getId`, `porEntidad`, `bandeja`, `selectByCriteria`), en `comite.solicitud.usuarioRegistro`, en cada fila de solicitud de la sesión de comité y en `resumen.pendientesMasViejas[].usuarioRegistro`.

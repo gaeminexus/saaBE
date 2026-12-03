@@ -1093,6 +1093,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             Pendiente p = new Pendiente();
             p.idSolicitud = s.getCodigo();
             p.idEntidad = s.getIdEntidad();
+            p.usuarioRegistro = s.getUsuarioRegistro();
             p.monto = s.getMontoSolicitado();
             p.fechaEnvio = s.getFechaEnvio();
             p.dias = s.getFechaEnvio() != null ? Duration.between(s.getFechaEnvio(), ahora).toDays() : 0L;

@@ -21,6 +21,8 @@ public final class SesionComiteDtos {
         public Long orden;
         public Long idSolicitud;
         public Long idEntidad;
+        /** Login (SCP.PJRQ) de quien ingresó la solicitud. */
+        public String usuarioRegistro;
         public String participe;
         public String identificacion;
         public String producto;

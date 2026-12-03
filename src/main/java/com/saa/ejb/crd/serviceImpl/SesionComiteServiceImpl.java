@@ -192,6 +192,7 @@ public class SesionComiteServiceImpl implements SesionComiteService {
         SolicitudPrestamo s = em.find(SolicitudPrestamo.class, a.getIdSolicitud());
         if (s != null) {
             f.idEntidad = s.getIdEntidad();
+            f.usuarioRegistro = s.getUsuarioRegistro();
             f.montoSolicitado = s.getMontoSolicitado();
             f.plazo = s.getPlazo();
             f.valorCuota = s.getValorCuota();

@@ -99,6 +99,8 @@ public final class SolicitudDtos {
     public static class Pendiente {
         public Long idSolicitud;
         public Long idEntidad;
+        /** Login (SCP.PJRQ) de quien ingresó la solicitud. */
+        public String usuarioRegistro;
         public Double monto;
         public LocalDateTime fechaEnvio;
         public long dias;
