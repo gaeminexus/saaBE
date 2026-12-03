@@ -120,6 +120,9 @@ public interface FileService {
      */
     boolean validarTamaño(long fileSize) throws Throwable;
 
+    /** La carpeta raíz de subida (saa.upload.dir, o la de respaldo según el entorno). */
+    String directorioBase();
+
     /**
      * Genera un nombre único para el archivo
      *

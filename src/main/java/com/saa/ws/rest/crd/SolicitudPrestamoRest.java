@@ -6,9 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.saa.basico.ejb.FileService;
 import com.saa.basico.util.DatosBusqueda;
 import com.saa.basico.util.UsuarioInvalidoException;
 import com.saa.ejb.crd.service.SolicitudPrestamoService;
+import com.saa.ejb.crd.service.ZipAdjuntos;
 import com.saa.ejb.crd.service.dto.SolicitudDtos.AccionSolicitud;
 import com.saa.model.crd.GarantePrestamo;
 import com.saa.model.crd.SolicitudPrestamo;
@@ -25,6 +27,7 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.StreamingOutput;
 
 /**
  * Módulo de solicitudes (CRD.SLPR, DISENO-MODULO-SOLICITUDES.md). Detrás de {@code saa.crd.solicitudesSeparadas}: apagada,
@@ -36,13 +39,16 @@ import jakarta.ws.rs.core.Response;
 public class SolicitudPrestamoRest {
 
     private static final int HTTP_REGLA_DE_NEGOCIO = 422;
-    private static final List<String> CODIGOS_404 = Arrays.asList("SOLICITUD_NO_ENCONTRADA");
+    private static final List<String> CODIGOS_404 = Arrays.asList("SOLICITUD_NO_ENCONTRADA", "ADJUNTOS_NO_ENCONTRADOS");
     private static final List<String> CODIGOS_409 = Arrays.asList("SOLICITUDES_NO_HABILITADAS", "TRANSICION_INVALIDA", "SOLICITUD_NO_EDITABLE",
         "TABLA_DIFIERE_DE_SIMULADA", "INTERES_MORA_PENDIENTE", "USAR_SOLICITUDES", "ESTADO_NO_PERMITE");
     private static final List<String> CODIGOS_400 = Arrays.asList("PARAMETRO_INVALIDO");
 
     @EJB
     private SolicitudPrestamoService solicitudService;
+
+    @EJB
+    private FileService fileService;
 
     public SolicitudPrestamoRest() {
     }
@@ -236,6 +242,26 @@ public class SolicitudPrestamoRest {
     public Response seguimiento(@PathParam("id") Long id) {
         System.out.println("LLEGA AL SERVICIO GET - SLPR seguimiento: " + id);
         return ejecutar(() -> solicitudService.seguimiento(id), Response.Status.OK);
+    }
+
+    /** Todos los adjuntos vigentes de la solicitud en un ZIP, escrito al vuelo. */
+    @GET
+    @Path("/adjuntosZip/{id}")
+    @Produces({ "application/zip", MediaType.APPLICATION_JSON })
+    public Response adjuntosZip(@PathParam("id") Long id) {
+        System.out.println("LLEGA AL SERVICIO GET - SLPR adjuntosZip: " + id);
+        try {
+            List<ZipAdjuntos.Item> items = solicitudService.adjuntosParaZip(id);
+            String raiz = fileService.directorioBase();
+            StreamingOutput zip = salida -> ZipAdjuntos.escribir(salida, raiz, items);
+            return Response.ok(zip).type("application/zip")
+                .header("Content-Disposition", "attachment; filename=\"Solicitud_" + id + "_adjuntos.zip\"").build();
+        } catch (Throwable e) {
+            // Los errores salen en JSON con el mismo cuerpo que el resto de /slpr.
+            return ejecutar(() -> {
+                throw e;
+            }, Response.Status.OK);
+        }
     }
 
     @GET

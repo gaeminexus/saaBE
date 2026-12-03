@@ -95,6 +95,9 @@ public interface SolicitudPrestamoService extends EntityService<SolicitudPrestam
 
     List<SolicitudEvento> seguimiento(Long idSolicitud) throws Throwable;
 
+    /** Los adjuntos vigentes de la solicitud, como entradas para el ZIP. Lanza ADJUNTOS_NO_ENCONTRADOS si no hay ninguno. */
+    List<ZipAdjuntos.Item> adjuntosParaZip(Long idSolicitud) throws Throwable;
+
     /** Dashboard: conteos por estado, montos y tiempos desde SLEV, en [desde, hasta]. */
     ResumenSolicitudes resumen(LocalDate desde, LocalDate hasta, Long idFilial, Long idProducto) throws Throwable;
 

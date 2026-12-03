@@ -960,6 +960,23 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
     }
 
     @Override
+    public List<com.saa.ejb.crd.service.ZipAdjuntos.Item> adjuntosParaZip(Long idSolicitud) throws Throwable {
+        exigeActiva();
+        cargar(idSolicitud);
+        List<com.saa.ejb.crd.service.ZipAdjuntos.Item> items = new ArrayList<com.saa.ejb.crd.service.ZipAdjuntos.Item>();
+        for (Adjunto a : solicitudDao.selectAdjuntos(idSolicitud)) {
+            if (a.getEstado() == null || a.getEstado() == Estado.ACTIVO) {
+                items.add(new com.saa.ejb.crd.service.ZipAdjuntos.Item(a.getTipoAdjunto() != null ? a.getTipoAdjunto().getNombre() : null,
+                    a.getNombreArchivo(), a.getUrlArchivo()));
+            }
+        }
+        if (items.isEmpty()) {
+            throw new IncomeException("ADJUNTOS_NO_ENCONTRADOS: la solicitud " + idSolicitud + " no tiene adjuntos para descargar");
+        }
+        return items;
+    }
+
+    @Override
     public EstadoAprobacionPrestamo estadoAprobacion(Long idSolicitud, Long idUsuario) throws Throwable {
         exigeActiva();
         SolicitudPrestamo s = cargar(idSolicitud);

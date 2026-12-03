@@ -113,6 +113,11 @@ public class FileServiceImpl implements FileService {
     }
 
     @Override
+    public String directorioBase() {
+        return getBaseUploadDirectory();
+    }
+
+    @Override
     public String uploadFile(InputStream inputStream, String fileName) throws Throwable {
         return uploadFileToPath(inputStream, fileName, DEFAULT_UPLOAD_DIR);
     }
