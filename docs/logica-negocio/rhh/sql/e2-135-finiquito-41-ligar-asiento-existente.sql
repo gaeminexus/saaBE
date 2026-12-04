@@ -77,7 +77,7 @@ SELECT n.PLNNCNTA, n.PLNNNMBR, SUM(d.DTASDBEE) AS DEBE, SUM(d.DTASHBRR) AS HABER
 --    linea 70 es igual al neto del finiquito (al centavo).
 -- ---------------------------------------------------------------------
 DECLARE
-    v_asiento  NUMBER := NULL;   -- <- ASNTCDGO elegido en 0c
+    v_asiento  NUMBER := 31079;  -- <- ASNTCDGO del asiento de contabilidad (13/11/2026)
     v_estado   NUMBER;
     v_ligado   NUMBER;
     v_neto     NUMBER;
@@ -117,9 +117,18 @@ BEGIN
       JOIN CNT.DTAS d ON d.PLNNCDGO = l.PLNNCDGO
      WHERE d.ASNTCDGO = v_asiento;
     IF v_haber <> v_neto THEN
-        RAISE_APPLICATION_ERROR(-20006, 'El HABER del asiento en liquidaciones por pagar no es igual al neto del'
-            || ' finiquito (diferencia ' || TO_CHAR(v_haber - v_neto) || '). Cuadrar el finiquito en pantalla'
-            || ' (ajuste con motivo) antes de ligarlo. No se toca nada.');
+        -- Contabilidad puede haber pagado el neto en el MISMO asiento (haber directo a
+        -- bancos, sin pasar por liquidaciones por pagar). Se acepta si alguna linea del
+        -- asiento tiene un HABER igual al neto.
+        SELECT COUNT(*) INTO v_otros FROM CNT.DTAS
+         WHERE ASNTCDGO = v_asiento AND ROUND(NVL(DTASHBRR, 0), 2) = v_neto;
+        IF v_otros = 0 THEN
+            RAISE_APPLICATION_ERROR(-20006, 'Ninguna linea del asiento tiene un HABER igual al neto del finiquito'
+                || ' (ni en liquidaciones por pagar ni en otra cuenta). Cuadrar el finiquito en pantalla'
+                || ' (ajuste con motivo) antes de ligarlo. No se toca nada.');
+        END IF;
+        DBMS_OUTPUT.PUT_LINE('Aviso: el neto se pago en el mismo asiento (haber en otra cuenta, p. ej. bancos).'
+            || ' Correr despues el bloque B con la fecha del asiento.');
     END IF;
 
     UPDATE RHH.LQDC SET ASNTCDGO = v_asiento WHERE LQDCCDGO = 41;
@@ -143,7 +152,7 @@ END;
 --    Tesoreria (necesita el producto de pago, bloque C del e2-133).
 -- ---------------------------------------------------------------------
 DECLARE
-    v_fecha_pago DATE := NULL;   -- <- fecha del pago, p. ej. DATE '2026-11-28'
+    v_fecha_pago DATE := DATE '2026-11-13';   -- <- fecha del pago (asiento 31079, haber a bancos)
     v_estado     NUMBER;
     v_asiento    NUMBER;
 BEGIN
