@@ -4025,6 +4025,10 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
 
         System.out.println("Revirtiendo tipo=" + tipo + " idDoc=" + idDocBD);
 
+        // ── Filas que sobreviven y apuntan al documento ────────────────────────
+        // Va ANTES de cualquier escritura: lo que no se puede borrar se dice con un mensaje y no con un ORA-02292.
+        validarSinHistorialQueImpideBorrar(tipo, idDocBD);
+
         // ── Eliminar las aplicaciones de pago que generó este documento ────────
         // Se hace ANTES de borrar el documento para no chocar con las FK. El
         // servicio marca la aplicación como reversada (para que el trigger
@@ -4046,6 +4050,15 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                         + " pago(s) o abono(s) aplicados. Reverse primero esos pagos "
                         + "(retenciones, notas, anticipos o transferencias) antes de revertir "
                         + "el documento.");
+            }
+
+            // Las reversadas siguen en PGS.APLP apuntando a la factura (son historial, pueden tener su asiento de
+            // reverso): no se borran, así que la factura tampoco se puede borrar. Aquí ya no queda ninguna activa.
+            java.util.List<com.saa.model.cxp.AplicacionPagoCxp> reversadas =
+                    aplicacionPagoCxpService.consultarPorFactura(idDocBD, false);
+            if (reversadas != null && !reversadas.isEmpty()) {
+                throw errorAplicacionesReversadas("la factura de compra",
+                        reversadas.stream().map(a -> a.getTipoDocPago()).collect(java.util.stream.Collectors.toList()));
             }
 
             // ── Las dos FK que faltaban, y que se tratan distinto a propósito ──────
@@ -4078,10 +4091,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 throw new com.saa.basico.util.IncomeException(
                         "No se puede revertir: la factura tiene " + pagos.size() + " pago(s) programado(s) "
                         + "asociado(s) [" + ids + "]. Anular un pago no borra su registro, así que la "
-                        + "factura no se puede eliminar. Según lo que necesite hacer: para dejar la "
-                        + "factura anulada use la ANULACIÓN del documento; para rehacer el asiento con "
-                        + "las cuentas corregidas use ANULAR CONTABILIDAD y luego RECONTABILIZAR. "
-                        + "La reversión sólo aplica a documentos sin movimiento.");
+                        + "factura no se puede eliminar. " + SALIDAS_SIN_REVERSION);
             }
 
             int desvinculados = em.createQuery(
@@ -4134,6 +4144,102 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 break;
             default:
                 throw new Exception("Tipo de tabla destino no reconocido para reversión: " + tipo);
+        }
+    }
+
+    /** Qué hacer cuando un documento ya no se puede eliminar porque algo sigue apuntando a él. */
+    private static final String SALIDAS_SIN_REVERSION = "Según lo que necesite hacer: para dejar el documento anulado "
+            + "use la ANULACIÓN del documento; para rehacer el asiento con las cuentas corregidas use ANULAR "
+            + "CONTABILIDAD y luego RECONTABILIZAR. La reversión sólo aplica a documentos sin movimiento.";
+
+    /**
+     * Rechaza la reversión cuando quedan filas que la reversión no borra y que apuntan al documento. La factura de
+     * compra tiene sus propias guardas en {@link #revertirRegistrosBD}. En notas y retenciones las aplicaciones
+     * ACTIVAS sí las elimina la reversión; las demás quedan.
+     */
+    private void validarSinHistorialQueImpideBorrar(String tipo, Long idDocBD) throws Throwable {
+        switch (tipo) {
+            case "NOTA_CREDITO_COMPRA": {
+                rechazarSiHayReversadas("la nota de crédito", "AplicacionPagoCxp", "notaCredito", idDocBD);
+                long lineas = ((Number) em.createQuery(
+                        "select count(d) from DetalleDevolucionAnticipo d where d.notaCredito.id = :id")
+                        .setParameter("id", idDocBD).getSingleResult()).longValue();
+                if (lineas > 0) {
+                    throw new com.saa.basico.util.IncomeException("No se puede revertir: la nota de crédito consta en "
+                            + lineas + " línea(s) de devolución de anticipos, así que no se puede eliminar. "
+                            + SALIDAS_SIN_REVERSION);
+                }
+                break;
+            }
+            case "NOTA_DEBITO_COMPRA":
+                rechazarSiHayReversadas("la nota de débito", "AplicacionPagoCxp", "notaDebito", idDocBD);
+                break;
+            case "RETENCION_COMPRA":
+                rechazarSiHayReversadas("la retención", "AplicacionPagoCxc", "retencion", idDocBD);
+                break;
+            case "RETENCION_COMPRA_V2":
+                rechazarSiHayReversadas("la retención", "AplicacionPagoCxc", "retencionV2", idDocBD);
+                break;
+            case "LIQUIDACION_COMPRA_COMPRA": {
+                // La reversión no elimina aplicaciones de una liquidación: cualquiera, activa o no, bloquea.
+                java.util.List<com.saa.model.cxp.AplicacionPagoCxp> aplicaciones =
+                        aplicacionPagoCxpService.consultarPorLiquidacion(idDocBD, true);
+                if (aplicaciones != null && !aplicaciones.isEmpty()) {
+                    throw new com.saa.basico.util.IncomeException("La liquidación de compra tiene " + aplicaciones.size()
+                            + " pago(s) o abono(s) aplicados. Reverse primero esos pagos antes de revertir el documento.");
+                }
+                aplicaciones = aplicacionPagoCxpService.consultarPorLiquidacion(idDocBD, false);
+                if (aplicaciones != null && !aplicaciones.isEmpty()) {
+                    throw errorAplicacionesReversadas("la liquidación de compra",
+                            aplicaciones.stream().map(a -> a.getTipoDocPago()).collect(java.util.stream.Collectors.toList()));
+                }
+                long pagos = ((Number) em.createQuery(
+                        "select count(p) from PagoProgramado p where p.liquidacionCompra.id = :id")
+                        .setParameter("id", idDocBD).getSingleResult()).longValue();
+                if (pagos > 0) {
+                    throw new com.saa.basico.util.IncomeException("No se puede revertir: la liquidación de compra tiene "
+                            + pagos + " pago(s) programado(s) asociado(s). Anular un pago no borra su registro, así que "
+                            + "la liquidación no se puede eliminar. " + SALIDAS_SIN_REVERSION);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    private void rechazarSiHayReversadas(String documento, String entidad, String campo, Long idDocBD) throws Throwable {
+        java.util.List<?> tipos = em.createQuery("select a.tipoDocPago from " + entidad + " a where a." + campo
+                + ".id = :id and (a.estado is null or a.estado <> " + com.saa.rubros.EstadoAplicacionPago.ACTIVO + ")")
+                .setParameter("id", idDocBD).getResultList();
+        if (tipos != null && !tipos.isEmpty()) {
+            throw errorAplicacionesReversadas(documento,
+                    tipos.stream().map(t -> (Long) t).collect(java.util.stream.Collectors.toList()));
+        }
+    }
+
+    /** Mensaje con cuántas aplicaciones reversadas hay y de qué tipo (rubro TipoDocPagoAplicacion). */
+    private com.saa.basico.util.IncomeException errorAplicacionesReversadas(String documento, java.util.List<Long> tipos) {
+        java.util.Map<String, Integer> porTipo = new java.util.LinkedHashMap<>();
+        for (Long tipo : tipos) {
+            porTipo.merge(nombreTipoAplicacion(tipo), 1, Integer::sum);
+        }
+        String detalle = porTipo.entrySet().stream().map(e -> e.getValue() + " de " + e.getKey())
+                .collect(java.util.stream.Collectors.joining(", "));
+        return new com.saa.basico.util.IncomeException("No se puede revertir: " + documento + " tiene " + tipos.size()
+                + " aplicación(es) reversada(s) (" + detalle + "). Reversar una aplicación no borra su registro, así que "
+                + documento + " no se puede eliminar. " + SALIDAS_SIN_REVERSION);
+    }
+
+    private static String nombreTipoAplicacion(Long tipo) {
+        switch (tipo != null ? tipo.intValue() : 0) {
+            case com.saa.rubros.TipoDocPagoAplicacion.COBRO_DIRECTO: return "pago o cobro directo";
+            case com.saa.rubros.TipoDocPagoAplicacion.NOTA_CREDITO:  return "nota de crédito";
+            case com.saa.rubros.TipoDocPagoAplicacion.RETENCION:     return "retención";
+            case com.saa.rubros.TipoDocPagoAplicacion.ANTICIPO:      return "anticipo";
+            case com.saa.rubros.TipoDocPagoAplicacion.NOTA_DEBITO:   return "nota de débito";
+            case com.saa.rubros.TipoDocPagoAplicacion.CAJA_CHICA:    return "caja chica";
+            default:                                                 return "tipo no identificado";
         }
     }
 
