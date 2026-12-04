@@ -94,6 +94,37 @@ en ningún momento — sólo cambia el asiento.
 - `asiento` puede venir **null** aunque `exito` sea `true`, si el asiento se generó sin número
   alterno. No usarlo para decidir si la operación salió bien: para eso está `exito`.
 
+### `POST /carga-documentos/recontabilizarComo/{idDocumentoCxp}` (2026-12-04)
+
+Igual que `recontabilizar`, pero antes pone o quita la marca de intermediario de la factura. Va en
+lugar del paso 4 del caso B.
+
+```jsonc
+// Request
+{ "idUsuario": 1, "esIntermediario": true, "idProductoIntermediario": 10 }
+// quitar la marca:  { "idUsuario": 1, "esIntermediario": false }
+
+// 200
+{
+  "exito": true,
+  "idDocumentoCxp": 812,
+  "estadoDocumento": 3,
+  "asiento": "CXP-2026-08-0117",
+  "esIntermediario": true,
+  "idProductoIntermediario": 10,          // null al quitar la marca
+  "mensaje": "Documento recontabilizado correctamente."
+}
+```
+
+- `idUsuario` y `esIntermediario` son obligatorios; `idProductoIntermediario`, si `esIntermediario`.
+- **409** `{ "error": ... }`: usuario inválido; documento que no está en `XML_CARGADO(2)` o no es
+  `FACTURA_COMPRA`; producto sin grupo o sin cuenta (el texto empieza con `INTERMEDIARIO_...:`); o el
+  asiento no se puede generar.
+- **Todo o nada:** si falla, la marca no cambia y el documento sigue en `XML_CARGADO(2)`.
+- No toca pagos, aplicaciones ni la marca de seguros. No rehace el asiento de una NC ya
+  contabilizada contra esa factura.
+- Una factura de intermediario **no entra en el ATS** (ítem 13, `GeneradorAtsServiceImpl`) ni en el cuadre SRI.
+
 ### `POST /carga-documentos/anularDocumento/{idDocumentoCxp}`
 
 ```jsonc

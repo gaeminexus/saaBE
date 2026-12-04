@@ -64,8 +64,6 @@ public interface ProcesoCargaDocumentosService {
      * @param esSeguro         true si el documento es de seguros (default false si null)
      * @param idDocumentoSeguro CRD.POSG.POSGCDGO a enlazar; null si todavía no se conoce (lo
      *                          enlaza crédito después con {@code enlazar})
-     * @throws com.saa.basico.util.IncomeException si esSeguro=true y el documento ya viene
-     *         marcado de intermediario (no pueden ser las dos cosas)
      */
     Map<String, Object> cargarXmlYRegistrar(Long idDocumentoCxp, String contenidoXml,
                                              String pathDestino, Long idEmpresa, Long idUsuario,
@@ -164,8 +162,6 @@ public interface ProcesoCargaDocumentosService {
      * @param esSeguro          true si el documento es de seguros (default false si null)
      * @param idDocumentoSeguro CRD.POSG.POSGCDGO a enlazar si ya se conoce; normalmente null acá
      *                          (se enlaza después con {@code DocumentoSeguroCxpService.enlazar})
-     * @throws com.saa.basico.util.IncomeException si esSeguro (o la marca de la DCXP) coincide
-     *         con esIntermediario=true: «Un documento de seguros no puede ser de intermediario.»
      */
     Map<String, Object> registrarDocumentoBD(Long idDocumentoCxp, Long idEmpresa, Long idUsuario,
                                               Boolean esIntermediario, Long idProductoIntermediario,
@@ -259,6 +255,18 @@ public interface ProcesoCargaDocumentosService {
      *         es una factura de compra, o si el asiento no se puede generar
      */
     Map<String, Object> recontabilizarDocumento(Long idDocumentoCxp, Long idUsuario) throws Throwable;
+
+    /**
+     * CASO B, PASO 2 con cambio de marca: pone o quita la marca de intermediario de la factura (FCTCESIN/FCTCPRIN) y
+     * la recontabiliza en la misma transacción. No toca pagos, aplicaciones ni la marca de seguros.
+     *
+     * @param esIntermediario         obligatorio: true marca la factura, false le quita la marca
+     * @param idProductoIntermediario producto cuya cuenta de grupo va al DEBE; obligatorio si esIntermediario
+     * @throws com.saa.basico.util.IncomeException usuario inválido, estado distinto de XML_CARGADO(2), no es factura
+     *         de compra, producto sin grupo o cuenta, o el asiento no se puede generar. Nada queda grabado.
+     */
+    Map<String, Object> recontabilizarComo(Long idDocumentoCxp, Boolean esIntermediario, Long idProductoIntermediario,
+            Long idUsuario) throws Throwable;
 
     /**
      * CASO A, paso final — marca el documento como {@code ANULADO(7)}.

@@ -1285,16 +1285,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
 
-        if (doc.getEstadoDocumento() == null || doc.getEstadoDocumento() != ESTADO_XML_CARGADO)
-            throw new com.saa.basico.util.IncomeException(
-                    "Solo se puede recontabilizar un documento con la contabilidad anulada "
-                    + "(estado XML_CARGADO, 2). Estado actual: " + doc.getEstadoDocumento()
-                    + ". Use primero Anular contabilidad.");
-
-        if (!"FACTURA_COMPRA".equals(doc.getTipoTablaDestino()))
-            throw new com.saa.basico.util.IncomeException(
-                    "La recontabilización sólo está implementada para facturas de compra. "
-                    + "Tipo de este documento: " + doc.getTipoTablaDestino());
+        validarRecontabilizable(doc);
 
         Long idDocBD = doc.getIdDocumentoBD();
         FacturaCompra fc = em.find(FacturaCompra.class, idDocBD);
@@ -1337,6 +1328,93 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         resultado.put("asiento", asiento != null ? asiento.getNumeroAlterno() : null);
         resultado.put("mensaje", "Documento recontabilizado correctamente.");
         return resultado;
+    }
+
+    /** Condiciones para contabilizar una factura como de intermediario: producto, grupo y cuenta contable. Vacía = se puede. */
+    private List<Map<String, Object>> bloqueantesProductoIntermediario(Long idProductoIntermediario) {
+        List<Map<String, Object>> bloqueantes = new ArrayList<>();
+        if (idProductoIntermediario == null) {
+            bloqueantes.add(bloqueanteIntermediario("INTERMEDIARIO_SIN_PRODUCTO",
+                    "Una factura de intermediario necesita el producto al que se contabiliza."));
+            return bloqueantes;
+        }
+        ProductoPago producto = em.find(ProductoPago.class, idProductoIntermediario);
+        if (producto == null) {
+            bloqueantes.add(bloqueanteIntermediario("INTERMEDIARIO_PRODUCTO_INEXISTENTE",
+                    "Producto ID " + idProductoIntermediario + " no encontrado en BD."));
+        } else if (producto.getGrupoProducto() == null) {
+            bloqueantes.add(bloqueanteIntermediario("INTERMEDIARIO_SIN_GRUPO", "Producto '" + producto.getNombre()
+                    + "' no tiene grupo asignado. Clasifíquelo antes de registrar la factura de intermediario."));
+        } else if (producto.getGrupoProducto().getPlanCuenta() == null) {
+            bloqueantes.add(bloqueanteIntermediario("INTERMEDIARIO_SIN_CUENTA_CONTABLE", "GrupoProductoPago '"
+                    + producto.getGrupoProducto().getNombre() + "' (producto: '" + producto.getNombre()
+                    + "') no tiene cuenta contable."));
+        }
+        return bloqueantes;
+    }
+
+    private static Map<String, Object> bloqueanteIntermediario(String tipo, String detalle) {
+        Map<String, Object> b = new HashMap<>();
+        b.put("tipo", tipo);
+        b.put("detalle", detalle);
+        return b;
+    }
+
+    /** Cambia la marca de intermediario de una factura descontabilizada y la recontabiliza, todo o nada. */
+    @Override
+    public Map<String, Object> recontabilizarComo(Long idDocumentoCxp, Boolean esIntermediario,
+            Long idProductoIntermediario, Long idUsuario) throws Throwable {
+
+        System.out.println("=== recontabilizarComo idDocumentoCxp=" + idDocumentoCxp
+                + " esIntermediario=" + esIntermediario + " producto=" + idProductoIntermediario);
+
+        // U-3: lo primero, el usuario existe.
+        nombreUsuarioObligatorio(idUsuario);
+        if (esIntermediario == null) {
+            // Sin el dato no se asume "apagar": quitaría la marca sin que nadie lo pida.
+            throw new com.saa.basico.util.IncomeException("Debe indicar esIntermediario (true o false).");
+        }
+
+        DocumentoCxp doc = documentoCxpDaoService.selectById(idDocumentoCxp,
+                NombreEntidadesCompra.DOCUMENTO_CXP);
+        if (doc == null)
+            throw new com.saa.basico.util.IncomeException("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        validarRecontabilizable(doc);
+
+        if (esIntermediario) {
+            List<Map<String, Object>> bloqueantes = bloqueantesProductoIntermediario(idProductoIntermediario);
+            if (!bloqueantes.isEmpty()) {
+                throw new com.saa.basico.util.IncomeException(bloqueantes.get(0).get("tipo") + ": "
+                        + bloqueantes.get(0).get("detalle"));
+            }
+        }
+
+        FacturaCompra fc = em.find(FacturaCompra.class, doc.getIdDocumentoBD());
+        if (fc == null)
+            throw new com.saa.basico.util.IncomeException("La factura " + doc.getIdDocumentoBD() + " ya no existe.");
+        fc.setEsIntermediario(esIntermediario ? 1L : 0L);
+        fc.setIdProductoIntermediario(esIntermediario ? idProductoIntermediario : null);
+        facturaCompraDaoService.save(fc, fc.getId());
+
+        // Misma transacción: si el asiento falla, IncomeException hace rollback y la marca tampoco queda.
+        Map<String, Object> resultado = recontabilizarDocumento(idDocumentoCxp, idUsuario);
+        resultado.put("esIntermediario", esIntermediario);
+        resultado.put("idProductoIntermediario", fc.getIdProductoIntermediario());
+        return resultado;
+    }
+
+    /** Solo se recontabiliza una factura de compra con la contabilidad anulada. */
+    private void validarRecontabilizable(DocumentoCxp doc) {
+        if (doc.getEstadoDocumento() == null || doc.getEstadoDocumento() != ESTADO_XML_CARGADO)
+            throw new com.saa.basico.util.IncomeException(
+                    "Solo se puede recontabilizar un documento con la contabilidad anulada "
+                    + "(estado XML_CARGADO, 2). Estado actual: " + doc.getEstadoDocumento()
+                    + ". Use primero Anular contabilidad.");
+
+        if (!"FACTURA_COMPRA".equals(doc.getTipoTablaDestino()))
+            throw new com.saa.basico.util.IncomeException(
+                    "La recontabilización sólo está implementada para facturas de compra. "
+                    + "Tipo de este documento: " + doc.getTipoTablaDestino());
     }
 
     /** Lote #21: ningun camino de registro acepta un documento «No aceptado»: hay que revertir la marca primero. */
@@ -1770,13 +1848,6 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                                                         boolean esIntermediario, Long idProductoIntermediario,
                                                         boolean esSeguro, Long idDocumentoSeguro)
             throws Throwable {
-        // D6 (API-DOCUMENTOS-SEGUROS-CXP.md §4): las dos marcas son excluyentes. Antes de crear
-        // nada -- mismo criterio que el bloqueante de intermediario de abajo.
-        if (esSeguro && esIntermediario) {
-            throw new com.saa.basico.util.IncomeException(
-                    "Un documento de seguros no puede ser de intermediario.");
-        }
-
         Document xmlDoc = parsearXmlComprobante(xmlContent);
         Empresa empresa = em.find(Empresa.class, idEmpresa);
         Usuario usuario = em.find(Usuario.class, idUsuario);
@@ -1794,38 +1865,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         // directamente. Corregido tras el hallazgo del 2026-09-02: la primera
         // versión de este bloque lanzaba IncomeException.
         if (esIntermediario) {
-            List<Map<String, Object>> bloqueantesIntermediario = new ArrayList<>();
-            if (idProductoIntermediario == null) {
-                Map<String, Object> b = new HashMap<>();
-                b.put("tipo", "INTERMEDIARIO_SIN_PRODUCTO");
-                b.put("detalle", "Una factura de intermediario necesita el producto al que se contabiliza.");
-                bloqueantesIntermediario.add(b);
-            } else {
-                ProductoPago productoIntermediario = em.find(ProductoPago.class, idProductoIntermediario);
-                if (productoIntermediario == null) {
-                    Map<String, Object> b = new HashMap<>();
-                    b.put("tipo", "INTERMEDIARIO_PRODUCTO_INEXISTENTE");
-                    b.put("detalle", "Producto ID " + idProductoIntermediario + " no encontrado en BD.");
-                    bloqueantesIntermediario.add(b);
-                } else {
-                    GrupoProductoPago grupoIntermediario = productoIntermediario.getGrupoProducto();
-                    if (grupoIntermediario == null) {
-                        Map<String, Object> b = new HashMap<>();
-                        b.put("tipo", "INTERMEDIARIO_SIN_GRUPO");
-                        b.put("detalle", "Producto '" + productoIntermediario.getNombre()
-                                + "' no tiene grupo asignado. Clasifíquelo antes de registrar la "
-                                + "factura de intermediario.");
-                        bloqueantesIntermediario.add(b);
-                    } else if (grupoIntermediario.getPlanCuenta() == null) {
-                        Map<String, Object> b = new HashMap<>();
-                        b.put("tipo", "INTERMEDIARIO_SIN_CUENTA_CONTABLE");
-                        b.put("detalle", "GrupoProductoPago '" + grupoIntermediario.getNombre()
-                                + "' (producto: '" + productoIntermediario.getNombre()
-                                + "') no tiene cuenta contable.");
-                        bloqueantesIntermediario.add(b);
-                    }
-                }
-            }
+            List<Map<String, Object>> bloqueantesIntermediario = bloqueantesProductoIntermediario(idProductoIntermediario);
             if (!bloqueantesIntermediario.isEmpty()) {
                 System.out.println("⚠ Registro de FacturaCompra (intermediario) detenido. Bloqueantes: "
                         + bloqueantesIntermediario);
