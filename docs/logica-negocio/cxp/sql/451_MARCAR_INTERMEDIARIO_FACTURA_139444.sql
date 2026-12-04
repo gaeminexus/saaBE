@@ -12,8 +12,8 @@
 --   HABER = CxP del proveedor. Sin IVA ni una linea por grupo.
 --
 -- COMO CORRERLO (DBeaver, auto-commit encendido):
---   Bloque 0 (solo lectura) -> revisar 0.1 a 0.4 -> elegir el producto en 0.5 -> escribir su ID en
---   v_producto del Bloque 1 -> Bloque 1 con Alt+X -> Bloque 2 (control) -> pantalla: Anular contabilidad
+--   Bloque 0 (solo lectura) -> revisar 0.1 a 0.4 -> producto ya elegido (850) en
+--   v_producto del Bloque 1 -> Bloque 1 seleccionado entero con Ctrl+Enter -> Bloque 2 (control) -> pantalla: Anular contabilidad
 --   -> Recontabilizar -> Bloque 3 (control del asiento nuevo).
 -- =====================================================================================================
 
@@ -59,10 +59,12 @@ SELECT p.ID AS ID_PRODUCTO, p.NOMBRE AS PRODUCTO, g.GRPPNMBR AS GRUPO, c.PLNNCNT
  ORDER BY g.GRPPNMBR, p.NOMBRE;
 
 
--- BLOQUE 1 - MARCA (Alt+X). Escribir el ID_PRODUCTO elegido en v_producto antes de correrlo.
-
+-- BLOQUE 1 - MARCA. Producto 850 (Seguro de Incendio, grupo 28, cuenta 1.4.90.15.02), elegido el 2026-12-04.
+-- Seleccionar TODO desde DECLARE hasta END; (incluido) y ejecutar con Ctrl+Enter, como UNA sola sentencia.
+-- El bloque no tiene lineas en blanco a proposito: DBeaver corta la sentencia en una linea en blanco
+-- (eso causo el ORA-00905 en la primera corrida; no se cambio nada).
 DECLARE
-    v_producto  NUMBER := NULL;   -- <<< escribir aqui el ID_PRODUCTO de 0.5
+    v_producto  NUMBER := 850;   -- Seguro de Incendio (grupo 28 -> 1.4.90.15.02)
     v_factura   NUMBER;
     v_apuntada  NUMBER;
     v_cuenta    NUMBER;
@@ -71,19 +73,16 @@ BEGIN
     IF v_producto IS NULL THEN
         RAISE_APPLICATION_ERROR(-20451, 'Falta escribir el ID del producto en v_producto. No se cambio nada.');
     END IF;
-
     SELECT f.ID INTO v_factura
       FROM PGS.FCTC f
      WHERE f.NUMESTABLECIMIENTO = '002' AND f.NUMPTOEMISION = '002' AND f.SECUENCIAL LIKE '%139444'
        AND NVL(f.FCTCESIN, 0) = 0 AND NVL(f.FCTCESSG, 0) = 0;
-
     SELECT d.DCXPIDBD INTO v_apuntada
       FROM PGS.DCXP d
      WHERE d.DCXPSRCM LIKE '%139444%' AND d.DCXPTBTD = 'FACTURA_COMPRA';
     IF v_apuntada IS NULL OR v_apuntada <> v_factura THEN
         RAISE_APPLICATION_ERROR(-20451, 'El documento cargado no apunta a esta factura. No se cambio nada.');
     END IF;
-
     SELECT COUNT(*) INTO v_cuenta
       FROM PGS.PRDP p
       JOIN PGS.GRPP g ON g.GRPPCDGO = p.GRUPOPRODUCTO
@@ -92,7 +91,6 @@ BEGIN
     IF v_cuenta <> 1 THEN
         RAISE_APPLICATION_ERROR(-20451, 'El producto no existe o no tiene grupo con cuenta contable. No se cambio nada.');
     END IF;
-
     UPDATE PGS.FCTC
        SET FCTCESIN = 1,
            FCTCPRIN = v_producto
