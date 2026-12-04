@@ -17,13 +17,19 @@
 --      acta SUT». El neto tiene que ser EXACTAMENTE el del acta.
 --   3. Pantalla: APROBAR. Aprobar NO contabiliza.
 --   4. ⛔ NO pulsar «Contabilizar»: generaria un SEGUNDO asiento.
---      ⛔ NO pulsar «Ejecutar salida»: el contrato ya esta CERRADO.
 --   5. Este script: bloque 0 para ubicar el asiento de contabilidad, y bloque A
---      para ligarlo al finiquito. El bloque B, solo si ya se le pago fuera del
---      boton «Pagar finiquito».
+--      para ligarlo al finiquito.
+--   6. Pantalla: «Ejecutar salida». No genera asiento; escribe los acumulados
+--      del finiquito (RDEP), pone la fecha de terminacion al contrato, cancela
+--      los descuentos recurrentes y caduca las vacaciones. Crea un aviso de
+--      salida para la planilla del IESS: descartarlo si ya se reporto a mano.
+--      Con la salida ejecutada, el bloque C sobra (la salida ya cancela los
+--      descuentos); el bloque C queda solo para cuando no se ejecute la salida.
+--   7. El bloque B, solo si ya se le pago fuera del boton «Pagar finiquito».
 --
 -- COMO CORRERLO EN DBEAVER: bloque 0 (lectura) -> poner el asiento en v_asiento
--- -> bloque A con Alt+X -> (bloque B) -> bloque 1. Sin nombres en las salidas.
+-- -> bloque A con Alt+X -> (Ejecutar salida en pantalla) -> (bloque B) -> bloque 1.
+-- Sin nombres en las salidas.
 -- =====================================================================
 
 
