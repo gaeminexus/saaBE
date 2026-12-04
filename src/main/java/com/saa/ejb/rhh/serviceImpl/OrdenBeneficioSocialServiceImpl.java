@@ -501,10 +501,8 @@ public class OrdenBeneficioSocialServiceImpl implements OrdenBeneficioSocialServ
             }
             if (estadoPago == EstadoPagoProgramado.POR_APROBAR
                     || estadoPago == EstadoPagoProgramado.REGISTRADO) {
-                // idUsuario: anularPago no lo usa en el cuerpo (sólo motivo/estado) -- este
-                // método sólo recibe el nombre del usuario, no su id.
                 pagoProgramadoService.anularPago(pagoOrdenViva.getId(),
-                        "Anulación de la orden de beneficio social " + idOrden + ": " + motivo.trim(), null);
+                        "Anulación de la orden de beneficio social " + idOrden + ": " + motivo.trim(), usuarioValidacionService.idPorNombre(usuario));
                 System.out.println("✓ Pago " + pagoOrdenViva.getId() + " anulado junto con la orden "
                         + idOrden + " (estaba en estado " + estadoPago + ").");
             }
