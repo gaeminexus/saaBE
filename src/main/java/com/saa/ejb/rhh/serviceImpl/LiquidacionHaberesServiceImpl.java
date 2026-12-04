@@ -82,7 +82,7 @@ import jakarta.persistence.PersistenceContext;
  *
  * <ul>
  *   <li><b>Desahucio</b>: <code>PRNMDSPR</code> por ciento de la ultima remuneracion por cada
- *       anio de servicio (Art. 185 CT).</li>
+ *       anio <b>completo</b> de servicio (Art. 185 CT).</li>
  *   <li><b>Despido intempestivo</b>: con menos de <code>PRNMDIAN</code> anios,
  *       <code>PRNMDIMN</code> remuneraciones; con mas, una por anio, acotada entre
  *       <code>PRNMDIMN</code> y <code>PRNMDIMX</code> (Art. 188 CT).</li>
@@ -813,11 +813,15 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
         // --- Desahucio (Art. 185 CT) -----------------------------------------------
         Double desahucio = Double.valueOf(0D);
         if (causal != null && SI.equals(causal.getGeneraDesahucio()) && prnm.getPorcentajeDesahucio() != null) {
-            desahucio = RedondeoNomina.redondea(Double.valueOf(
-                    ultimaRemuneracion.doubleValue() * prnm.getPorcentajeDesahucio().doubleValue()
-                            / 100D * aniosServicio));
-            agrega(rubros, conceptos, RhhRolConceptoMotor.FINIQUITO_DESAHUCIO, ultimaRemuneracion,
-                    aniosServicio, desahucio);
+            // Solo por anios completos: menos de un anio no genera desahucio ni rubro.
+            double aniosCompletos = Math.floor(aniosServicio);
+            if (aniosCompletos >= 1D) {
+                desahucio = RedondeoNomina.redondea(Double.valueOf(
+                        ultimaRemuneracion.doubleValue() * prnm.getPorcentajeDesahucio().doubleValue()
+                                / 100D * aniosCompletos));
+                agrega(rubros, conceptos, RhhRolConceptoMotor.FINIQUITO_DESAHUCIO, ultimaRemuneracion,
+                        aniosCompletos, desahucio);
+            }
         }
 
         // --- Despido intempestivo (Art. 188 CT) ------------------------------------
