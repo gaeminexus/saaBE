@@ -1399,6 +1399,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
     @Override
     public ResultadoProcesoCobro procesarCobro(Long idCobro, String usuario, boolean reproceso,
             boolean omitirControlDuplicado, String motivoOmision) throws Throwable {
+        List<String> avisosRetroactivos = new ArrayList<>();
         System.out.println("CobroCreditoService.procesarCobro - cobro: " + idCobro
                 + (reproceso ? " - MODO REPROCESO (D-019)" : "")
                 + (omitirControlDuplicado ? " - OMITE CONTROL DE COBRO DUPLICADO" : ""));
@@ -1676,6 +1677,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             DetalleCobroCredito linea = detalles.get(0);
             ResultadoAplicacionPago resultado = procesoPagoPrestamoService.pagarCuota(
                     aSolicitudPagoCuota(cobro, linea, usuario));
+            anotarAvisoRetroactivo(avisosRetroactivos, resultado);
             enlazarEvento(linea, resultado.getIdEvento());
             clasificacionBandaPorPago.putAll(registrarDistribucionBandaEvento(idCobro, derivarEmpresaCobro(cobro),
                 resultado.getIdEvento(), usuario));
@@ -1695,6 +1697,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             // 'pagos', que se armó en el mismo orden que 'detalles'.
             List<ResultadoAplicacionPago> resultados = resultado.getResultados();
             for (int i = 0; i < detalles.size(); i++) {
+                anotarAvisoRetroactivo(avisosRetroactivos, resultados.get(i));
                 enlazarEvento(detalles.get(i), resultados.get(i).getIdEvento());
                 clasificacionBandaPorPago.putAll(registrarDistribucionBandaEvento(idCobro,
                     derivarEmpresaCobro(cobro), resultados.get(i).getIdEvento(), usuario));
@@ -1892,6 +1895,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 } else {
                     ResultadoAplicacionPago resultadoPago = procesoPagoPrestamoService.pagarCuota(
                             aSolicitudPagoCuota(cobro, linea, usuario));
+                    anotarAvisoRetroactivo(avisosRetroactivos, resultadoPago);
                     enlazarEvento(linea, resultadoPago.getIdEvento());
                     clasificacionBandaPorPago.putAll(registrarDistribucionBandaEvento(idCobro,
                         derivarEmpresaCobro(cobro), resultadoPago.getIdEvento(), usuario));
@@ -2076,6 +2080,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         resultado.setIdCobro(idCobro);
         resultado.setEstado(cobro.getEstado());
         resultado.setProcesado(true);
+        resultado.setAvisosPagoRetroactivo(avisosRetroactivos);
         resultado.setMensaje("Cobro procesado.");
         resultado.setMoraEliminada(moraEliminadaTotal);
         resultado.setProvisionReversada(provisionReversadaTotal);
@@ -3640,5 +3645,11 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             return null;
         }
         return redondear(java.time.Duration.between(desde, hasta).toMinutes() / 60.0);
+    }
+
+    private static void anotarAvisoRetroactivo(List<String> avisos, ResultadoAplicacionPago resultado) {
+        if (resultado.getAvisoPagoRetroactivo() != null) {
+            avisos.add("Préstamo " + resultado.getIdPrestamo() + ": " + resultado.getAvisoPagoRetroactivo());
+        }
     }
 }

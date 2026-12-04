@@ -266,6 +266,8 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
 
         Long numeroAsiento = contabilidadPrestamoService.contabilizarPagoCuota(resultado, ctx);
         aplicarAsiento(evento, resultado, numeroAsiento);
+        reordenarPagoRetroactivo(resultado, prestamo.getCodigo(), fechaPagoHora.toLocalDate(), solicitud.getUsuario(),
+            solicitud.getIdEmpresa());
 
         System.out.println("  ✅ pagarCuota OK - Evento: " + evento.getCodigo()
             + " - Aplicado: $" + resultado.getValorAplicado()
@@ -278,6 +280,24 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
     // ========================================================================
     // Cobro múltiple — N préstamos del mismo partícipe en una sola operación
     // ========================================================================
+
+    /**
+     * Cobro retroactivo con {@code saa.cartera.reimputarEnOrden=si} (apagada por defecto): re-aplica en orden de fecha, en la
+     * misma transaccion y despues del asiento del cobro. Si dejaria el prestamo roto, se deshace todo el cobro.
+     */
+    private void reordenarPagoRetroactivo(ResultadoAplicacionPago resultado, Long idPrestamo, LocalDate fechaPago, String usuario,
+            Long idEmpresa) throws Throwable {
+        if (resultado.getAvisoPagoRetroactivo() == null || !PrelacionCuotas.reimputaAutomaticamente()) {
+            return;
+        }
+        com.saa.ejb.crd.service.dto.ResultadoReimputacion r =
+            prelacionCuotasService.reimputarPorOrdenDeFecha(idPrestamo, fechaPago, usuario, idEmpresa);
+        if (!r.isAplicado() && r.getRoturaResidual() != null) {
+            throw new IncomeException("PAGO_RETROACTIVO: no se registró el pago del préstamo " + idPrestamo
+                + " porque al re-imputar en orden de fecha quedaría roto. " + r.getMensaje());
+        }
+        resultado.setAvisoPagoRetroactivo(resultado.getAvisoPagoRetroactivo() + " " + r.getMensaje());
+    }
 
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
