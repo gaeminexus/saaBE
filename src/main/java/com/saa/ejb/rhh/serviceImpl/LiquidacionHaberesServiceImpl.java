@@ -813,14 +813,14 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
         // --- Desahucio (Art. 185 CT) -----------------------------------------------
         Double desahucio = Double.valueOf(0D);
         if (causal != null && SI.equals(causal.getGeneraDesahucio()) && prnm.getPorcentajeDesahucio() != null) {
-            // Solo por anios completos: menos de un anio no genera desahucio ni rubro.
-            double aniosCompletos = Math.floor(aniosServicio);
-            if (aniosCompletos >= 1D) {
+            // Solo por anios calendario cumplidos (el dia de salida cuenta): menos de uno no genera rubro.
+            long aniosCompletos = ChronoUnit.YEARS.between(fechaIngreso, fechaSalida.plusDays(1));
+            if (aniosCompletos >= 1L) {
                 desahucio = RedondeoNomina.redondea(Double.valueOf(
                         ultimaRemuneracion.doubleValue() * prnm.getPorcentajeDesahucio().doubleValue()
                                 / 100D * aniosCompletos));
                 agrega(rubros, conceptos, RhhRolConceptoMotor.FINIQUITO_DESAHUCIO, ultimaRemuneracion,
-                        aniosCompletos, desahucio);
+                        Double.valueOf(aniosCompletos), desahucio);
             }
         }
 
