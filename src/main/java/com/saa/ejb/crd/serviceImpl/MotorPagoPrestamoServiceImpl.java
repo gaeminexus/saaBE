@@ -356,6 +356,16 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         int iteraciones = 0;
         // C33 (punto 2): los saldos se miden con los pagos hasta el fin del día del pago.
         LocalDateTime corte = corteDelPago(ctx);
+        // Pago retroactivo: se detecta ANTES de aplicar, contra los pagos que ya existen. Solo avisa (el tope de la cascada ya
+        // impide repetir lo pagado); la re-imputacion en orden la decide quien llama, despues del asiento.
+        if (!PrelacionCuotas.saldoSoloAlCorte() && (ctx == null || !PrelacionCuotas.esTipoExento(ctx.getTipoPago()))) {
+            String aviso = PrelacionCuotas.avisoPagoRetroactivo(corte.toLocalDate(),
+                PrelacionCuotas.ultimaFechaNoExenta(pagoPrestamoDaoService.selectVigentesByPrestamo(idPrestamo)));
+            resultado.setAvisoPagoRetroactivo(aviso);
+            if (aviso != null) {
+                System.out.println("  ⚠️ Préstamo " + idPrestamo + ": " + aviso);
+            }
+        }
 
         while (valorRestante > MEDIO_CENTAVO && iteraciones < MAX_ITERACIONES) {
             iteraciones++;
@@ -433,13 +443,23 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         for (DetallePrestamo cuota : pendientes) {
             List<PagoPrestamo> vigentes = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
             SaldosCuota saldos = calcularSaldosRealesCuota(cuota, corte, vigentes);
-            if (saldos.getTotalPendiente() > TOLERANCIA_CUOTA) {
+            // Saldada con todos sus pagos (de cualquier fecha) => se salta aunque al corte tenga saldo.
+            if (saldosAplicables(cuota, corte, vigentes, saldos).getTotalPendiente() > TOLERANCIA_CUOTA) {
                 // La cascada aplica el pago a esta cuota: se le pasan los pagos ya leidos (nadie los cambia entre la busqueda y la aplicacion).
                 vigentesDeLaElegida[0] = vigentes != null ? vigentes : new ArrayList<PagoPrestamo>();
                 return cuota;
             }
         }
         return null;
+    }
+
+    /** Saldos al corte limitados por lo que falta con todos los pagos vigentes. Sin pagos posteriores al corte no cambia nada. */
+    private SaldosCuota saldosAplicables(DetallePrestamo cuota, LocalDateTime corte, List<PagoPrestamo> vigentes, SaldosCuota alCorte)
+            throws Throwable {
+        if (PrelacionCuotas.saldoSoloAlCorte() || vigentes == null || PrelacionCuotas.alCorte(vigentes, corte).size() == vigentes.size()) {
+            return alCorte;
+        }
+        return PrelacionCuotas.topar(alCorte, calcularSaldosCuota(cuota, vigentes));
     }
 
     /** C33: fin del día de {@code ctx.fechaPago} (sin fecha, ahora): los pagos de ese día cuentan, los posteriores no. */
@@ -467,7 +487,9 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
             if (previa.getNumeroCuota() == null || previa.getNumeroCuota() >= cuota.getNumeroCuota()) {
                 break;
             }
-            SaldosCuota s = calcularSaldosCuota(previa, corte);
+            List<PagoPrestamo> vigentes = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(previa.getCodigo());
+            SaldosCuota s = saldosAplicables(previa, corte, vigentes,
+                calcularSaldosCuota(previa, PrelacionCuotas.alCorte(vigentes, corte)));
             if (s.getTotalPendiente() > TOLERANCIA_CUOTA) {
                 saldoEncontrado[0] = s.getTotalPendiente();
                 return previa;
@@ -517,7 +539,8 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         List<PagoPrestamo> vigentes = vigentesLeidos != null ? vigentesLeidos
             : pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
         // C33 (punto 2): saldos al corte del pago.
-        SaldosCuota saldos = calcularSaldosRealesCuota(cuota, corte, vigentes);
+        // Tope: nunca mas de lo que de verdad le falta a la cuota (ver PrelacionCuotas.topar).
+        SaldosCuota saldos = saldosAplicables(cuota, corte, vigentes, calcularSaldosRealesCuota(cuota, corte, vigentes));
         // calcularSaldosRealesCuota pudo autocorregir el estado: se relee para el resultado
         detalle.setEstadoNuevo(cuota.getEstado());
 

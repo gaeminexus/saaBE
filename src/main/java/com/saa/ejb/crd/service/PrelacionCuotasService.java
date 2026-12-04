@@ -44,7 +44,15 @@ public interface PrelacionCuotasService {
     ResultadoReimputacion reimputarPagosEnOrden(Long idPrestamo, LocalDate fecha, String usuario, Long idEmpresa,
             boolean simular) throws Throwable;
 
-    /** Igual que el anterior, en su propia transacción (para el lote). */
+    /**
+     * Cobro retroactivo (solo con {@code saa.cartera.reimputarEnOrden=si}): vuelve a aplicar en orden de FECHA los pagos desde la
+     * primera cuota con un pago posterior a {@code fechaRetroactiva}, aunque no haya prelacion rota. Mismas validaciones y mismo
+     * asiento de reclasificacion que la re-imputacion; si dejaria el prestamo roto, marca la transaccion para deshacer.
+     */
+    ResultadoReimputacion reimputarPorOrdenDeFecha(Long idPrestamo, LocalDate fechaRetroactiva, String usuario, Long idEmpresa)
+            throws Throwable;
+
+    /** Igual que {@link #reimputarPagosEnOrden(Long, LocalDate, String, Long, boolean)}, en su propia transacción (para el lote). */
     ResultadoReimputacion reimputarPagosEnOrdenNuevaTransaccion(Long idPrestamo, LocalDate fecha, String usuario,
             Long idEmpresa, boolean simular) throws Throwable;
 

@@ -31,6 +31,9 @@ public class ResultadoAplicacionPago {
 
     private List<DetalleAplicacionCuota> cuotasAfectadas = new ArrayList<>();
 
+    /** Cobro con fecha anterior a otro pago ya registrado: texto para mostrar; {@code null} en un cobro normal. */
+    private String avisoPagoRetroactivo;
+
     public ResultadoAplicacionPago() {
     }
 
@@ -88,6 +91,14 @@ public class ResultadoAplicacionPago {
 
     public void setEstadoFinalPrestamo(Long estadoFinalPrestamo) {
         this.estadoFinalPrestamo = estadoFinalPrestamo;
+    }
+
+    public String getAvisoPagoRetroactivo() {
+        return avisoPagoRetroactivo;
+    }
+
+    public void setAvisoPagoRetroactivo(String avisoPagoRetroactivo) {
+        this.avisoPagoRetroactivo = avisoPagoRetroactivo;
     }
 
     public List<DetalleAplicacionCuota> getCuotasAfectadas() {

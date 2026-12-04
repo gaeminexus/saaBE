@@ -98,13 +98,19 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public ResultadoReimputacion reimputarPagosEnOrdenNuevaTransaccion(Long idPrestamo, LocalDate fecha, String usuario,
             Long idEmpresa, boolean simular) throws Throwable {
-        return reimputar(idPrestamo, fecha, usuario, idEmpresa, simular, true);
+        return reimputar(idPrestamo, fecha, usuario, idEmpresa, simular, true, null);
     }
 
     @Override
     public ResultadoReimputacion reimputarPagosEnOrden(Long idPrestamo, LocalDate fecha, String usuario, Long idEmpresa,
             boolean simular) throws Throwable {
-        return reimputar(idPrestamo, fecha, usuario, idEmpresa, simular, false);
+        return reimputar(idPrestamo, fecha, usuario, idEmpresa, simular, false, null);
+    }
+
+    @Override
+    public ResultadoReimputacion reimputarPorOrdenDeFecha(Long idPrestamo, LocalDate fechaRetroactiva, String usuario, Long idEmpresa)
+            throws Throwable {
+        return reimputar(idPrestamo, null, usuario, idEmpresa, false, true, fechaRetroactiva);
     }
 
     /**
@@ -113,7 +119,7 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
      * (REQUIRES_NEW por préstamo), deshace el préstamo si después de aplicar el control lo sigue viendo roto.
      */
     private ResultadoReimputacion reimputar(Long idPrestamo, LocalDate fecha, String usuario, Long idEmpresa,
-            boolean simular, boolean rollbackSiQuedaRoto) throws Throwable {
+            boolean simular, boolean rollbackSiQuedaRoto, LocalDate porOrdenDeFecha) throws Throwable {
         System.out.println("PrelacionCuotasService.reimputarPagosEnOrden - Préstamo: " + idPrestamo + " - al " + fecha
             + (simular ? " (simulación)" : ""));
         if (idPrestamo == null) {
@@ -138,6 +144,15 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
         PrelacionCuotas.Rotura rotura = PrelacionCuotas.detectarRotura(cuotas, pagosAlCorte, desde);
         // Fuente única de los criterios: el control del cierre, acotado a este préstamo.
         List<Object[]> filasControl = detallePrestamoDaoService.selectControlPrelacionAlCorte(desde, dia, idPrestamo);
+        boolean porFecha = porOrdenDeFecha != null && rotura == null && filasControl.isEmpty();
+        if (porOrdenDeFecha != null) {
+            // Cobro retroactivo: aunque no haya rotura, se re-aplica en orden desde la primera cuota con un pago posterior.
+            PrelacionCuotas.Rotura desorden = PrelacionCuotas.desordenDeFecha(cuotas, pagosAlCorte, porOrdenDeFecha);
+            if (desorden != null && (porFecha || rotura == null || desorden.indiceInicio < rotura.indiceInicio)) {
+                rotura = desorden;
+                porFecha = true;
+            }
+        }
         if (rotura == null && filasControl.isEmpty()) {
             resultado.setMensaje("El préstamo " + idPrestamo + " cumple la prelación al " + dia + ": nada que re-imputar.");
             return resultado;
@@ -152,7 +167,7 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
                 + " distinto del de su cuota. Corregir el dato (sql 397) antes de re-imputar: no se toca nada.");
             return resultado;
         }
-        if (filasControl.isEmpty()) {
+        if (!porFecha && filasControl.isEmpty()) {
             resultado.setMensaje("No se re-imputa: la herramienta ve una rotura (" + rotura.texto() + ") pero el control del cierre no la"
                 + " reporta para el préstamo " + idPrestamo + " al " + dia + " (fuera de su universo o criterio distinto). Revisar con crédito.");
             return resultado;
