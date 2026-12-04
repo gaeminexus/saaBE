@@ -124,6 +124,8 @@ lugar del paso 4 del caso B.
     `aviso`. Si ya estaba marcada, su estado no cambia.
   - `false`: si está enlazada a una póliza, 409 *«La factura está enlazada a una póliza de Crédito: el
     desenlace lo hace Crédito»*; si no, queda en 0.
+- Con `esSeguro` explícito, la marca del documento cargado (`DCXPESSG`) queda igual (1/0), para que
+  revertir y volver a registrar conserve la decisión. `DCXPPOSG` no se toca.
 - `idDocumentoSeguro` no se toca nunca.
 - `idUsuario` y `esIntermediario` son obligatorios; `idProductoIntermediario`, si `esIntermediario`.
 - **409** `{ "error": ... }`: usuario inválido; documento que no está en `XML_CARGADO(2)` o no es

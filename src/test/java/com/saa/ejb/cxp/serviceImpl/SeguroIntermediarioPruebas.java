@@ -263,6 +263,21 @@ public class SeguroIntermediarioPruebas {
         w.factura.setIdDocumentoSeguro(44L);
         r = seguro(w, true, 7L, null);
         verifica("sin esSeguro: no se toca " + r, marcado(r, w, 1L, false) && w.factura.getIdDocumentoSeguro() == 44L);
+
+        // La marca de la DCXP sigue a la decision explicita; sin ella no cambia, y su enlace no se toca.
+        w = new Mundo();
+        w.doc.setIdDocumentoSeguro(44L);
+        seguro(w, true, 7L, true);
+        verifica("DCXP: esSeguro=true la marca", w.doc.getEsSeguro() == 1L && w.doc.getIdDocumentoSeguro() == 44L);
+        w = new Mundo();
+        w.doc.setEsSeguro(1L);
+        w.doc.setIdDocumentoSeguro(44L);
+        seguro(w, false, null, false);
+        verifica("DCXP: esSeguro=false la apaga", w.doc.getEsSeguro() == 0L && w.doc.getIdDocumentoSeguro() == 44L);
+        w = new Mundo();
+        w.doc.setEsSeguro(1L);
+        seguro(w, true, 7L, null);
+        verifica("DCXP: sin esSeguro no cambia", w.doc.getEsSeguro() == 1L);
     }
 
     private static void asientoPorElTotal() throws Throwable {

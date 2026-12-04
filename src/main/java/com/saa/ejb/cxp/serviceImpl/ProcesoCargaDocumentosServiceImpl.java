@@ -1423,6 +1423,12 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         fc.setIdProductoIntermediario(esIntermediario ? idProductoIntermediario : null);
         facturaCompraDaoService.save(fc, fc.getId());
 
+        // La decisión explícita queda también en la DCXP (el registro la lee de ahí tras revertir). DCXPPOSG no se toca.
+        if (esSeguro != null) {
+            doc.setEsSeguro(esSeguro ? 1L : 0L);
+            documentoCxpDaoService.save(doc, doc.getId());
+        }
+
         // Misma transacción: si el asiento falla, IncomeException hace rollback y la marca tampoco queda.
         Map<String, Object> resultado = recontabilizarDocumento(idDocumentoCxp, idUsuario);
         resultado.put("esIntermediario", esIntermediario);
