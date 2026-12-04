@@ -1286,10 +1286,12 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
             // anulada con su orden en 0 dejaba la orden viva y aprobable/pagable.
             if (estadoPago == EstadoPagoProgramado.POR_APROBAR
                     || estadoPago == EstadoPagoProgramado.REGISTRADO) {
+                // anularPago exige el usuario (U-3). Se resuelve fuera del try: un usuario inexistente no es ERROR_ORDEN_PAGO.
+                Long idUsuario = usuarioValidacionService.idPorNombre(usuario);
                 try {
                     pagoProgramadoService.anularPago(ordenActual.getId(),
                         "Anulación de la devolución de aportes " + idDevolucion + ": "
-                            + motivo.trim(), null);
+                            + motivo.trim(), idUsuario);
                 } catch (Throwable e) {
                     throw new IncomeException(ERR_ERROR_ORDEN_PAGO + ": no se pudo anular la "
                         + "orden de pago " + ordenActual.getId() + " en Cuentas por Pagar. "
