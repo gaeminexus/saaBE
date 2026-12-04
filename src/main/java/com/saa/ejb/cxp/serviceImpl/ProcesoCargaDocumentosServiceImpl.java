@@ -135,6 +135,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
     @EJB private com.saa.ejb.cnt.service.AsientoContableService asientoContableService;
 
     @EJB private com.saa.ejb.cxp.service.AplicacionPagoCxpService aplicacionPagoCxpService;
+    @EJB private com.saa.ejb.cxp.service.DocumentoSeguroCxpService documentoSeguroCxpService;
 
     // T3 (ATS): resuelve FCTCCSUS al registrar una factura de compra. No debe poder abortar el
     // registro del documento ni bloquear el lote -ver el uso en registrarFacturaCompra y el
@@ -1363,10 +1364,10 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
     /** Cambia la marca de intermediario de una factura descontabilizada y la recontabiliza, todo o nada. */
     @Override
     public Map<String, Object> recontabilizarComo(Long idDocumentoCxp, Boolean esIntermediario,
-            Long idProductoIntermediario, Long idUsuario) throws Throwable {
+            Long idProductoIntermediario, Boolean esSeguro, Long idUsuario) throws Throwable {
 
         System.out.println("=== recontabilizarComo idDocumentoCxp=" + idDocumentoCxp
-                + " esIntermediario=" + esIntermediario + " producto=" + idProductoIntermediario);
+                + " esIntermediario=" + esIntermediario + " producto=" + idProductoIntermediario + " esSeguro=" + esSeguro);
 
         // U-3: lo primero, el usuario existe.
         nombreUsuarioObligatorio(idUsuario);
@@ -1381,6 +1382,14 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             throw new com.saa.basico.util.IncomeException("DocumentoCxp no encontrado: " + idDocumentoCxp);
         validarRecontabilizable(doc);
 
+        if (Boolean.TRUE.equals(esSeguro) && (!esIntermediario || !bloqueantesProductoIntermediario(idProductoIntermediario).isEmpty())) {
+            List<Map<String, Object>> motivos = esIntermediario
+                    ? bloqueantesProductoIntermediario(idProductoIntermediario) : new ArrayList<>();
+            throw new com.saa.basico.util.IncomeException(
+                    "Una factura de seguros se contabiliza por el total: elija el producto de la póliza"
+                    + (motivos.isEmpty() ? "" : " (" + motivos.get(0).get("tipo") + ": " + motivos.get(0).get("detalle") + ")"));
+        }
+
         if (esIntermediario) {
             List<Map<String, Object>> bloqueantes = bloqueantesProductoIntermediario(idProductoIntermediario);
             if (!bloqueantes.isEmpty()) {
@@ -1392,6 +1401,24 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         FacturaCompra fc = em.find(FacturaCompra.class, doc.getIdDocumentoBD());
         if (fc == null)
             throw new com.saa.basico.util.IncomeException("La factura " + doc.getIdDocumentoBD() + " ya no existe.");
+        // La marca de seguros se decide antes de escribir nada. null = no se toca; idDocumentoSeguro no se toca nunca.
+        long estadoSeguro = fc.getEstadoSeguro() != null ? fc.getEstadoSeguro() : com.saa.rubros.EstadoSeguroDocumentoCxp.NO_ES_SEGURO;
+        String aviso = null;
+        if (Boolean.TRUE.equals(esSeguro) && estadoSeguro == com.saa.rubros.EstadoSeguroDocumentoCxp.NO_ES_SEGURO) {
+            if (documentoSeguroCxpService.tienePagos(fc)) {
+                fc.setEstadoSeguro(Long.valueOf(com.saa.rubros.EstadoSeguroDocumentoCxp.LIBERADO));
+                aviso = "La factura ya tenía pagos: queda marcada de seguros pero no se puede bloquear.";
+            } else {
+                fc.setEstadoSeguro(Long.valueOf(com.saa.rubros.EstadoSeguroDocumentoCxp.BLOQUEADO));
+            }
+        } else if (Boolean.FALSE.equals(esSeguro) && estadoSeguro != com.saa.rubros.EstadoSeguroDocumentoCxp.NO_ES_SEGURO) {
+            if (fc.getIdDocumentoSeguro() != null) {
+                throw new com.saa.basico.util.IncomeException(
+                        "La factura está enlazada a una póliza de Crédito: el desenlace lo hace Crédito");
+            }
+            fc.setEstadoSeguro(Long.valueOf(com.saa.rubros.EstadoSeguroDocumentoCxp.NO_ES_SEGURO));
+        }
+
         fc.setEsIntermediario(esIntermediario ? 1L : 0L);
         fc.setIdProductoIntermediario(esIntermediario ? idProductoIntermediario : null);
         facturaCompraDaoService.save(fc, fc.getId());
@@ -1400,6 +1427,8 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         Map<String, Object> resultado = recontabilizarDocumento(idDocumentoCxp, idUsuario);
         resultado.put("esIntermediario", esIntermediario);
         resultado.put("idProductoIntermediario", fc.getIdProductoIntermediario());
+        resultado.put("estadoSeguro", fc.getEstadoSeguro());
+        resultado.put("aviso", aviso);
         return resultado;
     }
 

@@ -91,4 +91,10 @@ public interface DocumentoSeguroCxpService {
 	Map<String, Object> desenlazar(String tipoDocumento, Long idDocumento, Long idDocumentoSeguro,
 			String usuario) throws Throwable;
 
+	/**
+	 * §3: si el dinero de la factura ya salió o está comprometido (pago programado vigente, o aplicación activa de
+	 * cobro directo, anticipo o caja chica). Una factura así no se puede dejar BLOQUEADA.
+	 */
+	boolean tienePagos(com.saa.model.cxp.FacturaCompra factura) throws Throwable;
+
 }

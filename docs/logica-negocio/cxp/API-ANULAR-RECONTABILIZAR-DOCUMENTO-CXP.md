@@ -101,7 +101,7 @@ lugar del paso 4 del caso B.
 
 ```jsonc
 // Request
-{ "idUsuario": 1, "esIntermediario": true, "idProductoIntermediario": 10 }
+{ "idUsuario": 1, "esIntermediario": true, "idProductoIntermediario": 10, "esSeguro": true }
 // quitar la marca:  { "idUsuario": 1, "esIntermediario": false }
 
 // 200
@@ -112,16 +112,25 @@ lugar del paso 4 del caso B.
   "asiento": "CXP-2026-08-0117",
   "esIntermediario": true,
   "idProductoIntermediario": 10,          // null al quitar la marca
+  "estadoSeguro": 1,                      // 0 no es de seguros, 1 bloqueada, 2 liberada
+  "aviso": null,                          // texto si ya tenía pagos y no se pudo bloquear
   "mensaje": "Documento recontabilizado correctamente."
 }
 ```
 
+- `esSeguro` (opcional): sin él, o `null`, la marca de seguros no se toca.
+  - `true`: exige `esIntermediario: true` con producto válido (si no, 409 *«Una factura de seguros se
+    contabiliza por el total: elija el producto de la póliza»*). Sin pagos queda en 1; con pagos, en 2 con
+    `aviso`. Si ya estaba marcada, su estado no cambia.
+  - `false`: si está enlazada a una póliza, 409 *«La factura está enlazada a una póliza de Crédito: el
+    desenlace lo hace Crédito»*; si no, queda en 0.
+- `idDocumentoSeguro` no se toca nunca.
 - `idUsuario` y `esIntermediario` son obligatorios; `idProductoIntermediario`, si `esIntermediario`.
 - **409** `{ "error": ... }`: usuario inválido; documento que no está en `XML_CARGADO(2)` o no es
   `FACTURA_COMPRA`; producto sin grupo o sin cuenta (el texto empieza con `INTERMEDIARIO_...:`); o el
   asiento no se puede generar.
 - **Todo o nada:** si falla, la marca no cambia y el documento sigue en `XML_CARGADO(2)`.
-- No toca pagos, aplicaciones ni la marca de seguros. No rehace el asiento de una NC ya
+- No toca pagos ni aplicaciones. No rehace el asiento de una NC ya
   contabilizada contra esa factura.
 - Una factura de intermediario **no entra en el ATS** (ítem 13, `GeneradorAtsServiceImpl`) ni en el cuadre SRI.
 

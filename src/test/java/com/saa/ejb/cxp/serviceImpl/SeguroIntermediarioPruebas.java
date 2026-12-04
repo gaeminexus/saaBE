@@ -49,6 +49,7 @@ public class SeguroIntermediarioPruebas {
         final GrupoProductoPago grupo = new GrupoProductoPago();
         Usuario usuario = new Usuario();
         int asientos;
+        boolean conPagos;
 
         Mundo() {
             usuario.setNombre("usuario.prueba");
@@ -115,6 +116,8 @@ public class SeguroIntermediarioPruebas {
                         return w.producto;
                     }
                     return c == FacturaCompra.class ? w.factura : null;
+                case "tienePagos":
+                    return w.conPagos;
                 case "selectById":
                     return w.doc;
                 case "generarAsientoFacturaCompra":
@@ -130,7 +133,7 @@ public class SeguroIntermediarioPruebas {
     /** El error (IncomeException) de recontabilizarComo, o null si salio bien. */
     private static String recontabilizar(Mundo w, Boolean esIntermediario, Long idProducto) throws Exception {
         try {
-            servicio(w).recontabilizarComo(1L, esIntermediario, idProducto, 3L);
+            servicio(w).recontabilizarComo(1L, esIntermediario, idProducto, null, 3L);
             return null;
         } catch (IncomeException e) {
             return e.getMessage();
@@ -206,6 +209,62 @@ public class SeguroIntermediarioPruebas {
                 error == null && w.factura.getEsIntermediario() == 0L && w.factura.getIdProductoIntermediario() == null && w.asientos == 1);
     }
 
+    /** El resultado de recontabilizarComo con esSeguro, o el texto del error. */
+    private static Object seguro(Mundo w, boolean esIntermediario, Long idProducto, Boolean esSeguro) throws Exception {
+        try {
+            return servicio(w).recontabilizarComo(1L, esIntermediario, idProducto, esSeguro, 3L);
+        } catch (IncomeException e) {
+            return e.getMessage();
+        } catch (Throwable e) {
+            return "OTRO " + e;
+        }
+    }
+
+    private static boolean marcado(Object r, Mundo w, long estado, boolean conAviso) {
+        return r instanceof Map && w.factura.getEstadoSeguro() == estado && Long.valueOf(estado).equals(((Map<?, ?>) r).get("estadoSeguro"))
+                && (((Map<?, ?>) r).get("aviso") != null) == conAviso && w.asientos == 1;
+    }
+
+    private static void marcaDeSeguros() throws Exception {
+        String sinProducto = "Una factura de seguros se contabiliza por el total: elija el producto de la póliza";
+        Mundo w = new Mundo();
+        rechaza("seguro sin intermediario", w, (String) seguro(w, false, null, true), sinProducto);
+        w = new Mundo();
+        rechaza("seguro sin producto", w, (String) seguro(w, true, null, true), sinProducto);
+        w = new Mundo();
+        w.grupo.setPlanCuenta(null);
+        rechaza("seguro con producto sin cuenta", w, (String) seguro(w, true, 7L, true), "INTERMEDIARIO_SIN_CUENTA_CONTABLE");
+        verifica("rechazos: la marca de seguros no cambia", w.factura.getEstadoSeguro() == null || w.factura.getEstadoSeguro() == 0L);
+
+        w = new Mundo();
+        Object r = seguro(w, true, 7L, true);
+        verifica("seguro sin pagos: bloqueada " + r, marcado(r, w, 1L, false) && w.factura.getIdDocumentoSeguro() == null);
+        w = new Mundo();
+        w.conPagos = true;
+        r = seguro(w, true, 7L, true);
+        verifica("seguro con pagos: liberada con aviso " + r, marcado(r, w, 2L, true));
+        w = new Mundo();
+        w.factura.setEstadoSeguro(2L);
+        r = seguro(w, true, 7L, true);
+        verifica("ya liberada: no se vuelve a bloquear " + r, marcado(r, w, 2L, false));
+
+        w = new Mundo();
+        w.factura.setEstadoSeguro(1L);
+        w.factura.setIdDocumentoSeguro(44L);
+        r = seguro(w, false, null, false);
+        rechaza("quitar seguro enlazado", w, (String) r, "enlazada a una póliza");
+        verifica("enlazada: sigue igual", w.factura.getEstadoSeguro() == 1L && w.factura.getIdDocumentoSeguro() == 44L);
+        w = new Mundo();
+        w.factura.setEstadoSeguro(1L);
+        r = seguro(w, false, null, false);
+        verifica("quitar seguro sin enlace: queda en 0 " + r, marcado(r, w, 0L, false));
+        w = new Mundo();
+        w.factura.setEstadoSeguro(1L);
+        w.factura.setIdDocumentoSeguro(44L);
+        r = seguro(w, true, 7L, null);
+        verifica("sin esSeguro: no se toca " + r, marcado(r, w, 1L, false) && w.factura.getIdDocumentoSeguro() == 44L);
+    }
+
     private static void asientoPorElTotal() throws Throwable {
         Mundo w = new Mundo();
         w.factura.setEsIntermediario(1L);
@@ -246,6 +305,7 @@ public class SeguroIntermediarioPruebas {
     public static void main(String[] args) throws Throwable {
         registro();
         cambioDeMarca();
+        marcaDeSeguros();
         asientoPorElTotal();
         System.out.println("SeguroIntermediario: " + pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {

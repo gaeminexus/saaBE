@@ -258,15 +258,18 @@ public interface ProcesoCargaDocumentosService {
 
     /**
      * CASO B, PASO 2 con cambio de marca: pone o quita la marca de intermediario de la factura (FCTCESIN/FCTCPRIN) y
-     * la recontabiliza en la misma transacción. No toca pagos, aplicaciones ni la marca de seguros.
+     * la recontabiliza en la misma transacción. No toca pagos, aplicaciones ni idDocumentoSeguro.
      *
      * @param esIntermediario         obligatorio: true marca la factura, false le quita la marca
      * @param idProductoIntermediario producto cuya cuenta de grupo va al DEBE; obligatorio si esIntermediario
+     * @param esSeguro                null = no tocar la marca de seguros. true exige intermediario con producto válido y deja
+     *                                estadoSeguro como {@code enlazar} (1 sin pagos, 2 con pagos y aviso; si ya estaba marcada,
+     *                                no cambia). false la quita, salvo que esté enlazada a una póliza
      * @throws com.saa.basico.util.IncomeException usuario inválido, estado distinto de XML_CARGADO(2), no es factura
      *         de compra, producto sin grupo o cuenta, o el asiento no se puede generar. Nada queda grabado.
      */
     Map<String, Object> recontabilizarComo(Long idDocumentoCxp, Boolean esIntermediario, Long idProductoIntermediario,
-            Long idUsuario) throws Throwable;
+            Boolean esSeguro, Long idUsuario) throws Throwable;
 
     /**
      * CASO A, paso final — marca el documento como {@code ANULADO(7)}.

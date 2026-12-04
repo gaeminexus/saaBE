@@ -624,7 +624,8 @@ public class ProcesoCargaDocumentosRest {
 
     /**
      * Cambia la marca de intermediario de una factura descontabilizada y la recontabiliza.
-     * Body JSON: { "idUsuario": 1, "esIntermediario": true, "idProductoIntermediario": 10 }
+     * Body JSON: { "idUsuario": 1, "esIntermediario": true, "idProductoIntermediario": 10, "esSeguro": true }
+     * esSeguro es opcional: sin él no se toca la marca de seguros.
      */
     @POST
     @Path("/recontabilizarComo/{idDocumentoCxp}")
@@ -641,8 +642,11 @@ public class ProcesoCargaDocumentosRest {
             Long idProducto = params != null && params.get("idProductoIntermediario") != null
                     ? Long.valueOf(params.get("idProductoIntermediario").toString()) : null;
 
+            Boolean esSeguro = params != null && params.get("esSeguro") != null
+                    ? Boolean.valueOf(params.get("esSeguro").toString()) : null;
+
             Map<String, Object> resultado = procesoCargaDocumentosService
-                    .recontabilizarComo(idDocumentoCxp, esIntermediario, idProducto, idUsuario);
+                    .recontabilizarComo(idDocumentoCxp, esIntermediario, idProducto, esSeguro, idUsuario);
 
             return Response.status(Response.Status.OK)
                     .entity(resultado).type(MediaType.APPLICATION_JSON).build();
