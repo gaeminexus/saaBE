@@ -201,7 +201,10 @@ public final class GeneradorFlujoEfectivo {
 			r.getNotas().add("La contabilidad del SAA empieza el " + DMA.format(primer) + ": la columna del cierre anterior es el"
 					+ " balance de arranque de esa fecha, no el " + DMA.format(pedida) + ".");
 		}
-		CalculadorComparativo.calcular(renglones, actual, anterior, g.activo, r);
+		// D-214/D-215: las columnas cuyo corte es 31 de diciembre llevan 3403 = 5 - 4, como el B17
+		CalculadorComparativo.calcular(renglones, actual, anterior, g.activo, r,
+				com.saa.ejb.cnt.estructura.ReglaB17Diciembre.esCorteDeDiciembre(anteriorFecha),
+				com.saa.ejb.cnt.estructura.ReglaB17Diciembre.esCorteDeDiciembre(corte));
 		r.setNombreArchivo("COMPARATIVO_" + aaaamm(corte) + (r.isPreliminar() ? "_PRELIMINAR" : ""));
 		return r;
 	}
