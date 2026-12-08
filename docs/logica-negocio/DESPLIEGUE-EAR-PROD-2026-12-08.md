@@ -1,0 +1,48 @@
+# Despliegue EAR prod-1208 (2026-12-08)
+
+Armado por omen-saa-2-arb a pedido del líder. Es el primer EAR después de fusionar la línea de producción en main.
+
+## El EAR
+
+- `F:\ears\asoprep\prod-1208\SaaEAR.ear` — SHA-256 `0bcf0725e795f8fbf7f2779bd8a4158aa192b36dc0cc7a1ef5ea87defed56ae7`.
+  Hay una copia partida en `prod-1208\partes` (`part00`, `part01`, `part02`); unidas dan el mismo hash.
+- **Cómo se armó:** sobre el EAR desplegado `prod-1205b`. Se conservan su `application.xml` y sus `assets`, y solo cambian los dos WAR.
+  - **BE:** saaBE `aaee8f8e` (origin/main), `mvn clean package -DskipTests` → `saaBE.war`.
+  - **FE:** saaFE `691f819` (origin/main), `ng build` de producción. `SaaFE.war` lleva el `browser/` del build, más el `MANIFEST.MF` y el `WEB-INF/web.xml` del WAR anterior.
+- **Vuelta atrás:** `F:\ears\asoprep\prod-1205b\SaaEAR.ear` (ver §4).
+
+## 1. Qué trae respecto de prod-1205b
+
+- **Fusión de main con la línea de producción.** Trae lo de main que no estaba en producción: scripts y documentos de RRHH, la anulación de órdenes de beneficio social con el usuario y la regla de diciembre del B17 en el motor de balances.
+- **RRHH:** el desahucio del finiquito solo por años calendario cumplidos. Una orden de beneficio social con el pago vivo ya se puede anular (antes daba «falta el usuario»).
+- **Orden de desembolso por acta**, sin propiedad. La aprobación ya no crea la orden de Tesorería; Crédito arma el desembolso, lo autoriza e imprime el acta, y recién ahí nacen las órdenes. Diseño: `crd/DISENO-ORDEN-DESEMBOLSO-POR-ACTA.md`; contrato: `crd/API-ORDEN-DESEMBOLSO.md`.
+- **De omen-saa-1:**
+  - seguros de intermediario;
+  - novaciones de las G46, G47 y G49;
+  - abonos posteriores al corte (D-302 (1), propiedad `saa.cartera.abonosPosterioresTodosDesde`, que por defecto es 2026-11-30 y no hay que crearla).
+
+## 2. Antes del EAR
+
+1. `crd/sql/452_DDL_DESEMBOLSO_POR_ACTA.sql`: **ya corrido por el líder** (2026-12-08). Crea las cinco tablas y la semilla del nivel «Crédito».
+
+## 3. Despliegue y después
+
+1. Verificar el hash en el servidor: `Get-FileHash <ruta>\SaaEAR.ear -Algorithm SHA256` tiene que dar `0BCF0725…FED56AE7`.
+2. Desplegar el EAR y revisar el log de arranque, que tiene que salir sin errores de despliegue.
+3. **Asignar el usuario del nivel «Crédito»**: Créditos → Desembolsos → Parametrización. Sin usuario, nadie puede autorizar un desembolso.
+4. **`crd/sql/e2-139`**: pasa al desembolso por acta las órdenes viejas que siguen sin pagar (al 2026-12-08 eran 28, por 142,219.45). Antes, volver a mirar su bloque 0, porque Tesorería puede haber pagado alguna.
+5. Crédito arma el primer desembolso con los préstamos que tengan pagaré e imprime el acta.
+6. Regenerar las G de noviembre de 2026, por las novaciones de G46, G47 y G49 de omen-saa-1.
+7. **Humo, solo de lectura:**
+   - las pantallas Por desembolsar, Sin pagaré, Desembolsos y Resumen abren;
+   - la bandeja de Tesorería muestra la columna «Desembolso»;
+   - el finiquito y las solicitudes abren como siempre.
+
+## 4. Vuelta atrás
+
+- **Antes del e2-139:** volver a `prod-1205b`. Las tablas del 452 quedan sin uso y no estorban.
+- **Después del e2-139, o con desembolsos ya armados:** volver a `prod-1205b` deja los préstamos sueltos sin orden, porque el EAR viejo no tiene pantalla de desembolsos. Hay que correr antes el reverso comentado del e2-139 (devuelve las órdenes de los préstamos que no entraron a un desembolso) y anular los desembolsos no pagados.
+
+## 5. No verificado
+
+- No hubo prueba completa en un ambiente de pruebas con este EAR. Se compiló, se armó y se verificó el contenido (`DesembolsoActaRest`, `RPRT_ACTA_DSMB.jasper` y los chunks del FE con `/dsmb`), sin una corrida contra la base.
