@@ -78,3 +78,17 @@ Armado por omen-saa-1-arb a pedido del líder.
 - **Qué trae:** el proceso «ejecutar novación pendiente» (`POST /SaaBE/rest/prst/ejecutarNovacionPendiente`), para regularizar las 17 novaciones de noviembre 2026 que se desembolsaron con entrega normal. Procedimiento: `crd/NOVACION-PENDIENTE.md`.
 - **Sin scripts ni propiedades.** Para volver atrás, `prod-1208c`.
 - **No verificado:** sin prueba contra la base ni en WildFly; se compiló, se armó y se verificó que el WAR trae `NovacionPendienteServiceImpl`.
+
+---
+
+# prod-1208e (2026-12-08, encima de prod-1208d)
+
+Armado por omen-saa-1-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1208e\SaaEAR.ear`, SHA-256 `70b1c8e76f7316bf392dade615ffa654fab9741f22f065578d4758c1617827cb`. Zip para el servidor (`prod-1208e.zip`, EAR + LEEME) partido en `prod-1208e\partes` (3 partes).
+- **De dónde sale:** saaBE `af221a8e` (origin/main). FE igual a prod-1208c/d (saaFE `c7bd2df`).
+- **Qué trae:**
+  - **Hotfix (13caad7e):** el cierre de cartera (previsualizar y ejecutar) fallaba desde prod-1208 con `StrictJpaComplianceViolation ... [least]` en la consulta JPQL de cuotas provisionables al corte (`DetallePrestamoDaoServiceImpl`, vino con C33 en la fusión a main). Se reemplazó por la condición equivalente estándar.
+  - **Abono del sobrante (af221a8e):** `POST /SaaBE/rest/prst/abonarSobranteNovacion`, abono a capital del préstamo nuevo con contrapartida socios por pagar (plantilla de novación, aux1 15). Procedimiento en `crd/NOVACION-PENDIENTE.md`.
+- **Sin scripts ni propiedades.** Vuelta atrás: prod-1208d, que no puede cerrar cartera.
+- **No verificado:** sin prueba contra la base ni en WildFly.
