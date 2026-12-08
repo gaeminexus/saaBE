@@ -158,3 +158,15 @@ Armado por omen-saa-1-arb a pedido del líder.
 - **Qué trae:** «Nuevo Partícipe» (`participe-info`) y la ficha `entidad-edit` mandan `tipoHidrocarburifica` como `{ codigo }`: el objeto completo traía la `Entidad` anidada con fechas no ISO y el POST/PUT de `/entd` respondía 400 «Not able to deserialize data provided». `entidad-edit` manda también la entidad del partícipe como `{ codigo }` en `/prtc`.
 - **Sin scripts.** Vuelta atrás: prod-1208i.
 - **No verificado:** sin prueba en WildFly ni navegador.
+
+---
+
+# prod-1208k (2026-12-08, encima de prod-1208j)
+
+Armado por omen-saa-1-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1208k\SaaEAR.ear`, SHA-256 `be0324e9c43a3345c7d0a96d70641356efe63aa20cd7ec46bb7f4c4caf7d13b2`. Zip (EAR + LEEME + script 462) partido en `prod-1208k\partes` (3 partes).
+- **De dónde sale:** saaBE `005e8c9a` y saaFE `0e955a1` (origin/main).
+- **Qué trae:** conciliación bancaria, grupo de ajuste solo de contabilidad (`POST /cnct/conciliarAjuste`, motivo y referencia obligatorios): sus líneas cuentan como conciliadas y no entran en t1..t4; la ecuación del cierre es la regla que impide esconder diferencias. FE: acción «Conciliar como ajuste», marca AJUSTE y avisos. Ver `tsr/CONCILIACION-BANCARIA.md` §7.
+- **Script ANTES del EAR:** `tsr/sql/462_DDL_GRCC_GRUPO_AJUSTE.sql` (GRCCTPGR, GRCCMTAJ, GRCCRFAJ). Vuelta atrás: prod-1208j.
+- **No verificado:** sin prueba contra la base, en WildFly ni en navegador.
