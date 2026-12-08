@@ -8,7 +8,7 @@
 -- Solo llena entidades con ENTDFCJB vacía: nunca pisa una fecha ya cargada. Cruce por cédula (ENTDNMID = HM44IDJB).
 --
 -- COMO CORRERLO (DBeaver, auto-commit encendido):
---   Bloque 0 (solo lectura) -> Bloque 1 seleccionado entero (DECLARE ... END;) con Ctrl+Enter -> Bloque 2.
+--   Bloque 0 (solo lectura) -> Bloque 1 (el MERGE, seleccionado entero) con Ctrl+Enter -> Bloque 2.
 -- =====================================================================================================
 
 
@@ -27,50 +27,22 @@ SELECT COUNT(*) AS FILAS_HM44,
   LEFT JOIN CRD.ENTD e ON TRIM(e.ENTDNMID) = TRIM(h.HM44IDJB);
 
 
--- BLOQUE 1 - LLENADO. Seleccionar TODO desde DECLARE hasta END; y ejecutar con Ctrl+Enter.
--- Sin líneas en blanco a propósito (DBeaver corta la sentencia en una línea en blanco).
-DECLARE
-    v_fecha      DATE;
-    v_llenadas   NUMBER := 0;
-    v_no_interp  NUMBER := 0;
-    FUNCTION interpretar(p_texto VARCHAR2) RETURN DATE IS
-        TYPE t_formatos IS TABLE OF VARCHAR2(20);
-        v_formatos t_formatos := t_formatos('YYYY-MM-DD', 'DD/MM/YYYY', 'DD-MM-YYYY', 'YYYY/MM/DD', 'MM/DD/YYYY');
-        v_texto    VARCHAR2(100) := TRIM(p_texto);
-    BEGIN
-        IF v_texto IS NULL THEN
-            RETURN NULL;
-        END IF;
-        FOR i IN 1 .. v_formatos.COUNT LOOP
-            BEGIN
-                RETURN TO_DATE(v_texto, v_formatos(i));
-            EXCEPTION
-                WHEN OTHERS THEN NULL;
-            END;
-        END LOOP;
-        RETURN NULL;
-    END interpretar;
-BEGIN
-    FOR r IN (SELECT e.ENTDCDGO, h.HM44FCJB
-                FROM RPR.HM44 h
-                JOIN CRD.ENTD e ON TRIM(e.ENTDNMID) = TRIM(h.HM44IDJB)
-               WHERE e.ENTDFCJB IS NULL AND TRIM(h.HM44FCJB) IS NOT NULL) LOOP
-        v_fecha := interpretar(r.HM44FCJB);
-        IF v_fecha IS NULL OR v_fecha < DATE '1950-01-01' OR v_fecha > SYSDATE THEN
-            v_no_interp := v_no_interp + 1;
-        ELSE
-            UPDATE CRD.ENTD SET ENTDFCJB = v_fecha WHERE ENTDCDGO = r.ENTDCDGO AND ENTDFCJB IS NULL;
-            v_llenadas := v_llenadas + SQL%ROWCOUNT;
-        END IF;
-    END LOOP;
-    COMMIT;
-    DBMS_OUTPUT.PUT_LINE('Entidades llenadas: ' || v_llenadas || ' - fechas no interpretables o fuera de rango: ' || v_no_interp);
-EXCEPTION
-    WHEN OTHERS THEN
-        ROLLBACK;
-        RAISE;
-END;
-/
+-- BLOQUE 1 - LLENADO. UNA sola sentencia (MERGE): seleccionarla entera y ejecutar con Ctrl+Enter. Es atómica: o llena
+-- todo o nada. Sin bloque PL/SQL: DBeaver cortaba el bloque en el END; de la función interna (ORA-06550 / PLS-00103).
+-- TO_DATE ... DEFAULT NULL ON CONVERSION ERROR devuelve vacío si el formato no aplica, y COALESCE toma el primero que
+-- sirve, en el orden de la G44. Solo entidades sin fecha y fechas entre 1950 y hoy.
+MERGE INTO CRD.ENTD e
+USING (SELECT TRIM(h.HM44IDJB) AS ID,
+              COALESCE(TO_DATE(TRIM(h.HM44FCJB) DEFAULT NULL ON CONVERSION ERROR, 'YYYY-MM-DD'),
+                       TO_DATE(TRIM(h.HM44FCJB) DEFAULT NULL ON CONVERSION ERROR, 'DD/MM/YYYY'),
+                       TO_DATE(TRIM(h.HM44FCJB) DEFAULT NULL ON CONVERSION ERROR, 'DD-MM-YYYY'),
+                       TO_DATE(TRIM(h.HM44FCJB) DEFAULT NULL ON CONVERSION ERROR, 'YYYY/MM/DD'),
+                       TO_DATE(TRIM(h.HM44FCJB) DEFAULT NULL ON CONVERSION ERROR, 'MM/DD/YYYY')) AS FECHA
+         FROM RPR.HM44 h
+        WHERE TRIM(h.HM44FCJB) IS NOT NULL) x
+   ON (TRIM(e.ENTDNMID) = x.ID)
+ WHEN MATCHED THEN UPDATE SET e.ENTDFCJB = x.FECHA
+      WHERE e.ENTDFCJB IS NULL AND x.FECHA >= DATE '1950-01-01' AND x.FECHA <= SYSDATE;
 
 
 -- BLOQUE 2 - CONTROL DESPUÉS (solo lectura)
