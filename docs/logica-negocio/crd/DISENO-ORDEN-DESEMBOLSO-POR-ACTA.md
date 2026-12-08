@@ -124,7 +124,7 @@ La reserva de las tablas y el número de script se anota en `REGISTRO-RESERVAS-E
    - revalida cada préstamo (§4) y la cuenta bancaria activa única del socio;
    - recalcula el neto y lo compara con la foto (si difiere: `DESEMBOLSO_VALOR_CAMBIO`, hay que quitarlo y volverlo a agregar);
    - crea **una orden por préstamo** con el mismo `registrarPagoDeOrigenExterno` que usa hoy la aprobación (cuenta de origen nula, nace
-     POR_APROBAR), con observación «Desembolso préstamo N° X — DES-001-2026» y el número de desembolso en la referencia de la orden;
+     POR_APROBAR), con observación «Desembolso préstamo N° X — DES-001-2026». **No se usa la referencia de la orden** (§14);
    - guarda `PRSTIDPG` en el préstamo y el id de la orden en `DSPR`;
    - pasa el desembolso a 3 con la fecha y el usuario de autorización.
 
@@ -137,13 +137,21 @@ La reserva de las tablas y el número de script se anota en `REGISTRO-RESERVAS-E
      id del usuario, no nulo) y deja los préstamos otra vez por desembolsar.
 6. **Retirar un préstamo de un desembolso autorizado:** `POST /rest/dsmb/{id}/retirar/{idPrestamo}` con `{usuario, motivo}`. Aplica la
    misma regla sobre su orden. El acta reimpresa lo muestra como retirado, con motivo.
-7. **Tesorería rechaza o anula** una orden sin pagar (rechazo del banco o anulación en la bandeja). Un gancho en
-   `PagoProgramadoServiceImpl` para el origen `CRD_DESEMBOLSO_PRESTAMO`, al lado de los existentes:
-   - marca la fila `DSPR` en estado 3 (rechazada o anulada en Tesorería, con el motivo);
-   - limpia `PRSTIDPG`, y el préstamo vuelve a por desembolsar (decisión 10).
+7. **Tesorería rechaza, anula o reversa** una orden. Una sola subrutina en `PagoProgramadoServiceImpl`, solo para el origen
+   `CRD_DESEMBOLSO_PRESTAMO`, en tres puntos:
+   - **`anularPago`**: anulación en la bandeja;
+   - **el rechazo del banco**: al procesar la respuesta;
+   - **`revertirPagoConfirmado`**: solo **después** de que `prestamoService.revertirDesembolso` deje el préstamo en APROBADO, en la
+     misma transacción. Si ese reverso falla, se rechaza todo y no se toca nada.
 
-   El pago confirmado sigue igual que hoy: activa el préstamo (`activarPorDesembolso`), y el reverso de un pago confirmado también
-   sigue igual.
+   Qué hace la subrutina:
+   - marca la fila `DSPR` en estado 3, con el motivo;
+   - limpia `PRSTIDPG`, y el préstamo vuelve a por desembolsar (decisión 10).
+   - Una orden sin fila en `DSPR` (préstamo anterior al flujo) no toca `DSPR`, pero igual limpia `PRSTIDPG` si el préstamo quedó
+     APROBADO, para que pueda entrar a un desembolso.
+   - Si el préstamo terminó ANULADO (la anulación del préstamo anula su orden), el efecto es inocuo.
+
+   El pago confirmado sigue igual que hoy: activa el préstamo (`activarPorDesembolso`).
 
 ## 8. Lecturas para la pantalla
 
@@ -168,7 +176,7 @@ La reserva de las tablas y el número de script se anota en `REGISTRO-RESERVAS-E
   - por desembolso: número, fecha, número de préstamos y monto;
   - lo que está por desembolsar y lo que está pendiente de pagar en Tesorería.
 - En la bandeja de Tesorería, `GET /pgtr/porAprobar` ya trae `origenExterno` e `idOrigen`; se agrega el **número de desembolso** por fila
-  para filtrar.
+  para filtrar, resuelto con el cruce `DSPR` (id de la orden) → `DSMB`, no leyendo el texto de la observación.
 
 ## 9. Acta (`GET /rest/dsmb/acta/{id}` → PDF)
 
@@ -222,10 +230,12 @@ Toca código de `omen-saa-1`:
 
 El resto es nuevo (tablas, servicio y REST `/dsmb`, reporte y pantalla). Antes de programar se les avisa a ellos, con la aprobación del líder.
 
-## 14. No verificado todavía
+## 14. Mediciones (2026-12-08, ejecutor BE) y lo que se decidió
 
-- Qué hace hoy exactamente la anulación o el rechazo de una orden de desembolso sin pagar sobre `PRSTIDPG`: el gancho del §7.7 se programa
-  midiendo eso primero.
-- El texto de la referencia de la orden en Tesorería, y si el campo admite el número de desembolso.
-- Si «otros descuentos del desembolso» (D-021) aplica al flujo de la aprobación o solo al reproceso: el neto del §6 se calcula con el
-  mismo `armarDesgloseEntrega` que la aprobación usa hoy.
+- **Anulación o rechazo de una orden sin pagar:** hoy no hay ningún gancho. El préstamo queda APROBADO con `PRSTIDPG` apuntando a la orden
+  muerta. Se agrega la subrutina del §7.7, que incluye el reverso de un pago confirmado.
+- **Referencia de la orden:** `registrarPagoDeOrigenExterno` solo guarda la referencia con débito automático, y `PGTRRFBN` es la referencia
+  del banco: la respuesta del banco, la confirmación manual y el cheque la sobrescriben. Por eso el número de desembolso va en la
+  observación (`PGTROBSR`), y la bandeja lo resuelve por el cruce `DSPR` → `DSMB`.
+- **Otros descuentos (D-021):** solo existen en el reproceso por extracto, no en la aprobación. El neto es el monto (préstamo nuevo) o el
+  neto de la novación. La columna de otros descuentos de `DSPR` se crea y queda en 0, prevista para después.
