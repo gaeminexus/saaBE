@@ -74,6 +74,20 @@ caja al corte; neto de contrapartidas = movimiento de la caja; advertencia por l
 seguir. Directo vs indirecto: saldo inicial = caja inicial y Σ meses = flujo neto. Comparativo: cada título = suma de sus
 filas (advierte saldos en códigos que el formato no trae) y Σ columna H = 0.
 
+### Regla de diciembre en el COMPARATIVO (D-214/D-215)
+
+Toda columna del COMPARATIVO cuyo corte es un 31 de diciembre (la E, que casi siempre es el 31-dic del año anterior, y la G cuando el mes es 12)
+sigue la misma regla que el B17 de diciembre (`ReglaB17Diciembre`): el resultado del ejercicio (5 − 4) va a 3403 si es positivo o a 3404 en valor absoluto si
+es negativo, se suma a los grupos 34 y 3, y la fila agregada «5-4» queda en 0. H (G − E), la marca (+)/(−) de I y los controles «Filas de 3 PATRIMONIO» y
+«Filas de 34 RESULTADOS» se calculan con esos valores (en los controles 3404 resta, porque 34 = 3403 − 3404). Código: `CalculadorComparativo.calcular(..., reglaAnterior, reglaActual)`
+con `ReglaB17Diciembre.aplicarAColumna`; `GeneradorFlujoEfectivo.comparativo` decide las banderas por la fecha de cada columna.
+
+- Si 3403 − 3404 ya es igual a 5 − 4 (el B17 de diciembre de la columna G ya trae la regla) no se suma otra vez; solo se pone la fila 5-4 en 0.
+- Si 3403/3404 ya traen otro valor (cierre asentado dentro de diciembre) o falta un renglón: no se aplica, queda una advertencia y un control en ADVERTENCIA.
+- Una columna que no es 31-dic (julio contra junio) no cambia.
+- Pruebas: `sh tools/pruebas/correr-pruebas-comparativodiciembre.sh`. Reproducción con el expediente: el B17 de diciembre 2025 rechazado (60011) más la regla da, en
+  los 534 códigos, el B17 entregado.
+
 ## 6. Validación (base de trabajo, 2026-11-19)
 
 Arnés fuera del servidor (cuadreSuper `03-trabajo/cambios-saa/c38-flujo-comparativo/prueba/PruebaFlujoC38.java`): corre

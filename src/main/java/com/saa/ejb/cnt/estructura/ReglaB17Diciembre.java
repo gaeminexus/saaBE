@@ -24,8 +24,25 @@ public final class ReglaB17Diciembre {
     public static final String PERDIDA = "3404";
     public static final String ACTIVO = "1";
     public static final String PASIVO = "2";
+    /** Codigo de la fila «5 - 4» que el COMPARATIVO agrega al formato (semilla C38-01): en diciembre queda en 0 porque el resultado pasa a 3403/3404. */
+    public static final String FILA_RESULTADO = "5-4";
 
     private ReglaB17Diciembre() {
+    }
+
+    /** Resultado del ejercicio: 5 - 4 (positivo = excedente, negativo = perdida). */
+    public static BigDecimal resultado(BigDecimal ingresos, BigDecimal gastos) {
+        return ingresos.subtract(gastos);
+    }
+
+    /** Renglon donde va el resultado: 3403 si es positivo, 3404 (en valor absoluto) si es negativo. */
+    public static String codigoDestino(BigDecimal resultado) {
+        return resultado.signum() > 0 ? EXCEDENTE : PERDIDA;
+    }
+
+    /** Una columna (31-dic) del COMPARATIVO rige por la misma regla que el B17 de diciembre. */
+    public static boolean esCorteDeDiciembre(LocalDate fecha) {
+        return fecha != null && fecha.getMonthValue() == 12 && fecha.getDayOfMonth() == 31;
     }
 
     /** La regla rige para el B17 con corte el 31 de diciembre. */
@@ -59,9 +76,9 @@ public final class ReglaB17Diciembre {
                     + " (el cierre del ejercicio esta asentado dentro de diciembre); no se aplica la regla 3403 = 5 - 4 (D-214). El cierre va fechado el 1 de enero.");
             return false;
         }
-        BigDecimal resultado = por.get(INGRESOS).getValor().subtract(por.get(GASTOS).getValor());
+        BigDecimal resultado = resultado(por.get(INGRESOS).getValor(), por.get(GASTOS).getValor());
         if (resultado.signum() != 0) {
-            LineaEstructura destino = por.get(resultado.signum() > 0 ? EXCEDENTE : PERDIDA);
+            LineaEstructura destino = por.get(codigoDestino(resultado));
             destino.setValor(destino.getValor().add(resultado.abs()));
             LineaEstructura g34 = por.get(RESULTADO_ACUMULADO_GRUPO);
             g34.setValor(g34.getValor().add(resultado));
@@ -80,6 +97,48 @@ public final class ReglaB17Diciembre {
             r.getAdvertencias().add("B17 DE DICIEMBRE: " + falla);
         }
         return true;
+    }
+
+    /** Lo que paso con una columna de diciembre del COMPARATIVO: {@code aplicado} = la columna ya cumple la regla (y la fila «5 - 4» debe ir en 0). */
+    public static final class AjusteColumna {
+        public final boolean aplicado;
+        public final BigDecimal resultado;
+        public final String advertencia;
+
+        AjusteColumna(boolean aplicado, BigDecimal resultado, String advertencia) {
+            this.aplicado = aplicado;
+            this.resultado = resultado;
+            this.advertencia = advertencia;
+        }
+    }
+
+    /**
+     * La misma regla sobre una columna del COMPARATIVO (mapa codigo B17 -> valor): lleva 5 - 4 a 3403 (o 3404), lo suma a 34 y a 3 y avisa de la fila «5 - 4».
+     * Si 3403 - 3404 ya es igual a 5 - 4 (el B17 de diciembre ya trae la regla) no suma otra vez y solo marca la columna como aplicada. Si traen otro valor
+     * (cierre asentado dentro de diciembre) o falta un renglon, no toca nada y devuelve la advertencia. Modifica el mapa recibido.
+     */
+    public static AjusteColumna aplicarAColumna(Map<String, BigDecimal> m, String columna) {
+        String[] necesarios = { INGRESOS, GASTOS, PATRIMONIO, RESULTADO_ACUMULADO_GRUPO, EXCEDENTE, PERDIDA };
+        for (String c : necesarios) {
+            if (m.get(c) == null) {
+                return new AjusteColumna(false, BigDecimal.ZERO, "COMPARATIVO DE DICIEMBRE, columna " + columna + ": falta el codigo " + c
+                        + " en el B17; no se pudo aplicar la regla 3403 = 5 - 4 (D-214/D-215).");
+            }
+        }
+        BigDecimal resultado = resultado(m.get(INGRESOS), m.get(GASTOS));
+        BigDecimal yaTrae = m.get(EXCEDENTE).subtract(m.get(PERDIDA));
+        if (yaTrae.compareTo(resultado) == 0) {
+            return new AjusteColumna(true, resultado, null);
+        }
+        if (yaTrae.signum() != 0) {
+            return new AjusteColumna(false, resultado, "COMPARATIVO DE DICIEMBRE, columna " + columna + ": 3403/3404 ya traen " + yaTrae.toPlainString()
+                    + " y 5 - 4 es " + resultado.toPlainString() + "; no se aplica la regla 3403 = 5 - 4 (D-214/D-215).");
+        }
+        String destino = codigoDestino(resultado);
+        m.put(destino, m.get(destino).add(resultado.abs()));
+        m.put(RESULTADO_ACUMULADO_GRUPO, m.get(RESULTADO_ACUMULADO_GRUPO).add(resultado));
+        m.put(PATRIMONIO, m.get(PATRIMONIO).add(resultado));
+        return new AjusteColumna(true, resultado, null);
     }
 
     /** Las dos ecuaciones de la Super en diciembre; {@code null} si cuadran, si no, el texto de la que falla. */
