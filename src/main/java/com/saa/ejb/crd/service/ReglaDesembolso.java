@@ -137,6 +137,17 @@ public final class ReglaDesembolso {
             || estadoOrden.intValue() == EstadoPagoProgramado.RECHAZADO;
     }
 
+    /** Estado para leer en pantalla o en el acta: «En preparación», «En autorización», «Autorizado», «Anulado». */
+    public static String estadoLegible(int estado) {
+        switch (estado) {
+        case EstadoDesembolso.EN_PREPARACION: return "En preparación";
+        case EstadoDesembolso.EN_AUTORIZACION: return "En autorización";
+        case EstadoDesembolso.AUTORIZADO: return "Autorizado";
+        case EstadoDesembolso.ANULADO: return "Anulado";
+        default: return "Estado " + estado;
+        }
+    }
+
     /** DES-001-2026: correlativo de tres cifras como mínimo y el año. */
     public static String numero(long correlativo, long anio) {
         return String.format("DES-%03d-%d", correlativo, anio);

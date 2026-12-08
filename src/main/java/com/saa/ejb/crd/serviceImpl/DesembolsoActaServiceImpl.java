@@ -353,7 +353,7 @@ public class DesembolsoActaServiceImpl implements DesembolsoActaService {
         p.put("EMPRESA", nombreEmpresa(d.getIdEmpresa()));
         p.put("AUTORIZACION", d.getFechaAutorizacion() != null
             ? "Autorizado el " + d.getFechaAutorizacion().format(conHora) + " por " + d.getUsuarioAutorizacion()
-            : "Sin autorizar: el desembolso está " + ReglaDesembolso.nombreEstado(estado) + ".");
+            : "Sin autorizar: el desembolso está " + ReglaDesembolso.estadoLegible(estado) + ".");
         p.put("PROGRAMADA", d.getFechaProgramada() != null ? "Fecha programada de desembolso: " + d.getFechaProgramada().format(soloFecha) : "Sin fecha programada.");
         p.put("ARMADO", "Armado por " + d.getUsuarioCreacion() + " el " + d.getFechaCreacion().format(conHora));
         p.put("OBSERVACION", d.getObservacion() != null && !d.getObservacion().trim().isEmpty() ? "Observación: " + d.getObservacion().trim() : "");
@@ -367,19 +367,7 @@ public class DesembolsoActaServiceImpl implements DesembolsoActaService {
         p.put("GENERADO", LocalDateTime.now().withNano(0).toString().replace('T', ' '));
         p.put("TOTAL_PRESTAMOS", datos.get("totalPrestamos"));
         p.put("TOTAL_NETO", datos.get("totalNeto"));
-        // Firmas: quien armó y una celda por nivel autorizado (máximo 5 niveles en la hoja).
-        p.put("FIRMA_0", "Armó\n" + d.getUsuarioCreacion() + "\n" + d.getFechaCreacion().format(conHora));
-        int i = 1;
-        for (Map<String, Object> a : (List<Map<String, Object>>) datos.get("autorizaciones")) {
-            if (!Boolean.TRUE.equals(a.get("vigente")) || i > 5) {
-                continue;
-            }
-            p.put("FIRMA_" + i, a.get("nivel") + "\n" + a.get("usuario") + "\n" + ((LocalDateTime) a.get("fecha")).format(conHora));
-            i++;
-        }
-        for (; i <= 5; i++) {
-            p.put("FIRMA_" + i, "");
-        }
+        // Firmas: tres líneas fijas dibujadas en el reporte (Armó, Aprobación Crédito, Aprobación Gerencia); no dependen de los niveles.
         return reporteService.generarReporteDesdeColeccion("crd", "RPRT_ACTA_DSMB", p, filas, "PDF");
     }
 
