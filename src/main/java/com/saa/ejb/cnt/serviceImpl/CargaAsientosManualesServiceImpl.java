@@ -74,7 +74,7 @@ public class CargaAsientosManualesServiceImpl implements CargaAsientosManualesSe
 
     static final int LARGO_OBSERVACION = 2000;  // CNT.ASNT.ASNTOBSR
 
-    static final int LARGO_DESCRIPCION = 200;   // CNT.DTAS.DTASDSCR
+    static final int LARGO_DESCRIPCION = 1000;  // CNT.DTAS.DTASDSCR VARCHAR2(1000) desde 2026-12-08 (e2-140)
 
     static final long TIPO_CUENTA_MOVIMIENTO = 2L; // CNT.PLNN.PLNNTPOO
 
