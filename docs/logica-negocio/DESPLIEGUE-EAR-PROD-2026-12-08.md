@@ -119,3 +119,15 @@ Armado por omen-saa-1-arb a pedido del líder.
   - Archivos de la Superintendencia solo con el período contable cerrado: 409 en `POST /esrp/archivo` y `POST /dtmt/generarArchivo`; el FE bloquea B17, Q01 y G40–G51 (que arma él) consultando `/prdo/estado`.
 - **Sin scripts ni propiedades.** Vuelta atrás: prod-1208f.
 - **No verificado:** sin prueba contra la base, en WildFly ni en navegador.
+
+---
+
+# prod-1208h (2026-12-08, encima de prod-1208g)
+
+Armado por omen-saa-1-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1208h\SaaEAR.ear`, SHA-256 `e7ad07a330550ac6dd871d3d9b12abee24de0f1caa97d30b3fd05e48ecdb7e29`. Zip (EAR + LEEME) partido en `prod-1208h\partes` (3 partes).
+- **De dónde sale:** saaBE `b95de6f6` y saaFE `b5ee3f3` (origin/main).
+- **Qué trae:** pantalla de pruebas de Security Data, pasos 10 a 12: `storeSignatureWithDelegate` (devuelve el `referenceCode`), `revokeDelegate` (ruta y cuerpo editables, el cuerpo exacto no está documentado) y `findSignatureReferences`. La clave del P12 no se guarda, no se registra y sale enmascarada. Contrato en `crd/API-PRUEBAS-SECURITY-DATA.md`.
+- **Sin scripts.** Requiere `saa.firma.securitydata.pruebas=true` para usar la pantalla. Vuelta atrás: prod-1208g.
+- **No verificado:** sin prueba contra Security Data real, WildFly ni navegador.
