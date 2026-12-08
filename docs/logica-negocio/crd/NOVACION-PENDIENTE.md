@@ -65,9 +65,46 @@ Sin propiedades, sin cambios de base de datos y sin scripts.
    (`vsFijado − vsReal`) y las `lineas` del asiento. Los no ejecutables no se tocan.
 3. **Ejecutar** con `simular: false` solo con los `idsPrestamo` que salieron ejecutables. Repetir el POST es seguro: los ya
    novados se saltan.
-4. **Volver a correr el cierre de cartera y la contabilidad de noviembre** (`/cierrecartera/ejecutar` y el cierre del
+4. **Abonar el sobrante** al préstamo nuevo (decisión del líder), con la misma fecha contable y **antes del recierre**.
+   Ver la sección siguiente.
+5. **Volver a correr el cierre de cartera y la contabilidad de noviembre** (`/cierrecartera/ejecutar` y el cierre del
    período contable).
-5. **Regenerar las G de noviembre:** `POST /SaaBE/rest/ejrc/ejecutar` con mes 11 y año 2026.
+6. **Regenerar las G de noviembre:** `POST /SaaBE/rest/ejrc/ejecutar` con mes 11 y año 2026.
+
+## Abonar el sobrante a capital del préstamo nuevo
+
+`POST /SaaBE/rest/prst/abonarSobranteNovacion` abona a capital del préstamo **nuevo** el sobrante que quedó en partícipes
+por pagar. Es el abono a capital de siempre (`AbonoCapitalPrestamoService`: misma re-amortización, `PagoPrestamo`
+`ABONO_CAPITAL` en `PGPRSLOT`, evento, validaciones de cuotas vencidas, abono que cubre todo el capital y pólizas),
+fechado con la fecha contable y por el camino de re-proceso («al día» a la fecha del abono). **Lo único distinto es la
+contrapartida del asiento**: D socios por pagar / H capital del nuevo por banda (más el cierre de apertura y el
+re-bandeo del abono con aportes). La cuenta de socios por pagar sale de la plantilla de novación (línea aux1 15, la
+misma del neto de la novación); no hay números de cuenta en el código.
+
+```json
+{ "abonos": [ { "idPrestamo": <PRSTCDGO del nuevo>, "valor": <campo sobrante de la ejecución> } ],
+  "fechaContable": "2026-11-30", "modalidad": 1, "usuario": "<usuario>", "simular": true }
+```
+
+`modalidad`: 1 = reduce plazo, 2 = reduce cuota. `simular` vale **true** si no se manda.
+
+```sh
+# simular (no escribe nada)
+curl -s -X POST "$BASE/SaaBE/rest/prst/abonarSobranteNovacion" -H "Content-Type: application/json"   -d '{"abonos":[{"idPrestamo":<ID>,"valor":<SOBRANTE>}],"fechaContable":"2026-11-30","modalidad":2,"usuario":"<usuario>","simular":true}'
+# ejecutar
+curl -s -X POST "$BASE/SaaBE/rest/prst/abonarSobranteNovacion" -H "Content-Type: application/json"   -d '{"abonos":[{"idPrestamo":<ID>,"valor":<SOBRANTE>}],"fechaContable":"2026-11-30","modalidad":2,"usuario":"<usuario>","simular":false}'
+```
+
+Una fila por préstamo: `ejecutable`, `ejecutado`, `saltado`, `motivo`, `sobranteRegistrado`, `plazoAntes/Despues`,
+`cuotaAntes/Despues`, `lineas` (en la simulación solo la línea de socios por pagar: el capital por banda y el
+re-bandeo se arman al ejecutar, con el evento y la tabla ya re-amortizada), `idEvento`, `idPagoPrestamo`.
+Cada préstamo corre en su propia transacción.
+
+**No es ejecutable** (con su `motivo`) si: el nuevo no está en estado 2 o no tiene `PRSTESNV = 1`; su `PRSTOBSR` no trae
+«Novación ejecutada por regularización»; no se puede leer el «$X» del sobrante en esa observación; el valor no es > 0
+o supera ese sobrante; el mes está cerrado; o el abono de siempre es inviable (cuotas vencidas, cubre todo el capital...).
+**Idempotente:** si el nuevo ya tiene un `ABONO_CAPITAL` vigente con la marca «Sobrante de novación regularizada» en la
+observación del pago o del evento, se salta y lo dice.
 
 ## Controles de solo lectura después
 

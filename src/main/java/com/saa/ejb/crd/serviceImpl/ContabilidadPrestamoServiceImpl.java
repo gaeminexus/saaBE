@@ -73,6 +73,9 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
 
     private static final double TOLERANCIA_CUADRE = 0.01;
 
+    /** Línea SOCIOS POR PAGAR de las plantillas de novación de quirografario (aux1 15). */
+    private static final int AUX_SOCIOS_POR_PAGAR_NOVACION = 15;
+
     /**
      * CORRECCIONES-2026-09-02.md §1: DetalleAsiento.descripcion (DTASDSCR) es VARCHAR2(200) y
      * los métodos de {@code ContabilizacionIndividualCreditoService} le APPENDEAN un sufijo
@@ -779,6 +782,116 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
         }
         System.out.println("  ✅ contabilizarAbonoCapitalConAportes OK - Asiento: " + asiento.getCodigo()
                 + " - Evento: " + evento.getCodigo() + " - Monto: $" + totalDebe);
+        return asiento.getCodigo();
+    }
+
+    // =====================================================================
+    // Abono del sobrante de una novación regularizada: D socios por pagar / H capital por banda.
+    // Es el camino directo con aportes (contabilizarAbonoCapitalConAportes) cambiando SOLO el DEBE: en vez de las
+    // cuentas de aporte consumidas, la línea SOCIOS POR PAGAR de la plantilla de novación.
+    // =====================================================================
+
+    private DetalleAsiento lineaSociosPorPagarAbonoNovacion(Prestamo nuevo, double valor, Long idEmpresa,
+            String prefijo) throws Throwable {
+        Long idOriginal = nuevo != null ? nuevo.getIdPrestamoOriginal() : null;
+        Prestamo original = idOriginal != null ? prestamoDaoService.find(new Prestamo(), idOriginal) : null;
+        if (original == null) {
+            throw new IncomeException("El préstamo " + (nuevo != null ? nuevo.getCodigo() : null)
+                + " no tiene el préstamo anterior de la novación; no se resuelve la plantilla de socios por pagar.");
+        }
+        int alterno = alternoSustitucion(original, true, false);
+        if (alterno != PlantillasCredito.NOVACION_QUIROGRAFARIO
+                && alterno != PlantillasCredito.NOVACION_QUIROGRAFARIO_REESTRUCTURADO) {
+            throw new IncomeException("La plantilla de novación alterno " + alterno + " no tiene la línea de socios por pagar"
+                + " del abono del sobrante.");
+        }
+        Long idPlantilla = plantillaService.codigoByAlterno(alterno, idEmpresa);
+        if (idPlantilla == null) {
+            throw new IncomeException("No existe la plantilla contable alterno " + alterno + " para la empresa " + idEmpresa + ".");
+        }
+        return lineaEntrega(idPlantilla, AUX_SOCIOS_POR_PAGAR_NOVACION, valor, true, alterno,
+            prefijo + " - socios por pagar (sobrante de la novación)");
+    }
+
+    @Override
+    public List<DetalleAsiento> simularAbonoContraSociosPorPagar(Prestamo nuevo, double valor, Long idEmpresa)
+            throws Throwable {
+        List<DetalleAsiento> lineas = new ArrayList<>();
+        if (!configuracionContabilidadService.contabilidadActiva()) {
+            return lineas;
+        }
+        lineas.add(lineaSociosPorPagarAbonoNovacion(nuevo, redondear(valor), idEmpresa,
+            "Abono a capital del sobrante de novación - préstamo " + nuevo.getCodigo()));
+        return lineas;
+    }
+
+    @Override
+    public Long contabilizarAbonoCapitalContraSociosPorPagar(EventoPrestamo evento, Long idEmpresa,
+            LocalDate fechaAsiento) throws Throwable {
+        System.out.println("ContabilidadPrestamoService.contabilizarAbonoCapitalContraSociosPorPagar - Evento: "
+                + (evento != null ? evento.getCodigo() : null));
+        if (!configuracionContabilidadService.contabilidadActiva()) {
+            System.out.println("  Contabilidad de CRD INACTIVA: abono del sobrante procesado sin generar asiento.");
+            return null;
+        }
+        if (evento == null || evento.getCodigo() == null || evento.getPrestamo() == null) {
+            throw new IncomeException("No se puede contabilizar el abono del sobrante: falta el evento o su préstamo.");
+        }
+        if (idEmpresa == null) {
+            throw new IncomeException("No se puede contabilizar el abono del sobrante del evento "
+                    + evento.getCodigo() + ": falta idEmpresa.");
+        }
+        String prefijo = "Abono a capital del sobrante de novación - evento " + evento.getCodigo();
+        LocalDate fechaCorte = evento.getFecha() != null ? evento.getFecha().toLocalDate() : LocalDate.now();
+        double valorOperacion = redondear(nvl(evento.getValor()));
+
+        // DEBE: socios por pagar, por el valor del abono (lo único distinto del abono con aportes).
+        List<DetalleAsiento> lineas = new ArrayList<>();
+        lineas.add(lineaSociosPorPagarAbonoNovacion(evento.getPrestamo(), valorOperacion, idEmpresa, prefijo));
+
+        // HABER: capital por banda del abono (haberDesdePagos, la MISMA regla de CBCRASN2).
+        Long idPlantillaAplicacion = contabilizacionIndividualCreditoService.resolverPlantillaAplicacion(idEmpresa);
+        List<PagoPrestamo> pagos = pagoPrestamoDaoService.selectByEvento(evento.getCodigo());
+        List<DetalleAsiento> haber = contabilizacionIndividualCreditoService.haberDesdePagos(pagos, idEmpresa,
+                idPlantillaAplicacion, fechaCorte, prefijo, evento.getUsuario());
+        lineas.addAll(haber);
+        double totalHaber = 0.0;
+        for (DetalleAsiento linea : haber) {
+            totalHaber += nvl(linea.getValorHaber()) - nvl(linea.getValorDebe());
+        }
+        totalHaber = redondear(totalHaber);
+        if (Math.abs(redondear(totalHaber - valorOperacion)) > TOLERANCIA_CUADRE) {
+            throw new IncomeException("El abono del sobrante no cuadra: capital clasificado $" + totalHaber
+                    + ", valor del abono $" + valorOperacion + " (evento " + evento.getCodigo()
+                    + "). No se genera un asiento desbalanceado.");
+        }
+
+        agregaCierreAperturaCaminoDirecto(lineas, idEmpresa, totalHaber, pagos, fechaCorte,
+                "abono del sobrante de novación evento " + evento.getCodigo());
+
+        List<com.saa.ejb.crd.service.dto.ResultadoReversoDevengo> reversosDevengo = new ArrayList<>();
+        lineas.addAll(lineasReBandeoAbono(evento, idEmpresa, fechaCorte, prefijo, reversosDevengo));
+
+        double sumaDebe = 0.0;
+        double sumaHaber = 0.0;
+        for (DetalleAsiento linea : lineas) {
+            sumaDebe += nvl(linea.getValorDebe());
+            sumaHaber += nvl(linea.getValorHaber());
+        }
+        if (Math.abs(redondear(sumaDebe - sumaHaber)) > TOLERANCIA_CUADRE) {
+            throw new IncomeException("El asiento del abono del sobrante del evento " + evento.getCodigo()
+                    + " no cuadra: DEBE $" + redondear(sumaDebe) + " vs HABER $" + redondear(sumaHaber)
+                    + ". No se genera un asiento desbalanceado.");
+        }
+
+        LocalDate fecha = fechaAsiento != null ? fechaAsiento : fechaCorte;
+        Asiento asiento = asientoContableService.generarAsiento(idEmpresa, TipoAsientos.CREDITOS, fecha, prefijo,
+                evento.getUsuario(), lineas, Long.valueOf(ModuloSistema.CUENTAS_POR_COBRAR));
+        for (com.saa.ejb.crd.service.dto.ResultadoReversoDevengo reversoDevengo : reversosDevengo) {
+            devengoCompletoService.registrarReverso(reversoDevengo, asiento.getCodigo(), fecha, evento.getUsuario());
+        }
+        System.out.println("  ✅ contabilizarAbonoCapitalContraSociosPorPagar OK - Asiento: " + asiento.getCodigo()
+                + " - Evento: " + evento.getCodigo() + " - Monto: $" + valorOperacion);
         return asiento.getCodigo();
     }
 
@@ -1720,7 +1833,7 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
                 prefijo + " - orden: entra el pagaré del nuevo"));
             lineas.add(lineaEntrega(idPlantilla, 14, montoNuevo, false, alterno,
                 prefijo + " - garantía: entra el pagaré del nuevo"));
-            lineas.add(lineaEntrega(idPlantilla, 15, neto, false, alterno,
+            lineas.add(lineaEntrega(idPlantilla, AUX_SOCIOS_POR_PAGAR_NOVACION, neto, false, alterno,
                 prefijo + " - socios por pagar (neto)"));
             return lineas;
         }

@@ -313,6 +313,13 @@ public class AbonoCapitalPrestamoServiceImpl implements AbonoCapitalPrestamoServ
 
         double valor = redondear(solicitud.getValor() != null ? solicitud.getValor() : 0.0);
 
+        if (solicitud.esContrapartidaSociosPorPagar()
+                && (solicitud.esSinRegenerarTabla() || solicitud.getIdCobroCredito() != null
+                    || (solicitud.getAportes() != null && !solicitud.getAportes().isEmpty()))) {
+            throw new IncomeException(ProcesoPagoPrestamoService.ERR_PARAMETRO_INVALIDO
+                + ": el abono contra socios por pagar es con tabla regenerada y sin cobro ni aportes");
+        }
+
         // Abono con aportes (2026-10-12, AA1/AA4): con aportes, valor es el abono TOTAL
         // (depósito + Σ aportes) y los aportes no pueden exceder ese total. La validación de
         // fondo (tipo vigente, saldo) la hace consumirAportes dentro de la transacción.
@@ -549,7 +556,11 @@ public class AbonoCapitalPrestamoServiceImpl implements AbonoCapitalPrestamoServ
         // asientos dejarían uno vivo al anular, que solo reversa EVPR.numeroAsiento). Con cobro,
         // el cruce y el cierre los genera CBCRASN2 y este hook solo hace el re-bandeo, como hoy.
         Long numeroAsiento;
-        if (conAportes && solicitud.getIdCobroCredito() == null) {
+        if (solicitud.esContrapartidaSociosPorPagar()) {
+            // Sobrante de una novación regularizada: D socios por pagar (plantilla) / H capital por banda + re-bandeo.
+            numeroAsiento = contabilidadPrestamoService.contabilizarAbonoCapitalContraSociosPorPagar(evento,
+                solicitud.getIdEmpresa(), fecha);
+        } else if (conAportes && solicitud.getIdCobroCredito() == null) {
             numeroAsiento = contabilidadPrestamoService.contabilizarAbonoCapitalConAportes(evento,
                 movimientosAporte, solicitud.getIdEmpresa(),
                 solicitud.getFechaAfectacion() != null ? solicitud.getFechaAfectacion() : fecha);

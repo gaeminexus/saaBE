@@ -77,6 +77,21 @@ public interface ContabilidadPrestamoService {
             Long idEmpresa, java.time.LocalDate fechaAfectacion) throws Throwable;
 
     /**
+     * Abono a capital del SOBRANTE de una novación regularizada, sin cobro ni aportes: un solo asiento con
+     * D SOCIOS POR PAGAR (línea de la plantilla de novación, la misma del neto de {@code contabilizarSustitucion}) /
+     * H capital por banda del abono, el cierre de apertura del camino directo y el re-bandeo. El evento ya trae su
+     * pago e historial. {@code fechaAsiento} fecha el asiento.
+     *
+     * @return código del asiento, o null si la contabilidad de CRD está inactiva
+     */
+    Long contabilizarAbonoCapitalContraSociosPorPagar(EventoPrestamo evento, Long idEmpresa,
+            java.time.LocalDate fechaAsiento) throws Throwable;
+
+    /** La línea D de socios por pagar de ese abono, sin escribir nada (para la simulación). */
+    List<com.saa.model.cnt.DetalleAsiento> simularAbonoContraSociosPorPagar(Prestamo nuevo, double valor, Long idEmpresa)
+            throws Throwable;
+
+    /**
      * Las dos líneas que cierran la apertura del lado préstamos por {@code monto} (D 2.3.02.10
      * aux 4 / H 1.4.05.10 aux 2, plantilla de apertura). Lo usa el asiento DEFINITIVO de CBCR
      * (AA10) para cerrar el tramo abierto que se pagó con aportes, con la misma resolución de

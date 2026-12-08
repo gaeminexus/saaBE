@@ -98,6 +98,9 @@ public class PrestamoRest {
     private com.saa.ejb.crd.service.NovacionPendienteService novacionPendienteService;
 
     @EJB
+    private com.saa.ejb.crd.service.AbonoSobranteNovacionService abonoSobranteNovacionService;
+
+    @EJB
     private com.saa.ejb.crd.service.GarantiaOrdenPrestamoService garantiaOrdenPrestamoService;
 
     @EJB
@@ -655,6 +658,58 @@ public class PrestamoRest {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                 .entity("Error al ejecutar la novación pendiente: " + e.getMessage()).build();
         }
+    }
+
+    /**
+     * Abona a capital del préstamo NUEVO el sobrante de una novación regularizada (contrapartida: socios por pagar).
+     * Body: {@code {abonos: [{idPrestamo, valor}], fechaContable, modalidad (1 reduce plazo, 2 reduce cuota), usuario,
+     * simular}}. {@code simular} es true por defecto y entonces no escribe nada. Una fila por préstamo.
+     * Ver docs/logica-negocio/crd/NOVACION-PENDIENTE.md.
+     */
+    @POST
+    @Path("/abonarSobranteNovacion")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response abonarSobranteNovacion(SolicitudAbonoSobrante solicitud) {
+        System.out.println("LLEGA AL SERVICIO POST prst/abonarSobranteNovacion");
+        try {
+            if (solicitud == null || solicitud.getAbonos() == null || solicitud.getAbonos().isEmpty()
+                    || solicitud.getFechaContable() == null || solicitud.getModalidad() == null) {
+                return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("Faltan abonos, fechaContable o modalidad.").build();
+            }
+            boolean simular = solicitud.getSimular() == null || solicitud.getSimular();
+            String usuario = solicitud.getUsuario();
+            if (!simular) {
+                usuario = usuarioValidacionService.validar(solicitud.getUsuario()); // U-2: escribe una persona
+            }
+            return Response.status(Response.Status.OK).entity(abonoSobranteNovacionService.ejecutar(
+                solicitud.getAbonos(), solicitud.getFechaContable(), solicitud.getModalidad(), usuario, simular))
+                .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                .entity("Error al abonar el sobrante de la novación: " + e.getMessage()).build();
+        }
+    }
+
+    /** Cuerpo de {@code /abonarSobranteNovacion}. */
+    public static class SolicitudAbonoSobrante {
+        private java.util.List<com.saa.ejb.crd.service.AbonoSobranteNovacionService.Abono> abonos;
+        private java.time.LocalDate fechaContable;
+        private Integer modalidad;
+        private String usuario;
+        private Boolean simular;
+
+        public java.util.List<com.saa.ejb.crd.service.AbonoSobranteNovacionService.Abono> getAbonos() { return abonos; }
+        public void setAbonos(java.util.List<com.saa.ejb.crd.service.AbonoSobranteNovacionService.Abono> abonos) { this.abonos = abonos; }
+        public java.time.LocalDate getFechaContable() { return fechaContable; }
+        public void setFechaContable(java.time.LocalDate fechaContable) { this.fechaContable = fechaContable; }
+        public Integer getModalidad() { return modalidad; }
+        public void setModalidad(Integer modalidad) { this.modalidad = modalidad; }
+        public String getUsuario() { return usuario; }
+        public void setUsuario(String usuario) { this.usuario = usuario; }
+        public Boolean getSimular() { return simular; }
+        public void setSimular(Boolean simular) { this.simular = simular; }
     }
 
     /** Cuerpo de {@code /ejecutarNovacionPendiente}. */

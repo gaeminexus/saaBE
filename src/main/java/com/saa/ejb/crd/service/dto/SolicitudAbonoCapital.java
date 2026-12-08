@@ -83,6 +83,25 @@ public class SolicitudAbonoCapital {
      */
     private Boolean reproceso;
 
+    /**
+     * Abono del sobrante de una novación regularizada: la contrapartida del asiento es SOCIOS POR PAGAR (por plantilla)
+     * en lugar del cobro, el banco o los aportes. Solo con tabla regenerada (modalidad 1 o 2) y sin aportes ni cobro.
+     */
+    private Boolean contrapartidaSociosPorPagar;
+
+    public Boolean getContrapartidaSociosPorPagar() {
+        return contrapartidaSociosPorPagar;
+    }
+
+    public void setContrapartidaSociosPorPagar(Boolean contrapartidaSociosPorPagar) {
+        this.contrapartidaSociosPorPagar = contrapartidaSociosPorPagar;
+    }
+
+    /** {@code true} solo si viene explícitamente {@code contrapartidaSociosPorPagar = true}. */
+    public boolean esContrapartidaSociosPorPagar() {
+        return Boolean.TRUE.equals(contrapartidaSociosPorPagar);
+    }
+
     public SolicitudAbonoCapital() {
     }
 

@@ -16,6 +16,9 @@ import jakarta.ejb.Local;
 @Local
 public interface NovacionPendienteService {
 
+    /** Con este texto empieza la observación que deja la regularización; el abono del sobrante lo busca. */
+    String TEXTO_REGULARIZACION = "Novación ejecutada por regularización";
+
     /**
      * Procesa cada préstamo en su propia transacción (un fallo no frena a los demás). Con {@code simular} no escribe
      * nada. Devuelve una fila por préstamo, en el orden recibido y sin repetidos.

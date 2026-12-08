@@ -258,7 +258,7 @@ public class NovacionPendienteServiceImpl implements NovacionPendienteService {
             throw new IncomeException("No se generó el asiento de la novación del préstamo " + nuevo.getCodigo()
                 + " (contabilidad de CRD inactiva).");
         }
-        String observacion = "Novación ejecutada por regularización el " + LocalDate.now() + " con fecha " + fechaContable
+        String observacion = TEXTO_REGULARIZACION + " el " + LocalDate.now() + " con fecha " + fechaContable
             + "; sobrante en partícipes por pagar $" + String.format(java.util.Locale.US, "%.2f", fila.getSobrante());
         sustitucionPrestamoService.cancelarOriginal(nuevo, contexto, idAsiento, usuario, fechaContable, observacion);
         nuevo.setIdAsientoReverso(idReverso);
