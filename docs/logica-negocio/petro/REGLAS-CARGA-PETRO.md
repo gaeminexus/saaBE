@@ -679,7 +679,24 @@ HABER de aportes cesantía/jubilación de ese asiento (aux1 50/51/52 de la plant
 en esa suma automáticamente. Agregar acá un asiento propio habría contabilizado la misma plata
 DOS VECES, con los dos asientos cuadrando D=H y ningún control atrapándolo.
 
-**⚠️ RIESGO ABIERTO, reportado al árbitro, sin resolver todavía (verificar antes de encender el
+**✅ Cruce por aplicar (2026-12-08, `ReglaCrucePorAplicar` + `CobroPetroContableServiceImpl.contabilizarAplicacion`) — resuelve el riesgo de abajo.**
+El reparto acredita «por cobrar» por concepto con lo DESCONTADO en el archivo (AH = aportes 1.4.05.05; el resto = préstamos 1.4.05.10) y la aplicación
+debita «por aplicar» (2.3.02.05 / 2.3.02.10) por el concepto al que de verdad fue el dinero. Lo que mueve plata de un concepto a otro es: un excedente
+de una fila de préstamo llevado a aportes, el destino del sobrante (siguiente cuota, devolución) y cualquier aplicación que no respete el concepto del
+archivo. Antes, una cuenta quedaba con saldo de más y la otra en negativo (caso real: carga 512 de noviembre 2026, 343,98 de aportes aplicados a
+préstamos; el neteo de D-024 no lo arregla porque se limita al saldo abierto de 1.4.05.x). Ahora, al armar el asiento de aplicación se compara, por
+concepto, lo repartido con lo que el asiento debita a «por aplicar» (después de los ajustes de D-010 y B8) y, si difieren, el MISMO asiento lleva dos
+líneas de cruce por la diferencia: **D «por aplicar» del concepto que cedió** (se repartió más de lo aplicado) / **H «por aplicar» del concepto que
+recibió**. Cada «por aplicar» queda debitada exactamente por lo que su par «por cobrar» se acreditó; el total del asiento no cambia.
+- Las cuentas salen de la plantilla de aplicación (alterno 21), líneas aux1 3 (aportes por aplicar) y 4 (préstamos por aplicar): ningún número de cuenta en el código.
+- **Sin cruce** si no hay diferencia (menos de medio centavo): el asiento sale como siempre.
+- **Diferencia no atribuible** (lo que sobra en un concepto no es lo que falta en el otro, p. ej. el total repartido no es el total aplicado): no se inventa nada;
+  el asiento sale como hoy, con la advertencia en el log y en la observación del registro de la aplicación (`CRD.ANCP.ANCPOBSR`).
+- Si el cruce se genera, la observación del registro de la aplicación lo anota.
+- Pruebas: `CrucePorAplicarPetroPruebas` (`tools/pruebas/correr-pruebas-cruceporaplicarpetro.sh`): el caso de la carga 512, sin desvío, desvío al revés, no atribuible, total sin cambio.
+- Cargas ya aplicadas (noviembre): no cambian; se corrigen con su asiento manual.
+
+**(RESUELTO por el cruce de arriba) ⚠️ RIESGO ABIERTO, reportado al árbitro, sin resolver todavía (verificar antes de encender el
 flag de contabilidad si ya hay cargas con excedente a aporte):** `CobroPetroContableServiceImpl
 .contabilizarReparto` (paso 2a) reparte la cuenta transitoria entre aportes/préstamos leyendo
 `CRD.DTCA.DTCATTDO` por código de producto Petro (`AH` = aportes, el resto = préstamos) — el
