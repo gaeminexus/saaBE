@@ -26,8 +26,11 @@ un paso (signatoryId, processId, pdfId, referenceCode) se copian solos a los pas
 | 8 | Certificado de trazabilidad | `GET /traceabilityCertificate/{processId}` | processId → descargar PDF |
 | 9 | Cancelar tarea | `GET /cancelTask/{processId}` | processId (confirmación) |
 
-No se incluyen `storeSignatureWithDelegate` ni `revokeDelegate` (manejan la clave del P12 del representante: lo hace
-Security Data) ni `customization`/`reactivateTask`.
+**Pasos 10 a 12 (2026-12-08, decisión del líder):** `storeSignatureWithDelegate` (10, `almacenar-delegacion`), `revokeDelegate` (11, `revocar-delegacion`) y
+`findSignatureReferences` para las firmas delegadas (12, `buscar-delegadas`) **sí se incluyen en la pantalla de PRUEBAS** (antes se excluían porque manejan la clave
+del P12). La clave (`passSignature`) viaja solo hacia Security Data: **nunca se guarda** (ni BD, ni propiedades, ni archivo), **no se registra en el log** y sale
+enmascarada en la petición y en la respuesta. El `referenceCode` del paso 10 es el `signatoryId` de un firmante embebido (createTask / singleUseSignature). Contrato
+en `API-PRUEBAS-SECURITY-DATA.md`. Siguen fuera `customization` y `reactivateTask`.
 
 ## 3. Backend
 - REST `@Path("sdpr")` (Security Data pruebas): un `POST` por paso, `sdpr/{paso}`, cuerpo JSON (multipart en 3 y 5),

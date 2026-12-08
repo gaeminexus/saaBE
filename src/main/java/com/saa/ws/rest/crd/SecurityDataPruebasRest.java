@@ -36,7 +36,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 /**
- * Pantalla de pruebas paso a paso de Security Data (pasos 0 a 9). Contrato para el FE:
+ * Pantalla de pruebas paso a paso de Security Data (pasos 0 a 12). Contrato para el FE:
  * docs/logica-negocio/crd/API-PRUEBAS-SECURITY-DATA.md. Sin el interruptor {@code saa.firma.securitydata.pruebas=true}
  * todo responde 403 PRUEBAS_DESHABILITADAS salvo el paso 0. Las pruebas no graban nada.
  *
@@ -74,12 +74,12 @@ public class SecurityDataPruebasRest {
     /**
      * POST /rest/sdpr/{ruta}?usuario — cuerpo JSON (para autenticar puede ir {@code {}}). Rutas: autenticar (paso 1),
      * validar-firmante (2), firma-representante (4), detalle-tarea (6), descargar-firmado (7), certificado-trazabilidad (8),
-     * cancelar-tarea (9). completar-datos y crear-tarea son multipart (métodos aparte).
+     * cancelar-tarea (9), almacenar-delegacion (10), revocar-delegacion (11), buscar-delegadas (12). completar-datos y crear-tarea son multipart (métodos aparte).
      */
     @POST
     // La plantilla se limita con una expresión regular a los pasos JSON: con «/{ruta}» a secas, un POST con cuerpo JSON a
     // «configuracion» o «posiciones-contrato» (que no declaran @Consumes) caía acá y respondía «ruta desconocida».
-    @Path("/{ruta: autenticar|validar-firmante|firma-representante|detalle-tarea|descargar-firmado|certificado-trazabilidad|cancelar-tarea}")
+    @Path("/{ruta: autenticar|validar-firmante|firma-representante|detalle-tarea|descargar-firmado|certificado-trazabilidad|cancelar-tarea|almacenar-delegacion|revocar-delegacion|buscar-delegadas}")
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
     public Response pasoJson(@PathParam("ruta") String ruta, @QueryParam("usuario") String usuario, String cuerpo) {
@@ -229,6 +229,9 @@ public class SecurityDataPruebasRest {
             case "descargar-firmado": return 7;
             case "certificado-trazabilidad": return 8;
             case "cancelar-tarea": return 9;
+            case "almacenar-delegacion": return 10;
+            case "revocar-delegacion": return 11;
+            case "buscar-delegadas": return 12;
             default: throw new IncomeException("PARAMETRO_INVALIDO: ruta desconocida '" + ruta + "'");
         }
     }
