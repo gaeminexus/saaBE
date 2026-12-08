@@ -229,3 +229,43 @@ acción de anular.
 - **`omen-saa-2` tocó `AnticipoEmpleadoServiceImpl` el 2026-09-07** (commit `6e646eaf`, sobre el
   control de transferencia del pago). Antes de escribir en ese archivo: `git log` y `git status`, y
   si hay algo sin reconocer, parar.
+
+---
+
+## 8. Cierre de un anticipo descontado en el finiquito (sin asiento) — 2026-12-08
+
+**No es una devolución.** «Registrar devolución» contabiliza un ingreso a banco; aquí el dinero ya se descontó en el acta del finiquito y su asiento ya lo
+contabilizó. Este cierre **solo cambia estados y saldos, nunca genera asiento**.
+
+### 8.1 Automático
+Al ejecutar la salida del finiquito (`LiquidacionHaberesServiceImpl.cancelaDescuentos`, misma transacción), por cada descuento recurrente vigente del empleado:
+- `DSRC`: saldo 0, `fechaFin` hoy, estado **CANCELADO (3)**, `cuotasPagadas = numeroCuotas`.
+- `CTDS`: sus cuotas PENDIENTE (1) o PARCIAL (3) pasan a **DESCONTADA (2)**: `valorDescontado += saldo` y saldo 0.
+- `ANTE` ligado (por `DSRCCDGO`), si está EN_DESCUENTO (4): saldo 0, estado **CANCELADO (5)**, observación «… | Cerrado: descontado en el finiquito N° <idLiquidacion>».
+Un descuento que no es de un anticipo se cierra igual (descuento y cuotas); el anticipo solo si existe y está EN_DESCUENTO.
+
+### 8.2 Manual, para los finiquitos hechos antes de este cambio
+`POST /rest/ante/cerrarPorFiniquito` — equivalente por API del script e2-141.
+
+Request:
+```json
+{ "idAnticipo": 12, "idUsuario": 5 }
+```
+Respuesta 200:
+```json
+{ "anticipo": { "codigo": 12, "estado": 5, "saldo": 0.0, "observacion": "… | Cerrado: descontado en el finiquito N° 40", "...": "campos de AnticipoEmpleado" },
+  "idLiquidacion": 40, "estadoLiquidacion": 5, "cuotasCerradas": 3 }
+```
+`cuotasCerradas` = cuotas que estaban PENDIENTE/PARCIAL. Si el empleado tiene más de un finiquito vigente (3, 4 o 5), se usa el más reciente.
+
+Errores (400, texto en el cuerpo, que dice la causa):
+- Sin usuario válido: «No se puede procesar sin un usuario válido: …» (no se procesó nada).
+- Falta `idAnticipo` / anticipo inexistente.
+- El anticipo no está EN_DESCUENTO o no tiene saldo: «no se puede cerrar por finiquito: debe estar EN_DESCUENTO con saldo pendiente (estado actual …, saldo …)».
+- El anticipo no tiene descuento recurrente.
+- El empleado no tiene finiquito APROBADO (3), REGISTRADO EN SUT (4) o PAGADO (5): «… Si el empleado devolvió el dinero, use Registrar devolución».
+
+### 8.3 Anular el finiquito después
+`LiquidacionHaberesServiceImpl.anular` **no** revierte `cancelaDescuentos` (nunca lo hizo), y no hace falta que lo haga: solo deja anular en BORRADOR, CALCULADA o APROBADA
+**sin salida ejecutada** (con contrato cerrado o empleado cesante responde «Ya se ejecutó la salida…»), y `cancelaDescuentos` corre solo al ejecutar la salida. Un finiquito
+con salida ejecutada no se anula por la pantalla; revertir este cierre (descuento, cuotas, anticipo) queda para Sistemas, con el respaldo del script e2-141.

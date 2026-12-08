@@ -180,6 +180,9 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
     private DescuentoRecurrenteDaoService descuentoRecurrenteDaoService;
 
     @EJB
+    private com.saa.ejb.rhh.service.AnticipoEmpleadoService anticipoEmpleadoService;
+
+    @EJB
     private EmpleadoDaoService empleadoDaoService;
 
     @EJB
@@ -329,7 +332,7 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
 
         // 4. Los descuentos recurrentes vigentes se cancelan: el saldo ya se cruzo en el
         //    finiquito, dejarlos vivos los volveria a descontar de una nomina que no habra.
-        int cancelados = cancelaDescuentos(empleado.getCodigo(), usuario);
+        int cancelados = cancelaDescuentos(empleado.getCodigo(), usuario, idLiquidacion);
 
         // 5. Los saldos de vacaciones caducan: ya se pagaron como rubro del finiquito.
         int caducados = caducaSaldosVacaciones(empleado.getCodigo());
@@ -1190,10 +1193,11 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
      *
      * @param idEmpleado	: Id del empleado
      * @param usuario		: Usuario que ejecuta
+     * @param idLiquidacion	: Finiquito que los descuenta
      * @return				: Numero de descuentos cancelados
      * @throws Throwable	: Excepcion
      */
-    private int cancelaDescuentos(Long idEmpleado, String usuario) throws Throwable {
+    private int cancelaDescuentos(Long idEmpleado, String usuario, Long idLiquidacion) throws Throwable {
         List<DescuentoRecurrente> descuentos = descuentoRecurrenteDaoService
                 .selectVigentesByEmpleado(idEmpleado);
         if (descuentos == null) {
@@ -1206,6 +1210,9 @@ public class LiquidacionHaberesServiceImpl implements LiquidacionHaberesService 
             descuento.setObservacion(concatena(descuento.getObservacion(),
                     "Cancelado por liquidacion de haberes (" + usuario + ")"));
             em.merge(descuento);
+            // El saldo ya se descontó en el acta: el descuento queda CANCELADO, sus cuotas DESCONTADAS y el anticipo
+            // ligado CANCELADO, sin asiento (el del finiquito ya lo contabilizó). Misma transacción.
+            anticipoEmpleadoService.cierraDescuentoPorFiniquito(descuento.getCodigo(), idLiquidacion);
             cancelados++;
         }
         return cancelados;

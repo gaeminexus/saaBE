@@ -280,6 +280,35 @@ public class AnticipoEmpleadoRest {
 	}
 
 	/**
+	 * Cierra, sin asiento, un anticipo que el finiquito ya descontó y quedó EN_DESCUENTO con saldo.
+	 * Body esperado: { "idAnticipo": 12, "idUsuario": 5 }
+	 */
+	@POST
+	@Path("/cerrarPorFiniquito")
+	@Consumes(MediaType.APPLICATION_JSON)
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response cerrarPorFiniquito(Map<String, Object> datos) {
+		System.out.println("LLEGA AL SERVICIO POST /ante/cerrarPorFiniquito");
+		try {
+			Long idAnticipo = (datos != null) ? toLong(datos.get("idAnticipo")) : null;
+			Long idUsuario = (datos != null) ? toLong(datos.get("idUsuario")) : null;
+			Map<String, Object> resultado = anticipoEmpleadoService.cerrarPorFiniquito(idAnticipo, idUsuario);
+			return Response.status(Response.Status.OK).entity(resultado)
+					.type(MediaType.APPLICATION_JSON).build();
+		} catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+			// U-4: usuario faltante o inexistente -> 400; no se procesó nada.
+			return Response.status(Response.Status.BAD_REQUEST)
+					.entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+					.type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+		} catch (Throwable e) {
+			System.err.println("ERROR en cerrarPorFiniquito: " + e.getMessage());
+			return Response.status(Response.Status.BAD_REQUEST)
+					.entity("Error al cerrar el anticipo por finiquito: " + e.getMessage())
+					.type(MediaType.APPLICATION_JSON).build();
+		}
+	}
+
+	/**
 	 * Listado de anticipos con filtros opcionales.
 	 */
 	@GET

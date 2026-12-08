@@ -54,6 +54,9 @@ public class AnticipoEmpleadoServiceImpl implements AnticipoEmpleadoService {
 	@EJB
 	private CuentaBancariaEmpleadoDaoService cuentaBancariaEmpleadoDaoService;
 
+	@EJB
+	private com.saa.ejb.rhh.dao.CuotaDescuentoDaoService cuotaDescuentoDaoService;
+
 	@PersistenceContext
 	private EntityManager em;
 
@@ -354,6 +357,94 @@ public class AnticipoEmpleadoServiceImpl implements AnticipoEmpleadoService {
 
 	private String nvl(String valor, String porDefecto) {
 		return (valor != null && !valor.trim().isEmpty()) ? valor : porDefecto;
+	}
+
+
+	// =====================================================================
+	// Cierre por finiquito (sin asiento)
+	// =====================================================================
+
+	@Override
+	public AnticipoEmpleado cierraDescuentoPorFiniquito(Long idDescuento, Long idLiquidacion) throws Throwable {
+		System.out.println("Ingresa al metodo cierraDescuentoPorFiniquito, descuento: " + idDescuento
+				+ ", finiquito: " + idLiquidacion);
+		com.saa.model.rhh.DescuentoRecurrente descuento = em.find(com.saa.model.rhh.DescuentoRecurrente.class, idDescuento);
+		if (descuento == null) {
+			throw new IncomeException("No se encontró el descuento recurrente " + idDescuento + " para cerrarlo con el finiquito.");
+		}
+		descuento.setSaldo(Double.valueOf(0D));
+		descuento.setEstado(Long.valueOf(com.saa.rubros.RhhEstadoDescuentoRecurrente.CANCELADO));
+		if (descuento.getNumeroCuotas() != null) {
+			descuento.setCuotasPagadas(descuento.getNumeroCuotas());
+		}
+		em.merge(descuento);
+
+		// Las cuotas abiertas ya se descontaron en el acta del finiquito: quedan descontadas por su saldo.
+		for (com.saa.model.rhh.CuotaDescuento cuota : cuotaDescuentoDaoService.selectPendientesPorDescuento(idDescuento)) {
+			double saldo = cuota.getSaldo() != null ? cuota.getSaldo().doubleValue() : 0D;
+			double descontado = cuota.getValorDescontado() != null ? cuota.getValorDescontado().doubleValue() : 0D;
+			cuota.setValorDescontado(Double.valueOf(RedondeoNomina.redondea(descontado + saldo)));
+			cuota.setSaldo(Double.valueOf(0D));
+			cuota.setEstado(Long.valueOf(com.saa.rubros.RhhEstadoCuotaDescuento.DESCONTADA));
+			em.merge(cuota);
+		}
+
+		AnticipoEmpleado anticipo = anticipoEmpleadoDaoService.selectByDescuentoRecurrente(idDescuento);
+		if (anticipo == null || !Long.valueOf(EstadoAnticipoEmpleado.EN_DESCUENTO).equals(anticipo.getEstado())) {
+			return null;
+		}
+		anticipo.setSaldo(Double.valueOf(0D));
+		anticipo.setEstado(Long.valueOf(EstadoAnticipoEmpleado.CANCELADO));
+		String nota = "Cerrado: descontado en el finiquito N° " + idLiquidacion;
+		String actual = anticipo.getObservacion();
+		String obs = actual == null || actual.trim().isEmpty() ? nota : actual + " | " + nota;
+		anticipo.setObservacion(obs.length() > 2000 ? obs.substring(0, 2000) : obs);
+		return anticipoEmpleadoDaoService.save(anticipo, anticipo.getCodigo());
+	}
+
+	@Override
+	public Map<String, Object> cerrarPorFiniquito(Long idAnticipo, Long idUsuario) throws Throwable {
+		// U-4: lo primero, el usuario (idUsuario) existe; sin usuario válido no se hace nada.
+		usuarioValidacionService.validarPorId(idUsuario);
+		System.out.println("=== cerrarPorFiniquito anticipo | idAnticipo=" + idAnticipo + " ===");
+		if (idAnticipo == null) {
+			throw new IncomeException("Falta el id del anticipo que se quiere cerrar.");
+		}
+		AnticipoEmpleado anticipo = anticipoEmpleadoDaoService.selectById(idAnticipo, NombreEntidadesRhh.ANTICIPO_EMPLEADO);
+		if (anticipo == null) {
+			throw new IncomeException("No se encontró el anticipo con ID: " + idAnticipo);
+		}
+		double saldo = anticipo.getSaldo() != null ? anticipo.getSaldo().doubleValue() : 0D;
+		if (!Long.valueOf(EstadoAnticipoEmpleado.EN_DESCUENTO).equals(anticipo.getEstado()) || saldo <= 0D) {
+			throw new IncomeException("El anticipo " + idAnticipo + " no se puede cerrar por finiquito: debe estar EN_DESCUENTO"
+					+ " con saldo pendiente (estado actual " + anticipo.getEstado() + ", saldo " + saldo + ").");
+		}
+		if (anticipo.getDescuentoRecurrente() == null) {
+			throw new IncomeException("El anticipo " + idAnticipo + " no tiene descuento recurrente: no hay nada que cerrar por finiquito.");
+		}
+		Long idEmpleado = anticipo.getEmpleado() != null ? anticipo.getEmpleado().getCodigo() : null;
+		List<com.saa.model.rhh.Liquidacion> finiquitos = em.createQuery(
+				"select l from Liquidacion l where l.empleado.codigo = :e and l.estado in (:aprobada, :sut, :pagada) order by l.codigo desc",
+				com.saa.model.rhh.Liquidacion.class)
+				.setParameter("e", idEmpleado)
+				.setParameter("aprobada", Long.valueOf(com.saa.rubros.RhhEstadoLiquidacion.APROBADA))
+				.setParameter("sut", Long.valueOf(com.saa.rubros.RhhEstadoLiquidacion.REGISTRADA_EN_SUT))
+				.setParameter("pagada", Long.valueOf(com.saa.rubros.RhhEstadoLiquidacion.PAGADA))
+				.getResultList();
+		if (finiquitos.isEmpty()) {
+			throw new IncomeException("El empleado del anticipo " + idAnticipo + " no tiene un finiquito aprobado, registrado en el SUT o pagado:"
+					+ " el anticipo solo se cierra así cuando el finiquito ya lo descontó. Si el empleado devolvió el dinero, use Registrar devolución.");
+		}
+		com.saa.model.rhh.Liquidacion finiquito = finiquitos.get(0);
+		Long idDescuento = anticipo.getDescuentoRecurrente().getCodigo();
+		int abiertas = cuotaDescuentoDaoService.selectPendientesPorDescuento(idDescuento).size();
+		AnticipoEmpleado cerrado = cierraDescuentoPorFiniquito(idDescuento, finiquito.getCodigo());
+		Map<String, Object> resultado = new HashMap<String, Object>();
+		resultado.put("anticipo", cerrado != null ? cerrado : anticipo);
+		resultado.put("idLiquidacion", finiquito.getCodigo());
+		resultado.put("estadoLiquidacion", finiquito.getEstado());
+		resultado.put("cuotasCerradas", Integer.valueOf(abiertas));
+		return resultado;
 	}
 
 }
