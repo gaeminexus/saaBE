@@ -45,9 +45,12 @@ En el log del servidor solo van el nombre de la operación, el HTTP y la duraci�
 | 7 | `descargar-firmado` | `{pdfId}` | `POST /base64?pdfId=` |
 | 8 | `certificado-trazabilidad` | `{processId}` | `GET /traceabilityCertificate/{processId}` |
 | 9 | `cancelar-tarea` | `{processId}` | `GET /cancelTask/{processId}` |
+| 10 | `almacenar-delegacion` | JSON | `POST /storeSignatureWithDelegate` |
+| 11 | `revocar-delegacion` | JSON libre | `POST /revokeDelegate` (ruta editable) |
+| 12 | `buscar-delegadas` | `{dni?, names?}` | `POST /findSignatureReferences` (igual que el paso 4 BUSCAR) |
 
 **Enrutamiento (2026-11-11):** la ruta genérica de los pasos JSON solo cubre `autenticar`, `validar-firmante`, `firma-representante`,
-`detalle-tarea`, `descargar-firmado`, `certificado-trazabilidad` y `cancelar-tarea` (expresión regular en `@Path`). Motivo: un
+`detalle-tarea`, `descargar-firmado`, `certificado-trazabilidad`, `cancelar-tarea`, `almacenar-delegacion`, `revocar-delegacion` y `buscar-delegadas` (expresión regular en `@Path`). Motivo: un
 `POST configuracion` con cuerpo `{}` caía en la ruta genérica y respondía 400 «ruta desconocida 'configuracion'». `configuracion` y
 `posiciones-contrato` aceptan POST con o sin cuerpo JSON; `completar-datos` y `crear-tarea` solo multipart.
 
@@ -92,6 +95,37 @@ Campos con los nombres de Security Data. Obligatorio: `dni`. Defaults: `tpSignat
 
 ### 6 a 9
 Un solo campo (`processId` o `pdfId`). En 7 y 8 el PDF viene en `pdfBase64` / `pdfNombre`.
+
+### 10 · `almacenar-delegacion` (firma almacenada con delegación)
+`POST /rest/sdpr/almacenar-delegacion?usuario=…` — mismo patrón que el resto: Bearer del paso 1, usuario validado, apagado si no está
+`saa.firma.securitydata.pruebas=true`. Cuerpo JSON (documentación de Security Data, `storeSignatureWithDelegate`):
+
+| Campo | Obligatorio | Detalle |
+|---|---|---|
+| `dni` | sí | cédula del titular de la firma |
+| `tpSignature` | sí | tipo de firma (p. ej. `SC_TP_F_AVANZADA_PN`) |
+| `passSignature` | sí | contraseña del P12 |
+| `ruc` | no (sí en firmas jurídicas) | RUC |
+| `dateEnd` | no | `yyyy-MM-dd HH:mm:ss`; Security Data usa 1 año si falta (otro formato → 400 `PARAMETRO_INVALIDO`) |
+
+Respuesta: la común (`peticion`, `respuesta`, `httpStatus`…) más **`resumen: {exito, referenceCode, uso}`**. `referenceCode` (código único; se
+lee de `result.referenceCode`, de `result` como texto o de `referenceCode`) es el `signatoryId` de un firmante embebido en `crear-tarea`
+(`representanteSignatoryId`/`socioSignatoryId` con tipo `TP_SIGNER_EMBEDDED`) o en `singleUseSignature`: la pantalla debe mostrarlo destacado.
+**`passSignature` es secreta:** no se guarda en ningún lado (ni BD, ni propiedades, ni archivo), no se escribe en el log y sale `******` en `peticion`
+y en `respuesta` (incluido el eco que haga el proveedor, también si responde texto plano). Solo viaja, tal cual, hacia Security Data.
+
+### 11 · `revocar-delegacion`
+`POST /rest/sdpr/revocar-delegacion?usuario=…` → `POST /revokeDelegate` de Security Data. **El cuerpo exacto no está en nuestra documentación**: es libre. Se
+interpretan dos campos y **todo lo demás se envía tal cual**; sin ningún otro campo va el valor por defecto `{"referenceCode": ""}` (el `referenceCode` de la
+firma delegada que se revoca, del paso 10):
+- `ruta` (opcional): por defecto `/revokeDelegate`; editable desde la pantalla por si Security Data la cambia. Debe empezar con «/» y tener solo letras (segmentos con «/»
+  permitidos); sin «..», sin números, sin host ni parámetros (si no, 400 `PARAMETRO_INVALIDO`, sin llamar).
+- `metodo` (opcional): `POST` (por defecto) o `GET` (sin cuerpo).
+Los campos secretos (`passSignature`, `password`…) salen enmascarados igual que en los demás pasos.
+
+### 12 · `buscar-delegadas`
+`POST /rest/sdpr/buscar-delegadas?usuario=…` `{dni?, names?}` (al menos uno; si no, 400) → `POST /findSignatureReferences`: es el mismo servicio que el paso 4 con
+`accion: BUSCAR`. Devuelve las firmas delegadas con su `referenceCode` y `expirationDate`. No tiene ruta configurable.
 
 ## Errores de esta API
 Cuerpo `{ "exito": false, "mensaje": "CODIGO: texto", "error": "CODIGO" }`.

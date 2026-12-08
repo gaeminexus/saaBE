@@ -21,7 +21,7 @@ import com.saa.basico.util.IncomeException;
 import com.saa.ejb.crd.firma.SecurityDataProveedor.Configuracion;
 
 /**
- * Pantalla de pruebas paso a paso de Security Data (diseño: crd/DISENO-PANTALLA-PRUEBAS-SECURITY-DATA.md). Cada paso hace UNA
+ * Pantalla de pruebas paso a paso de Security Data (pasos 1 a 12; diseño: crd/DISENO-PANTALLA-PRUEBAS-SECURITY-DATA.md). Cada paso hace UNA
  * llamada a la API del proveedor con el cliente, el token y la URL de {@link SecurityDataProveedor} y devuelve lo enviado y
  * lo recibido ENMASCARADO ({@link SecurityDataEnmascarador}). No toca la base: no graba trámites, firmantes ni adjuntos.
  *
@@ -33,6 +33,13 @@ public final class SecurityDataPruebas {
     public static final String PROP_PRUEBAS = "saa.firma.securitydata.pruebas";
     public static final String ERR_PARAMETRO_INVALIDO = "PARAMETRO_INVALIDO";
 
+    /** Paso 10 (documentado por Security Data): firma almacenada con delegación. */
+    static final String RUTA_ALMACENAR_DELEGACION = "/storeSignatureWithDelegate";
+    /** Paso 11: la ruta de Security Data es /revokeDelegate (el cuerpo exacto no está documentado: libre; por defecto {referenceCode}). */
+    static final String RUTA_REVOCAR_DEFECTO = "/revokeDelegate";
+    private static final String FORMATO_FECHA = "yyyy-MM-dd HH:mm:ss";
+    /** Ruta de Security Data configurable: «/» y letras (con subniveles); sin «..», sin host, sin números ni parámetros. */
+    private static final String RUTA_PERMITIDA = "/[A-Za-z]+(/[A-Za-z]+)*";
     private static final String SOLO_ID = "[A-Za-z0-9_\\-]{1,100}";
     private static final String[] CAMPOS_FIRMANTE = {"tpSignature", "tpIdentification", "dni", "ruc", "email", "countryCode",
         "numPhone", "personPosition", "regulatedSuper", "reuseSignature", "fingerprintCode", "biometrixType", "biometrixParam",
@@ -122,11 +129,11 @@ public final class SecurityDataPruebas {
     }
 
     // ========================================================================
-    // Pasos 1 a 9
+    // Pasos 1 a 12
     // ========================================================================
 
     /**
-     * Ejecuta un paso (1 a 9). {@code cuerpo}: JSON del formulario (en los multipart, el de la parte {@code datos});
+     * Ejecuta un paso (1 a 12). {@code cuerpo}: JSON del formulario (en los multipart, el de la parte {@code datos});
      * {@code archivos}: los PDF de la parte {@code archivo}.
      */
     public static Resultado ejecutar(int paso, JsonNode cuerpo, List<Archivo> archivos) throws ProveedorFirmaException {
@@ -152,8 +159,14 @@ public final class SecurityDataPruebas {
                     "trazabilidad-" + id(in, "processId") + ".pdf");
             case 9:
                 return llamar(cfg, 9, "GET", "/cancelTask/" + id(in, "processId"), null, null, null);
+            case 10:
+                return almacenarDelegacion(cfg, in);
+            case 11:
+                return revocarDelegacion(cfg, in);
+            case 12:
+                return buscarDelegadas(cfg, in);
             default:
-                throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": el paso debe estar entre 0 y 9");
+                throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": el paso debe estar entre 0 y 12");
         }
     }
 
@@ -337,6 +350,109 @@ public final class SecurityDataPruebas {
         }
     }
 
+    /**
+     * Paso 10 (almacenar-delegacion): {@code storeSignatureWithDelegate}. Cuerpo: dni, tpSignature y passSignature (contraseña del
+     * P12) obligatorios; ruc (obligatorio para firmas jurídicas) y dateEnd («yyyy-MM-dd HH:mm:ss», por defecto 1 año) opcionales.
+     * Devuelve un referenceCode único que sirve de signatoryId de un firmante embebido (createTask o singleUseSignature): sale en
+     * {@code resumen.referenceCode}. passSignature NO se guarda, NO se registra en el log y sale enmascarada en la petición y en la respuesta.
+     */
+    private static Resultado almacenarDelegacion(Configuracion cfg, JsonNode in) throws ProveedorFirmaException {
+        String dni = texto(in, "dni", "").trim();
+        String tpSignature = texto(in, "tpSignature", "").trim();
+        String passSignature = texto(in, "passSignature", "");
+        if (dni.isEmpty()) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": dni es obligatorio");
+        }
+        if (tpSignature.isEmpty()) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": tpSignature es obligatorio");
+        }
+        if (passSignature.isEmpty()) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": passSignature es obligatoria");
+        }
+        ObjectNode cuerpo = SecurityDataProveedor.JSON.createObjectNode();
+        cuerpo.put("dni", dni);
+        cuerpo.put("tpSignature", tpSignature);
+        cuerpo.put("passSignature", passSignature);
+        String ruc = texto(in, "ruc", "").trim();
+        if (!ruc.isEmpty()) {
+            cuerpo.put("ruc", ruc);
+        }
+        String dateEnd = texto(in, "dateEnd", "").trim();
+        if (!dateEnd.isEmpty()) {
+            try {
+                java.time.LocalDateTime.parse(dateEnd, java.time.format.DateTimeFormatter.ofPattern(FORMATO_FECHA));
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": dateEnd debe ser «" + FORMATO_FECHA + "»");
+            }
+            cuerpo.put("dateEnd", dateEnd);
+        }
+        Resultado r = llamar(cfg, 10, "POST", RUTA_ALMACENAR_DELEGACION, cuerpo, null, null);
+        Map<String, Object> resumen = new LinkedHashMap<>();
+        resumen.put("exito", r.httpStatus >= 200 && r.httpStatus < 300);
+        String referencia = referenceCode(r.crudo);
+        resumen.put("referenceCode", referencia);
+        resumen.put("uso", "Es el signatoryId de un firmante embebido en createTask (crear-tarea) o en singleUseSignature.");
+        r.resumen = resumen;
+        return r;
+    }
+
+    /** El referenceCode del resultado: {@code result.referenceCode}, {@code result} como texto o {@code referenceCode} en la raíz. */
+    static String referenceCode(JsonNode raiz) {
+        if (raiz == null) {
+            return null;
+        }
+        JsonNode res = raiz.get("result");
+        if (res != null && res.isObject() && res.hasNonNull("referenceCode")) {
+            return res.get("referenceCode").asText();
+        }
+        if (res != null && res.isTextual() && !res.asText().trim().isEmpty()) {
+            return res.asText().trim();
+        }
+        return raiz.hasNonNull("referenceCode") ? raiz.get("referenceCode").asText() : null;
+    }
+
+    /**
+     * Paso 11 (revocar-delegacion): {@code POST /revokeDelegate}. El cuerpo exacto no está en la documentación que tenemos: es LIBRE,
+     * con valor por defecto {@code {"referenceCode": ""}} si no viene nada; se envía tal cual. La ruta es editable ({@code ruta}, por
+     * defecto «/revokeDelegate»): debe empezar con «/» y tener solo letras (sin «..», sin host). {@code metodo}: POST (defecto) o GET.
+     */
+    private static Resultado revocarDelegacion(Configuracion cfg, JsonNode in) throws ProveedorFirmaException {
+        String ruta = texto(in, "ruta", RUTA_REVOCAR_DEFECTO).trim();
+        if (!ruta.matches(RUTA_PERMITIDA)) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": ruta debe empezar con «/» y tener solo letras (p. ex. " + RUTA_REVOCAR_DEFECTO + ")");
+        }
+        String metodo = texto(in, "metodo", "POST").trim().toUpperCase();
+        if (!metodo.equals("POST") && !metodo.equals("GET")) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": metodo debe ser POST o GET");
+        }
+        ObjectNode cuerpo = SecurityDataProveedor.JSON.createObjectNode();
+        in.fields().forEachRemaining(e -> {
+            if (!e.getKey().equals("ruta") && !e.getKey().equals("metodo")) {
+                cuerpo.set(e.getKey(), e.getValue());
+            }
+        });
+        if (cuerpo.size() == 0) {
+            cuerpo.put("referenceCode", "");
+        }
+        return llamar(cfg, 11, metodo, ruta, metodo.equals("GET") ? null : cuerpo, null, null);
+    }
+
+    /**
+     * Paso 12 (buscar-delegadas): es el mismo servicio que el paso 4 con accion BUSCAR: {@code POST /findSignatureReferences} con
+     * {@code dni} y/o {@code names}. Devuelve las firmas con su referenceCode y expirationDate.
+     */
+    private static Resultado buscarDelegadas(Configuracion cfg, JsonNode in) throws ProveedorFirmaException {
+        String dni = texto(in, "dni", "").trim();
+        String names = texto(in, "names", "").trim();
+        if (dni.isEmpty() && names.isEmpty()) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": buscar-delegadas requiere dni y/o names");
+        }
+        ObjectNode cuerpo = SecurityDataProveedor.JSON.createObjectNode();
+        cuerpo.put("dni", dni);
+        cuerpo.put("names", names);
+        return llamar(cfg, 12, "POST", "/findSignatureReferences", cuerpo, null, null);
+    }
+
     /** Pasos 7 y 8: la respuesta trae el PDF en {@code result.base64}; se devuelve aparte en {@code archivo} y se enmascara en {@code respuesta}. */
     private static Resultado descargarPdf(Configuracion cfg, int paso, String metodo, String ruta, String nombreDefecto)
             throws ProveedorFirmaException {
@@ -438,6 +554,9 @@ public final class SecurityDataPruebas {
             r.respuesta = conv(SecurityDataEnmascarador.enmascarar(raiz));
         } else {
             String t = resp.body() == null ? "" : resp.body();
+            if (cuerpoJson != null && cuerpoJson.hasNonNull("passSignature") && !cuerpoJson.get("passSignature").asText().isEmpty()) {
+                t = t.replace(cuerpoJson.get("passSignature").asText(), "******");
+            }
             r.respuesta = t.length() > 2000 ? t.substring(0, 2000) + "…" : t;
         }
         return r;
