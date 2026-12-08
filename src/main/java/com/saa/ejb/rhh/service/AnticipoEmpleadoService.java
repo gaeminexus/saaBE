@@ -93,4 +93,28 @@ public interface AnticipoEmpleadoService extends EntityService<AnticipoEmpleado>
 	 */
 	AnticipoEmpleado consultarPorEmpleado(Long idEmpleado) throws Throwable;
 
+	/**
+	 * Cierra, SIN asiento, lo que el finiquito ya descontó de un descuento recurrente: el descuento queda
+	 * CANCELADO con todas sus cuotas pagadas, sus cuotas PENDIENTE/PARCIAL pasan a DESCONTADA (el saldo se suma a
+	 * lo descontado) y el anticipo ligado, si está EN_DESCUENTO, queda CANCELADO con saldo 0. Es el cierre común
+	 * de la aprobación del finiquito y de {@link #cerrarPorFiniquito}; corre en la transacción del que llama y
+	 * no valida usuario (lo valida quien llama).
+	 * @param idDescuento    : Descuento recurrente del empleado que sale
+	 * @param idLiquidacion  : Finiquito que lo descontó
+	 * @return               : El anticipo cerrado, o null si el descuento no era de un anticipo en descuento
+	 * @throws Throwable     : Excepcion
+	 */
+	AnticipoEmpleado cierraDescuentoPorFiniquito(Long idDescuento, Long idLiquidacion) throws Throwable;
+
+	/**
+	 * Cierre manual de un anticipo que el finiquito ya descontó pero quedó EN_DESCUENTO con saldo (finiquitos
+	 * hechos antes de que el cierre fuera automático). No contabiliza: el asiento del finiquito ya lo hizo.
+	 * Exige anticipo EN_DESCUENTO con saldo y un finiquito del empleado APROBADO, REGISTRADO EN SUT o PAGADO.
+	 * @param idAnticipo : Id del anticipo
+	 * @param idUsuario  : Id del usuario que cierra
+	 * @return           : {anticipo, idLiquidacion, estadoLiquidacion, cuotasCerradas}
+	 * @throws Throwable : IncomeException con el motivo si no se puede
+	 */
+	Map<String, Object> cerrarPorFiniquito(Long idAnticipo, Long idUsuario) throws Throwable;
+
 }
