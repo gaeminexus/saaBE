@@ -111,12 +111,36 @@ public class ValidacionEstructurasGServiceImpl implements ValidacionEstructurasG
                             + ")))",
                     "x.CG46NMOP");
         }
+        // ---- Novaciones: G46 (estado V), G47 y G49 (NovacionEjecutada es el criterio único) ----
+        // Estado V = novación ejecutada; si el producto es RESTRUCTURADO la operación se reporta E (D-155) y no se marca. Sin G47 en la
+        // ejecución, las V no se pueden cruzar y la regla no se evalúa.
+        String novacionDe46 = "exists (select 1 from CRD.PRST p where to_char(p.PRSTIDAS) = x.CG46NMOP and "
+                + com.saa.ejb.rpr.util.NovacionEjecutada.sql("p") + ")";
+        regla(obs, d, "G46", "CG46", ObservacionValidacionG.ERROR,
+                "Estado V (novación) en la G46 sin una novación ejecutada en el SAA (PRSTESNV = 1, anterior PRSTPROR y concedida)",
+                "trim(x.CG46EDLO) = 'V' and not " + novacionDe46, "x.CG46NMOP");
+        regla(obs, d, "G46", "CG46", ObservacionValidacionG.ERROR,
+                "Novación ejecutada en el SAA reportada en la G46 con un estado distinto de V (o E, si el producto es reestructurado)",
+                "nvl(trim(x.CG46EDLO), '?') not in ('V', 'E') and " + novacionDe46, "x.CG46NMOP");
+        regla(obs, d, "G46", "CG46", ObservacionValidacionG.ADVERTENCIA,
+                "Novación (V) cuyo préstamo anterior no tiene número de operación (idAsoprep): no se puede reportar en la G47",
+                "trim(x.CG46EDLO) = 'V' and exists (select 1 from CRD.PRST p join CRD.PRST a on a.PRSTCDGO = p.PRSTPROR"
+                        + " where to_char(p.PRSTIDAS) = x.CG46NMOP and a.PRSTIDAS is null)", "x.CG46NMOP");
+        String enG47 = d.containsKey("G47")
+                ? "exists (select 1 from RPR.CG47 c where c.CG47EJRD = " + d.get("G47") + " and c.CG47NMOP = x.CG46NMOP)" : "1 = 0";
+        regla(obs, d, "G46", "CG46", ObservacionValidacionG.ERROR, "Novación (V) en la G46 sin ningún registro en la G47 de esta ejecución",
+                "trim(x.CG46EDLO) = 'V' and not " + enG47, "x.CG46NMOP");
         // ---- G47 ----
         if (d.containsKey("G47")) {
             String enG49 = d.containsKey("G49") ? "exists (select 1 from RPR.CG49 c where c.CG49EJRD = " + d.get("G49") + " and c.CG49NMOP = x.CG47NDOA)" : "1 = 0";
-            regla(obs, d, "G47", "CG47", ObservacionValidacionG.ADVERTENCIA,
-                    "Operación anterior que no está en la G49 de este mes (debe constar en la base de la G49)",
+            regla(obs, d, "G47", "CG47", ObservacionValidacionG.ERROR,
+                    "Operación anterior de la novación que no está en la G49 de esta ejecución (debe constar en la base de la G49)",
                     "not " + enG49, "x.CG47NMOP");
+            if (d.containsKey("G46")) {
+                regla(obs, d, "G47", "CG47", ObservacionValidacionG.ERROR, "Operación de la novación que no está en la G46 de esta ejecución",
+                        "not exists (select 1 from RPR.CG46 n where n.CG46EJRD = " + d.get("G46") + " and n.CG46NMOP = x.CG47NMOP)",
+                        "x.CG47NMOP");
+            }
         }
         // ---- G48 ----
         if (d.containsKey("G48")) {

@@ -20,4 +20,10 @@ public interface CancelacionG49DaoService extends EntityDao<CancelacionG49> {
      * Solo operaciones con algún evento en el mes.
      */
     List<Object[]> selectCancelacionReal(java.time.LocalDate desde, java.time.LocalDate hasta) throws Throwable;
+
+    /**
+     * Las operaciones anteriores de la G47 de la ejecución: {String numeroOperacionAnterior, String tipoIdentificacion,
+     * String identificacion}. Cada una debe salir en la G49 del mismo mes (forma O).
+     */
+    List<Object[]> selectAnterioresDeNovacion(Long codigoDetalleG47) throws Throwable;
 }

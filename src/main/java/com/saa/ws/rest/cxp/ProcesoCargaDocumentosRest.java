@@ -623,6 +623,48 @@ public class ProcesoCargaDocumentosRest {
     }
 
     /**
+     * Cambia la marca de intermediario de una factura descontabilizada y la recontabiliza.
+     * Body JSON: { "idUsuario": 1, "esIntermediario": true, "idProductoIntermediario": 10, "esSeguro": true }
+     * esSeguro es opcional: sin él no se toca la marca de seguros.
+     */
+    @POST
+    @Path("/recontabilizarComo/{idDocumentoCxp}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response recontabilizarComo(@PathParam("idDocumentoCxp") Long idDocumentoCxp,
+                                        Map<String, Object> params) {
+        System.out.println("=== REST recontabilizarComo idDocumentoCxp=" + idDocumentoCxp);
+        try {
+            Long idUsuario = params != null && params.get("idUsuario") != null
+                    ? Long.valueOf(params.get("idUsuario").toString()) : null;
+            Boolean esIntermediario = params != null && params.get("esIntermediario") != null
+                    ? Boolean.valueOf(params.get("esIntermediario").toString()) : null;
+            Long idProducto = params != null && params.get("idProductoIntermediario") != null
+                    ? Long.valueOf(params.get("idProductoIntermediario").toString()) : null;
+
+            Boolean esSeguro = params != null && params.get("esSeguro") != null
+                    ? Boolean.valueOf(params.get("esSeguro").toString()) : null;
+
+            Map<String, Object> resultado = procesoCargaDocumentosService
+                    .recontabilizarComo(idDocumentoCxp, esIntermediario, idProducto, esSeguro, idUsuario);
+
+            return Response.status(Response.Status.OK)
+                    .entity(resultado).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.IncomeException e) {
+            return Response.status(Response.Status.CONFLICT)
+                    .entity(errorMap(e.getMessage())).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(errorMap("Error al recontabilizar: " + e.getMessage()))
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /**
      * CASO A, paso final. Marca el documento como ANULADO(7). <b>Terminal: no se reprocesa.</b>
      * Se llama después de anular la factura con {@code POST /fctc/anular}.
      * Body JSON: { "motivo": "anulada ante el SRI", "idUsuario": 1 }

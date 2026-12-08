@@ -88,8 +88,15 @@ de tipo 1, 4 o 6, **no se puede dejar BLOQUEADA**: el dinero ya salió o está c
 ## 4. La marca desde CxP (Gestión de Documentos)
 
 - **`registrar-documento-dialog`** (FE): un check **«Documento de seguros»**, junto al de intermediario.
-  Aplica a factura, ND y NC. Se puede marcar a la vez que intermediario, pero no tiene sentido: si
-  vienen los dos, el backend rechaza con *«Un documento de seguros no puede ser de intermediario.»*
+  Aplica a factura, ND y NC. En la **factura** se puede marcar a la vez que intermediario (cambio
+  2026-12-04; antes se rechazaba): la prima se prorratea a las cuotas por su valor total, así que el
+  asiento correcto es el de intermediario (DEBE total, impuestos incluidos, a la cuenta del grupo del
+  producto de la póliza; HABER CxP proveedor). El bloqueo de pago por seguros no cambia.
+  ND y NC **no reciben** `esIntermediario`: la NC toma la marca de la factura que modifica y la ND no
+  tiene rama de intermediario.
+  Una factura de intermediario **no entra en el ATS** (ítem 13, `GeneradorAtsServiceImpl`) ni en el cuadre SRI.
+  Para corregir la marca de una factura ya registrada: `API-ANULAR-RECONTABILIZAR-DOCUMENTO-CXP.md`
+  (`recontabilizarComo`).
 - **`POST /carga-documentos/registrarBD/{id}`** y **`POST /carga-documentos/procesarXml/{id}`** aceptan
   `esSeguro` (boolean, opcional, por defecto `false`), con el mismo criterio que `esIntermediario`.
 - **Al registrar con `esSeguro = true`** (`ProcesoCargaDocumentosServiceImpl`):
@@ -99,6 +106,13 @@ de tipo 1, 4 o 6, **no se puede dejar BLOQUEADA**: el dinero ya salió o está c
   - NC → `estadoSeguro = 1`, y se aplica **como hoy** (D4).
 - **Ficha del documento** (Consulta de Documentos): muestra el estado de seguros y el `POSGCDGO`
   enlazado, en la sección de Clasificación tributaria, junto a «Es intermediario».
+
+**Quién marca (2026-12-04).** CxP marca seguros al registrar (`esSeguro` en `registrarBD` / `procesarXml`;
+el check de la pantalla todavía no existe en el FE) y al corregir con `recontabilizarComo`
+(`API-ANULAR-RECONTABILIZAR-DOCUMENTO-CXP.md`). Decisión del usuario: la factura de seguros desde CxP se
+contabiliza por el total en la cuenta del producto de la póliza (intermediario), no va al ATS y no se paga
+hasta que Crédito la libere. `recontabilizarComo` exige el producto; el registro **no** obliga a marcar
+intermediario. `registrarDesdeXml` de Crédito queda igual (no marca intermediario).
 
 ## 5. Los servicios para crédito — `@Path("cxp-seguros")`
 

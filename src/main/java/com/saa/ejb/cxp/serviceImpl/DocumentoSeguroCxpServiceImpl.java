@@ -417,7 +417,8 @@ public class DocumentoSeguroCxpServiceImpl implements DocumentoSeguroCxpService 
 	}
 
 	/** §3: tipo 1 (cobro directo), 4 (anticipo) o 6 (caja chica) activo, o un PagoProgramado vigente. */
-	private boolean tienePagos(FacturaCompra factura) throws Throwable {
+	@Override
+	public boolean tienePagos(FacturaCompra factura) throws Throwable {
 		List<com.saa.model.cxp.PagoProgramado> vigentes =
 				pagoProgramadoDaoService.selectVigentesByFactura(factura.getId());
 		if (!vigentes.isEmpty()) return true;
