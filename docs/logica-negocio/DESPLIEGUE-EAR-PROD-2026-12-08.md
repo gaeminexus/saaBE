@@ -146,3 +146,15 @@ Armado por omen-saa-1-arb a pedido del líder.
   - COMPARATIVO: regla de diciembre D-214/D-215 (`ReglaB17Diciembre.aplicarAColumna`) en toda columna con corte 31-dic: 5 − 4 a 3403/3404, fila «5-4» en 0, H, I, totales 34 y 3 y controles recalculados; si 3403/3404 ya traen otro valor no se aplica y queda advertencia. En los controles de 3 y 34, 3404 resta (34 = 3403 − 3404).
 - **Sin scripts ni propiedades.** Vuelta atrás: prod-1208h.
 - **No verificado:** sin prueba en WildFly ni navegador; el COMPARATIVO de enero 2026 contra el entregado lo valida el líder.
+
+---
+
+# prod-1208j (2026-12-08, encima de prod-1208i)
+
+Armado por omen-saa-1-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1208j\SaaEAR.ear`, SHA-256 `af9e185138f44757ad05a46c1f57ae20c665c4cc935c47e1679d2aae4b49a962`. Zip (EAR + LEEME) partido en `prod-1208j\partes` (3 partes).
+- **De dónde sale:** saaFE `da2bed7` (origin/main); saaBE igual a prod-1208i (`7ef9d860`).
+- **Qué trae:** «Nuevo Partícipe» (`participe-info`) y la ficha `entidad-edit` mandan `tipoHidrocarburifica` como `{ codigo }`: el objeto completo traía la `Entidad` anidada con fechas no ISO y el POST/PUT de `/entd` respondía 400 «Not able to deserialize data provided». `entidad-edit` manda también la entidad del partícipe como `{ codigo }` en `/prtc`.
+- **Sin scripts.** Vuelta atrás: prod-1208i.
+- **No verificado:** sin prueba en WildFly ni navegador.
