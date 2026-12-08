@@ -43,6 +43,34 @@ Orden del pase del lote 7: `sql/392` (CHECK del tipo 10) antes del EAR → fijar
 provisiona de más, pero el exceso ya provisionado sigue en MVIC hasta que se grabe el ajuste) → `POST /rest/prov/ajusteTopeMora` (previsualizar, luego grabar)
 contra el asiento del cuadre. Medición: `sql/391`.
 
+## Abonos a capital posteriores al corte (C27-B, D-064, D-302 (1))
+
+La lectura al corte (`ModoCorteCartera.abonosPosterioresSql` y `cuotasEliminadasPorAbonoSql`, que usan la G48 y el cierre de cartera) suma de vuelta al
+capital pendiente los abonos a capital registrados DESPUÉS del corte, con la tabla anterior de `CRD.HDTP`. Dos propiedades de sistema fijan qué abonos entran:
+
+| Propiedad | Formato | Defecto | Qué hace |
+|---|---|---|---|
+| `saa.cartera.abonosPosterioresHasta` | `AAAA-MM-DD` (exclusiva) | `2026-08-01` | D-064: tope de fecha de los abonos que se suman. Los abonos desde esa fecha ya estaban descontados en la G48 de mayo 2025 (el ancla) y en los cierres de jun–sep 2025. |
+| `saa.cartera.abonosPosterioresTodosDesde` | `AAAA-MM-DD` (corte, inclusivo) | `2026-11-30` | D-302 (1): desde ese corte se suman TODOS los abonos con `PGPRFCHA >= corte + 1`, sin el tope anterior. Un valor vacío o inválido usa el defecto. |
+
+**No hace falta crear ninguna de las dos: el defecto es el correcto.** Con los defectos: un corte anterior al 30-nov-2026 (los meses ya presentados, hasta oct-2026)
+se regenera idéntico a como se presentó; el corte del 30-nov-2026 y los posteriores suman todos los abonos posteriores. La condición, en un solo lugar
+(`condicionFechaAbonosPosteriores`): `PGPRFCHA >= :corteSig AND (PGPRFCHA < DATE '<abonosPosterioresHasta>' OR :corteSig > DATE '<abonosPosterioresTodosDesde>')`.
+Pruebas: `sh tools/pruebas/correr-pruebas-abonosposteriores.sh`.
+
+Consulta de solo lectura (DBeaver) con los préstamos que tienen un abono a capital vigente desde el 1-dic-2026: son los únicos que deberían cambiar en el corte de noviembre.
+
+```sql
+SELECT g.PRSTCDGO, COUNT(*) ABONOS, MIN(g.PGPRFCHA) PRIMER_ABONO, MAX(g.PGPRFCHA) ULTIMO_ABONO, SUM(g.PGPRSLOT) CAPITAL_ABONADO
+FROM CRD.PGPR g
+WHERE g.PGPRTPOO = 'ABONO_CAPITAL'
+  AND NVL(g.PGPRANUL, 0) = 0
+  AND NVL(g.PGPRSLOT, 0) > 0
+  AND g.PGPRFCHA >= DATE '2026-12-01'
+GROUP BY g.PRSTCDGO
+ORDER BY g.PRSTCDGO;
+```
+
 ## Qué cambia con el devengo completo activo
 
 - **④** (`SubProcesoCierreCartera` 5, plantilla 17): el interés ordinario sale del método DAO nuevo

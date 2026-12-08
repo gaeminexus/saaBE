@@ -249,6 +249,48 @@ public final class ModoCorteCartera {
     }
 
     /**
+     * D-302 (1): propiedad con la fecha de corte (AAAA-MM-DD, INCLUSIVA) desde la cual se suman de vuelta TODOS los abonos a capital
+     * posteriores al corte, sin el tope de {@link #PROPIEDAD_LIMITE_ABONOS_POSTERIORES}. Defecto
+     * {@link #ABONOS_POSTERIORES_TODOS_DESDE_DEFECTO}. No hace falta crearla: el defecto es el correcto. Un valor vacío o inválido usa el defecto.
+     */
+    public static final String PROPIEDAD_ABONOS_POSTERIORES_TODOS_DESDE = "saa.cartera.abonosPosterioresTodosDesde";
+
+    /**
+     * Defecto de {@link #PROPIEDAD_ABONOS_POSTERIORES_TODOS_DESDE}: el corte del 30-nov-2026. Los cortes anteriores (los meses ya presentados,
+     * hasta oct-2026) siguen con el tope D-064 y se regeneran idénticos; desde el 30-nov un abono registrado después del corte (hoy, dic-2026)
+     * sí es posterior real y se suma de vuelta, aunque su fecha sea posterior al límite de agosto 2026.
+     */
+    public static final LocalDate ABONOS_POSTERIORES_TODOS_DESDE_DEFECTO = LocalDate.of(2026, 11, 30);
+
+    /** Fecha de corte (inclusiva) desde la que no rige el tope de los abonos posteriores (D-302 (1)); sin valor o inválida, el defecto. */
+    public static LocalDate abonosPosterioresTodosDesde() {
+        String valor = System.getProperty(PROPIEDAD_ABONOS_POSTERIORES_TODOS_DESDE, "").trim();
+        if (valor.isEmpty()) {
+            return ABONOS_POSTERIORES_TODOS_DESDE_DEFECTO;
+        }
+        try {
+            return LocalDate.parse(valor);
+        } catch (java.time.format.DateTimeParseException e) {
+            return ABONOS_POSTERIORES_TODOS_DESDE_DEFECTO;
+        }
+    }
+
+    /**
+     * D-302 (1) — la condición de fecha de los abonos posteriores, en UN solo lugar (la usan {@link #abonosPosterioresSql(boolean)} y
+     * {@link #cuotasEliminadasPorAbonoSql()}): {@code PGPRFCHA >= :corteSig} y, salvo que el corte sea igual o posterior a
+     * {@link #abonosPosterioresTodosDesde()} (es decir, {@code :corteSig > desde}), {@code PGPRFCHA < limite} (D-064).
+     */
+    static String condicionFechaAbonosPosteriores() {
+        return "  AND PGPRFCHA >= :corteSig AND (PGPRFCHA < DATE '" + limiteAbonosPosteriores() + "'"
+                + " OR :corteSig > DATE '" + abonosPosterioresTodosDesde() + "')";
+    }
+
+    /** La misma condición en Java, para las pruebas: ¿un abono con esa fecha se suma de vuelta al corte {@code corteSig - 1}? */
+    public static boolean abonoPosteriorEntra(LocalDate fechaPago, LocalDate corteSig, LocalDate limite, LocalDate todosDesde) {
+        return fechaPago != null && !fechaPago.isBefore(corteSig) && (fechaPago.isBefore(limite) || corteSig.isAfter(todosDesde));
+    }
+
+    /**
      * C27-B (2026-11-11) — ajuste de capital por los abonos a capital POSTERIORES al corte, como filas
      * {@code (DTPRCDGO, cap)} para unirlas ({@code UNION ALL}) a los pagos al corte de cada cuota: así
      * {@code GREATEST(DTPRCPTL - cap, 0)} devuelve el capital que cada cuota debía al corte sin tocar
@@ -273,7 +315,8 @@ public final class ModoCorteCartera {
      * 1.3.99) al centavo con el balance. Las cuotas vivas al corte no pueden estar pagadas antes del
      * corte, así que la tabla guardada (posterior al corte) las contiene a todas.</p>
      *
-     * <p>Solo abonos con fecha anterior a {@link #limiteAbonosPosteriores()} (ver su defecto).
+     * <p>Solo abonos con fecha anterior a {@link #limiteAbonosPosteriores()} (ver su defecto), salvo que el corte sea igual o posterior a
+     * {@link #abonosPosterioresTodosDesde()} (D-302 (1)): entonces entran todos.
      * Parámetro {@code :corteSig}; la fecha límite va como literal (viene de un {@link LocalDate}).</p>
      */
     public static String abonosPosterioresSql() {
@@ -293,7 +336,6 @@ public final class ModoCorteCartera {
      * cuadraba por banda con el balance ni con el cierre de cartera de esos meses.
      */
     public static String abonosPosterioresSql(boolean eliminadasALaCola) {
-        String limite = "DATE '" + limiteAbonosPosteriores() + "'";
         String viva = " v.DTPRFCVN IS NOT NULL AND NVL(v.DTPRESTD,0) <> " + EstadoCuotaPrestamo.ANULADA
                 + " AND NOT (NVL(v.DTPRESTD,0) IN (" + EstadoCuotaPrestamo.PAGADA + ", "
                 + EstadoCuotaPrestamo.CANCELADA_ANTICIPADA + ") AND NVL(v.DTPRFCPG, :corteSig) < :corteSig) ";
@@ -302,7 +344,7 @@ public final class ModoCorteCartera {
                 + "         MIN(EVPRCDGO) KEEP (DENSE_RANK FIRST ORDER BY PGPRFCHA, PGPRCDGO) EV"
                 + "  FROM CRD.PGPR WHERE PGPRTPOO = '" + ProcesoPagoPrestamoService.TIPO_ABONO_CAPITAL + "'"
                 + "  AND NVL(PGPRANUL,0) = 0 AND NVL(PGPRSLOT,0) > 0"
-                + "  AND PGPRFCHA >= :corteSig AND PGPRFCHA < " + limite
+                + condicionFechaAbonosPosteriores()
                 + "  GROUP BY PRSTCDGO) ";
         // Tabla anterior al primer abono posterior (CRD.HDTP), por número de cuota.
         String sn = " (SELECT h.PRSTCDGO, h.DTPRNMCT, SUM(NVL(h.DTPRCPTL,0)) CPTL, MIN(TRUNC(h.DTPRFCVN)) FCVN FROM CRD.HDTP h"
@@ -344,14 +386,13 @@ public final class ModoCorteCartera {
      * parámetro {@code :corteSig}.
      */
     public static String cuotasEliminadasPorAbonoSql() {
-        String limite = "DATE '" + limiteAbonosPosteriores() + "'";
         String viva = " v.DTPRFCVN IS NOT NULL AND NVL(v.DTPRESTD,0) <> " + EstadoCuotaPrestamo.ANULADA
                 + " AND NOT (NVL(v.DTPRESTD,0) IN (" + EstadoCuotaPrestamo.PAGADA + ", "
                 + EstadoCuotaPrestamo.CANCELADA_ANTICIPADA + ") AND NVL(v.DTPRFCPG, :corteSig) < :corteSig) ";
         String ab = " (SELECT PRSTCDGO, MIN(EVPRCDGO) KEEP (DENSE_RANK FIRST ORDER BY PGPRFCHA, PGPRCDGO) EV"
                 + "  FROM CRD.PGPR WHERE PGPRTPOO = '" + ProcesoPagoPrestamoService.TIPO_ABONO_CAPITAL + "'"
                 + "  AND NVL(PGPRANUL,0) = 0 AND NVL(PGPRSLOT,0) > 0"
-                + "  AND PGPRFCHA >= :corteSig AND PGPRFCHA < " + limite
+                + condicionFechaAbonosPosteriores()
                 + "  GROUP BY PRSTCDGO) ";
         String sn = " (SELECT h.PRSTCDGO, h.DTPRNMCT, SUM(NVL(h.DTPRCPTL,0)) CPTL, MIN(TRUNC(h.DTPRFCVN)) FCVN FROM CRD.HDTP h"
                 + "  JOIN " + ab + " a1 ON a1.EV = h.EVPRCDGO AND a1.PRSTCDGO = h.PRSTCDGO"
