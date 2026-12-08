@@ -1,6 +1,6 @@
 # Diseño — Generar orden de desembolso por acta (CRD)
 
-Equipo omen-saa-2. Fecha: 2026-12-08. Estado: **diseño para aprobación del usuario** (líder). Base: `origin/main` 0a5c5b1c
+Equipo omen-saa-2. Fecha: 2026-12-08. Estado: **aprobado por el líder el 2026-12-08** (sin propiedad, §3). Base: `origin/main` 0a5c5b1c
 (ya fusionado con la línea de producción `omen1-prod-1205b`). Nada programado todavía.
 
 ## 1. Qué se pide
@@ -33,18 +33,23 @@ Lo pedido:
 | 4 | **Niveles de autorización parametrizables.** Hoy un solo usuario hace todo; en el futuro, o en otros fondos, varios niveles (§5). |
 | 5 | **Se puede anular un desembolso**, o sacar un préstamo de él, con motivo, mientras Tesorería no haya pagado ni metido la orden en un archivo del banco. |
 | 6 | **La novación desembolsa el neto** (monto − valor de sustitución); **la reestructuración no entra** (no mueve dinero). |
-| 7 | **Los préstamos ya aprobados con orden se quedan como están.** El flujo nuevo va detrás de una propiedad. |
+| 7 | **Los préstamos ya aprobados con orden se quedan como están.** **Sin propiedad** (decisión del líder, 2026-12-08): desde el EAR el sistema siempre se comporta así. |
 | 8 | **Número correlativo por año**: `DES-001-2026`. |
 | 9 | **Campo opcional de fecha programada** desde ya; la regla de fechas fijas y la de liquidez se agregan después. |
 | 10 | **Si el banco rechaza el pago, o Tesorería anula la orden sin pagar**, el préstamo vuelve a «por desembolsar», con constancia del desembolso anterior. |
 
-## 3. Propiedad
+## 3. Siempre activo (sin propiedad)
 
-`saa.crd.desembolsoPorActa` (**apagada por defecto**), con `.cli` de encender y apagar en `config/cli/`.
+Por decisión del líder no hay propiedad: desde el EAR que lo trae, **siempre** se trabaja así.
 
-- **Apagada:** todo igual que hoy (la orden nace al aprobar).
-- **Encendida:** el bloque «2. Orden de pago del desembolso» de la aprobación **no crea la orden**, y el préstamo queda APROBADO con
-  `PRSTIDPG` nulo. La validación de la cuenta bancaria activa única **se mantiene al aprobar**, para que el problema salga temprano, y
+- El bloque «2. Orden de pago del desembolso» de la aprobación **ya no crea la orden**, y el préstamo queda APROBADO con `PRSTIDPG`
+  nulo. Vale para la aprobación clásica y para la que viene de solicitudes, porque las dos pasan por ese bloque.
+- **Consecuencia:** sin el usuario del nivel de autorización asignado, ningún préstamo nuevo llega a Tesorería. Los préstamos esperan
+  en la pantalla, sin perderse. Por eso el BE, el DDL, la semilla y la pantalla del FE salen **juntos en el mismo EAR**, y el usuario
+  del nivel se asigna en la misma ventana del despliegue (§12).
+- El pagaré firmado ya es requisito para entrar al desembolso, así que la propiedad `saa.crd.pagareAntesDeDesembolso` queda como
+  candado extra en Tesorería, y puede seguir apagada.
+- La validación de la cuenta bancaria activa única **se mantiene al aprobar**, para que el problema salga temprano, y
   se repite al autorizar el desembolso.
 - El reproceso por extracto (`PrestamoServiceImpl` ~l.1114) no cambia.
 
@@ -203,10 +208,10 @@ Sin `fontName="Tahoma"`.
 ## 12. Despliegue
 
 1. `crd/sql/452` (DDL y semilla del nivel «Crédito») **antes del EAR**.
-2. EAR con la propiedad apagada. Todo sigue como hoy.
-3. El líder asigna el usuario del nivel, y se prueba en el ambiente de pruebas (no en producción): préstamo nuevo, novación, retiro,
-   anulación y rechazo del banco.
-4. Se enciende `saa.crd.desembolsoPorActa`. Desde ahí, lo que se apruebe va por desembolso. Lo ya aprobado con orden sigue su camino.
+2. **Antes de producción**, prueba completa en el ambiente de pruebas: préstamo nuevo, novación, retiro, anulación y rechazo del banco,
+   con el BE y el FE del mismo EAR.
+3. EAR de BE y FE juntos. Desde ese momento lo que se apruebe va por desembolso; lo ya aprobado con orden sigue su camino.
+4. En la misma ventana, el líder asigna el usuario del nivel «Crédito» (pantalla de parametrización, o UPDATE de la semilla).
 
 ## 13. Coordinación
 
