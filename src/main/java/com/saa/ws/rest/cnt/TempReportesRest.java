@@ -40,6 +40,9 @@ public class TempReportesRest {
     private TempReportesService tempReportesService;
 
     @EJB
+    private com.saa.ejb.cnt.service.EstadoPeriodoConsulta estadoPeriodoConsulta;
+
+    @EJB
     private EstadoFinancieroOficialService estadoFinancieroOficialService;
 
     @Context
@@ -250,8 +253,8 @@ public class TempReportesRest {
 
     /**
      * C19b (D-031) — Salida en ARCHIVO de un reporte del motor con formato de archivo (RPRTFRAR = 1: TXT de la
-     * Superintendencia, p. ej. el B17). Mismo cuerpo que /generarBalance (fechaFin = corte; preliminar = true para
-     * generarlo sin el mes cerrado: B17M3968ddMMaaaa_PRELIMINAR.txt). Devuelve el .txt en ISO-8859-1, CRLF.
+     * Superintendencia, p. ej. el B17). Mismo cuerpo que /generarBalance (fechaFin = corte). Solo con el periodo
+     * contable del mes CERRADO (409 si no); ya no existe el B17..._PRELIMINAR.txt. Devuelve el .txt en ISO-8859-1, CRLF.
      */
     @POST
     @Path("generarArchivo")
@@ -259,6 +262,16 @@ public class TempReportesRest {
     @Produces({ MediaType.APPLICATION_OCTET_STREAM, MediaType.APPLICATION_JSON })
     public Response generarArchivo(ParametrosBalance parametros) {
         try {
+            // Regla fija: el archivo de la Superintendencia solo sale con el periodo contable del mes CERRADO; ya no hay descarga
+            // _PRELIMINAR (el flag preliminar se ignora aqui).
+            String noCerrado = com.saa.ejb.cnt.estructura.GuardaDescargaSuper.mensajeSiNoCerrado(estadoPeriodoConsulta,
+                    parametros.getEmpresa(), parametros.getFechaFin());
+            if (noCerrado != null) {
+                java.util.Map<String, Object> m = new java.util.HashMap<>();
+                m.put("error", noCerrado);
+                return Response.status(Response.Status.CONFLICT).entity(m).type(MediaType.APPLICATION_JSON).build();
+            }
+            parametros.setPreliminar(false);
             // por codigoEstructura (B17) valida calculaRenglones; por alterno se rechaza antes el balance sobre el plan
             if (parametros.getCodigoAlterno() != null
                     && !tempReportesService.esReporteDeRenglones(parametros.getEmpresa(), parametros.getCodigoAlterno())) {
