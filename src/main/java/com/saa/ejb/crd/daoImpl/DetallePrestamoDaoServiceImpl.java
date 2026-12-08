@@ -1314,7 +1314,7 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 			"                            and cy.fechaPagado >= :corte) " +
 			// C27-C: ni si tiene un pago vigente posterior al corte (acuerdo de condonación, …).
 			"            and not exists (select cz from PagoPrestamo cz where cz.prestamo = d.prestamo " +
-			"                            and coalesce(cz.anulado, 0) = 0 and least(cz.fecha, coalesce(cz.fechaRegistro, cz.fecha)) >= :corteSig)) "
+			"                            and coalesce(cz.anulado, 0) = 0 and cz.fecha >= :corteSig and coalesce(cz.fechaRegistro, cz.fecha) >= :corteSig)) "
 		);
 		query.setParameter("corteSig", corteSig);
 		query.setParameter("corte", corte.atStartOfDay());
