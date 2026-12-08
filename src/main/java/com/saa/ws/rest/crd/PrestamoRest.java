@@ -95,6 +95,9 @@ public class PrestamoRest {
     private com.saa.ejb.crd.service.SustitucionPrestamoService sustitucionPrestamoService;
 
     @EJB
+    private com.saa.ejb.crd.service.NovacionPendienteService novacionPendienteService;
+
+    @EJB
     private com.saa.ejb.crd.service.GarantiaOrdenPrestamoService garantiaOrdenPrestamoService;
 
     @EJB
@@ -620,6 +623,55 @@ public class PrestamoRest {
         respuesta.put("controlPorReferencia", new java.util.ArrayList<>(porReferencia.values()));
         respuesta.put("totales", totales);
         return Response.status(Response.Status.OK).entity(respuesta).type(MediaType.APPLICATION_JSON).build();
+    }
+
+    /**
+     * Regulariza novaciones desembolsadas con la entrega normal que dejaron vivo el anterior. Body:
+     * {@code {idsPrestamo: [códigos de los préstamos NUEVOS], fechaContable: "yyyy-MM-dd", usuario, simular}}.
+     * {@code simular} es true por defecto y entonces no escribe nada. Responde una fila por préstamo.
+     * Ver docs/logica-negocio/crd/NOVACION-PENDIENTE.md.
+     */
+    @POST
+    @Path("/ejecutarNovacionPendiente")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response ejecutarNovacionPendiente(SolicitudNovacionPendiente solicitud) {
+        System.out.println("LLEGA AL SERVICIO POST prst/ejecutarNovacionPendiente");
+        try {
+            if (solicitud == null || solicitud.getIdsPrestamo() == null || solicitud.getIdsPrestamo().isEmpty()
+                    || solicitud.getFechaContable() == null) {
+                return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("Faltan idsPrestamo o fechaContable.").build();
+            }
+            boolean simular = solicitud.getSimular() == null || solicitud.getSimular();
+            String usuario = solicitud.getUsuario();
+            if (!simular) {
+                usuario = usuarioValidacionService.validar(solicitud.getUsuario()); // U-2: escribe una persona
+            }
+            return Response.status(Response.Status.OK).entity(novacionPendienteService.ejecutar(
+                solicitud.getIdsPrestamo(), solicitud.getFechaContable(), usuario, simular))
+                .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                .entity("Error al ejecutar la novación pendiente: " + e.getMessage()).build();
+        }
+    }
+
+    /** Cuerpo de {@code /ejecutarNovacionPendiente}. */
+    public static class SolicitudNovacionPendiente {
+        private java.util.List<Long> idsPrestamo;
+        private java.time.LocalDate fechaContable;
+        private String usuario;
+        private Boolean simular;
+
+        public java.util.List<Long> getIdsPrestamo() { return idsPrestamo; }
+        public void setIdsPrestamo(java.util.List<Long> idsPrestamo) { this.idsPrestamo = idsPrestamo; }
+        public java.time.LocalDate getFechaContable() { return fechaContable; }
+        public void setFechaContable(java.time.LocalDate fechaContable) { this.fechaContable = fechaContable; }
+        public String getUsuario() { return usuario; }
+        public void setUsuario(String usuario) { this.usuario = usuario; }
+        public Boolean getSimular() { return simular; }
+        public void setSimular(Boolean simular) { this.simular = simular; }
     }
 
     /** C15 / D-018 + C16 / D-021: un desembolso histórico a contabilizar. */

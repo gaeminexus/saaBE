@@ -270,6 +270,12 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
 
     @Override
     public ContextoSustitucion prepararDesembolso(Prestamo nuevo) throws Throwable {
+        return prepararDesembolso(nuevo, LocalDate.now(), false);
+    }
+
+    @Override
+    public ContextoSustitucion prepararDesembolso(Prestamo nuevo, LocalDate fecha, boolean admiteOriginalCancelado)
+            throws Throwable {
         System.out.println("SustitucionPrestamoService.prepararDesembolso - nuevo: "
             + (nuevo != null ? nuevo.getCodigo() : null));
         ContextoSustitucion contexto = new ContextoSustitucion();
@@ -281,7 +287,7 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
             Producto producto = cargarProductoDe(nuevo);
             boolean novacion = tipoDeProducto(producto);
             contexto.setNovacion(novacion);
-            Evaluacion ev = evaluar(original, novacion, LocalDate.now(), producto, nuevo.getCodigo());
+            Evaluacion ev = evaluar(original, novacion, fecha, producto, nuevo.getCodigo(), null, admiteOriginalCancelado);
             if (ev.motivo != null) {
                 contexto.setMotivoNoNovable(ev.motivo);
                 return contexto;
@@ -314,6 +320,12 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
     @Override
     public void cancelarOriginal(Prestamo nuevo, ContextoSustitucion contexto, Long idAsiento, String usuario,
             java.time.LocalDate fechaEvento) throws Throwable {
+        cancelarOriginal(nuevo, contexto, idAsiento, usuario, fechaEvento, null);
+    }
+
+    @Override
+    public void cancelarOriginal(Prestamo nuevo, ContextoSustitucion contexto, Long idAsiento, String usuario,
+            java.time.LocalDate fechaEvento, String observacionAdicional) throws Throwable {
         Prestamo original = contexto.getOriginal();
         String tipo = contexto.isNovacion() ? TIPO_NOVACION : TIPO_REESTRUCTURACION;
         System.out.println("SustitucionPrestamoService.cancelarOriginal - original: " + original.getCodigo()
@@ -352,7 +364,11 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
         String constanciaGarantia = garantiaOrdenPrestamoService.ajustarGarantiaPorSustitucion(original, nuevo, fechaEvento, usuario);
         evento.setObservacion("Sustituido por el préstamo nuevo " + nuevo.getCodigo()
             + (nuevo.getIdAsoprep() != null ? " (N° " + nuevo.getIdAsoprep() + ")" : "")
-            + (constanciaGarantia != null ? " " + constanciaGarantia : ""));
+            + (constanciaGarantia != null ? " " + constanciaGarantia : "")
+            + (observacionAdicional != null ? " " + observacionAdicional : ""));
+        if (evento.getObservacion().length() > 2000) {
+            evento.setObservacion(evento.getObservacion().substring(0, 2000));
+        }
         evento.setUsuario(usuario);
         evento.setFechaRegistro(LocalDateTime.now());
         evento.setEstado(1L);
@@ -392,13 +408,20 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
 
     private Evaluacion evaluar(Prestamo original, boolean novacion, LocalDate hoy, Producto productoElegido,
             Long idNuevoExcluido, Long idSolicitudExcluida) throws Throwable {
+        return evaluar(original, novacion, hoy, productoElegido, idNuevoExcluido, idSolicitudExcluida, false);
+    }
+
+    /** {@code admiteCancelado}: acepta un original en estado 3 (la regularización de una novación pendiente). */
+    private Evaluacion evaluar(Prestamo original, boolean novacion, LocalDate hoy, Producto productoElegido,
+            Long idNuevoExcluido, Long idSolicitudExcluida, boolean admiteCancelado) throws Throwable {
         Evaluacion ev = new Evaluacion();
         ev.familia = familiaDe(original.getProducto());
 
         // RN: vivo = VIGENTE o EN_MORA.
         Long estado = original.getIdEstado();
         boolean vivo = estado != null
-            && (estado == EstadoPrestamo.VIGENTE || estado == EstadoPrestamo.EN_MORA);
+            && (estado == EstadoPrestamo.VIGENTE || estado == EstadoPrestamo.EN_MORA
+                || (admiteCancelado && estado == EstadoPrestamo.CANCELADO));
         if (!vivo) {
             ev.motivo = "El préstamo " + original.getCodigo() + " está en estado " + estado
                 + "; solo se " + (novacion ? "nova" : "reestructura") + " un préstamo VIGENTE (2) o EN MORA (11).";

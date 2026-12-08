@@ -204,6 +204,14 @@ public interface ContabilidadPrestamoService {
             com.saa.ejb.crd.service.dto.DesgloseConceptosPrestamo desglose, boolean esNovacion, double neto,
             boolean conLineas, Long idEmpresa, String usuario, java.time.LocalDate fechaAsiento) throws Throwable;
 
+    /**
+     * Las líneas que {@code contabilizarSustitucion} generaría, sin escribir nada (ni asiento, ni secuencia, ni registro
+     * de reverso de mora). Lista vacía si la contabilidad de CRD está inactiva.
+     */
+    List<com.saa.model.cnt.DetalleAsiento> simularSustitucion(Prestamo nuevo, List<DetallePrestamo> cuotasNuevo,
+            Prestamo original, com.saa.ejb.crd.service.dto.DesgloseConceptosPrestamo desglose, boolean esNovacion,
+            double neto, boolean conLineas, Long idEmpresa, java.time.LocalDate fechaAsiento) throws Throwable;
+
     Long contabilizarEntrega(Prestamo prestamo, List<DetallePrestamo> cuotas, Long idEmpresa,
             double montoOperacion, String usuario) throws Throwable;
 

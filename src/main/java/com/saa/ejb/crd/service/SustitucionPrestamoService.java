@@ -100,4 +100,16 @@ public interface SustitucionPrestamoService {
      */
     void cancelarOriginal(Prestamo nuevo, ContextoSustitucion contexto, Long idAsiento, String usuario,
             java.time.LocalDate fechaEvento) throws Throwable;
+
+    /**
+     * {@link #prepararDesembolso(Prestamo)} evaluado a una fecha contable (no a hoy). Con
+     * {@code admiteOriginalCancelado} acepta un original en estado 3 (CANCELADO por cobros): la regularización de una
+     * novación cuyo anterior se canceló con un cobro antes de que se ejecutara.
+     */
+    ContextoSustitucion prepararDesembolso(Prestamo nuevo, java.time.LocalDate fecha, boolean admiteOriginalCancelado)
+            throws Throwable;
+
+    /** {@link #cancelarOriginal} con un texto adicional para la observación del evento de sustitución. */
+    void cancelarOriginal(Prestamo nuevo, ContextoSustitucion contexto, Long idAsiento, String usuario,
+            java.time.LocalDate fechaEvento, String observacionAdicional) throws Throwable;
 }

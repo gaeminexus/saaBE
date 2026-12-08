@@ -1789,6 +1789,50 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
             System.out.println("  Contabilidad de CRD INACTIVA: sustitución sin asiento.");
             return null;
         }
+        LineasSustitucion armadas = armarLineasSustitucion(nuevo, cuotasNuevo, original, desglose, esNovacion, neto,
+            conLineas, idEmpresa, fechaAsiento);
+        LocalDate hoy = armadas.fecha;
+        String prefijo = armadas.prefijo;
+        List<DetalleAsiento> lineas = armadas.lineas;
+        com.saa.ejb.crd.service.dto.ResultadoReversoMora reversoMora = armadas.reversoMora;
+        Asiento asiento = asientoContableService.generarAsiento(idEmpresa, TipoAsientos.CREDITOS, hoy, prefijo,
+            usuario, lineas, Long.valueOf(ModuloSistema.CUENTAS_POR_COBRAR));
+        reversoMoraCancelacionService.registrar(reversoMora, asiento.getCodigo(), hoy, usuario);
+        System.out.println("  ✅ contabilizarSustitucion OK - Asiento: " + asiento.getCodigo());
+        return asiento.getCodigo();
+    }
+
+    /** Lo que arma {@link #armarLineasSustitucion}: las líneas, el reverso de mora calculado y la fecha y el prefijo. */
+    private static final class LineasSustitucion {
+        private final List<DetalleAsiento> lineas;
+        private final com.saa.ejb.crd.service.dto.ResultadoReversoMora reversoMora;
+        private final LocalDate fecha;
+        private final String prefijo;
+
+        private LineasSustitucion(List<DetalleAsiento> lineas, com.saa.ejb.crd.service.dto.ResultadoReversoMora reversoMora,
+                LocalDate fecha, String prefijo) {
+            this.lineas = lineas;
+            this.reversoMora = reversoMora;
+            this.fecha = fecha;
+            this.prefijo = prefijo;
+        }
+    }
+
+    @Override
+    public List<DetalleAsiento> simularSustitucion(Prestamo nuevo, List<DetallePrestamo> cuotasNuevo, Prestamo original,
+            com.saa.ejb.crd.service.dto.DesgloseConceptosPrestamo desglose, boolean esNovacion, double neto,
+            boolean conLineas, Long idEmpresa, LocalDate fechaAsiento) throws Throwable {
+        if (!configuracionContabilidadService.contabilidadActiva()) {
+            return new ArrayList<>();
+        }
+        return armarLineasSustitucion(nuevo, cuotasNuevo, original, desglose, esNovacion, neto, conLineas, idEmpresa,
+            fechaAsiento).lineas;
+    }
+
+    /** Solo lee: plantilla, bandas del nuevo y del original, reverso de mora calculado (sin registrar) y cuadre. */
+    private LineasSustitucion armarLineasSustitucion(Prestamo nuevo, List<DetallePrestamo> cuotasNuevo, Prestamo original,
+            com.saa.ejb.crd.service.dto.DesgloseConceptosPrestamo desglose, boolean esNovacion, double neto,
+            boolean conLineas, Long idEmpresa, LocalDate fechaAsiento) throws Throwable {
         if (idEmpresa == null) {
             throw new IncomeException("No se puede contabilizar la sustitución: falta idEmpresa.");
         }
@@ -1873,11 +1917,7 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
                 + " no cuadra: DEBE $" + totalDebe + ", HABER $" + totalHaber + ". No se genera un asiento desbalanceado.");
         }
 
-        Asiento asiento = asientoContableService.generarAsiento(idEmpresa, TipoAsientos.CREDITOS, hoy, prefijo,
-            usuario, lineas, Long.valueOf(ModuloSistema.CUENTAS_POR_COBRAR));
-        reversoMoraCancelacionService.registrar(reversoMora, asiento.getCodigo(), hoy, usuario);
-        System.out.println("  ✅ contabilizarSustitucion OK - Asiento: " + asiento.getCodigo());
-        return asiento.getCodigo();
+        return new LineasSustitucion(lineas, reversoMora, hoy, prefijo);
     }
 
     /** Línea de una plantilla de entrega por aux1 explícito — posicional, ver {@link MapeoPlantillaEntrega}. */
