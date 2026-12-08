@@ -82,6 +82,11 @@ public interface NombreEntidadesCredito {
 	String REGLA_APROBACION_PRESTAMO = "ReglaAprobacionPrestamo";
 	String NIVEL_APROBACION_PRESTAMO = "NivelAprobacionPrestamo";
 	String USUARIO_NIVEL_APROBACION = "UsuarioNivelAprobacion";
+	String DESEMBOLSO = "Desembolso";
+	String DESEMBOLSO_PRESTAMO = "DesembolsoPrestamo";
+	String AUTORIZACION_DESEMBOLSO = "AutorizacionDesembolso";
+	String NIVEL_DESEMBOLSO = "NivelDesembolso";
+	String USUARIO_NIVEL_DESEMBOLSO = "UsuarioNivelDesembolso";
 	String APROBACION_PRESTAMO = "AprobacionPrestamo";
 	String REFERENCIA_FAMILIAR = "ReferenciaFamiliar";
 	String REFERENCIA_PERSONAL = "ReferenciaPersonal";

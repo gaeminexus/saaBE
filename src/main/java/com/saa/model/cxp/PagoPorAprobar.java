@@ -35,12 +35,16 @@ public class PagoPorAprobar implements Serializable {
     private Long idTitular;
     private Boolean tieneCuentaDestino;
     private String cuentaDestino;
+    /** Número del desembolso por acta (DES-001-2026) de una orden CRD_DESEMBOLSO_PRESTAMO; nulo en las demás o si la orden no salió de un desembolso. */
+    private String numeroDesembolso;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
     public String getOrigenExterno() { return origenExterno; }
     public void setOrigenExterno(String origenExterno) { this.origenExterno = origenExterno; }
+    public String getNumeroDesembolso() { return numeroDesembolso; }
+    public void setNumeroDesembolso(String numeroDesembolso) { this.numeroDesembolso = numeroDesembolso; }
     public Long getIdOrigen() { return idOrigen; }
     public void setIdOrigen(Long idOrigen) { this.idOrigen = idOrigen; }
     public String getOrigen() { return origen; }

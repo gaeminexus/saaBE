@@ -106,6 +106,10 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 	@EJB
 	private com.saa.ejb.crd.service.PrestamoService prestamoService;
 
+	/** Orden de desembolso por acta (DISENO-ORDEN-DESEMBOLSO-POR-ACTA.md §7.7): gancho cuando una orden de desembolso termina sin pagarse. */
+	@EJB
+	private com.saa.ejb.crd.service.DesembolsoActaService desembolsoActaService;
+
 	@EJB
 	private com.saa.ejb.crd.service.PagareFirmadoService pagareFirmadoService;
 
@@ -1386,6 +1390,19 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 			dto.setCuentaDestino(cuentaDestinoTexto(pago));
 			resultado.add(dto);
 		}
+		// Orden de desembolso por acta: el número de desembolso (DES-001-2026) de las órdenes de desembolso, para filtrar la bandeja.
+		List<Long> ordenesDeDesembolso = new ArrayList<>();
+		for (PagoPorAprobar fila : resultado) {
+			if (com.saa.rubros.OrigenPagoExterno.CRD_DESEMBOLSO_PRESTAMO.equals(fila.getOrigenExterno())) {
+				ordenesDeDesembolso.add(fila.getId());
+			}
+		}
+		if (!ordenesDeDesembolso.isEmpty()) {
+			Map<Long, String> numeros = desembolsoActaService.numerosPorOrden(ordenesDeDesembolso);
+			for (PagoPorAprobar fila : resultado) {
+				fila.setNumeroDesembolso(numeros.get(fila.getId()));
+			}
+		}
 		return resultado;
 	}
 
@@ -2164,6 +2181,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 				anularMovimientoCajaChicaSiAplica(pago, "PAGO RECHAZADO POR EL BANCO: "
 						+ nvl(respuesta.getMotivo(), "sin motivo informado"));
 				pagoProgramadoDaoService.save(pago, pago.getId());
+				avisaDesembolsoSinPagar(pago, "Rechazada por el banco: " + nvl(respuesta.getMotivo(), "sin motivo informado"));
 				rechazados++;
 			}
 		}
@@ -2484,6 +2502,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		anularMovimientoCajaChicaSiAplica(pago, "PAGO ANULADO: " + motivo.trim());
 		pagoProgramadoDaoService.save(pago, pago.getId());
 		em.flush();
+		avisaDesembolsoSinPagar(pago, "Orden anulada en Tesorería: " + motivo.trim());
 
 		Map<String, Object> resultado = new HashMap<>();
 		resultado.put("exito", true);
@@ -2668,6 +2687,8 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		pago.setAplicacion(null);
 		pagoProgramadoDaoService.save(pago, pago.getId());
 		em.flush();
+		// Solo llega aquí si prestamoService.revertirDesembolso terminó bien (si lanza, el reverso entero se rechaza arriba).
+		avisaDesembolsoSinPagar(pago, "Pago reversado: " + motivo.trim());
 
 		resultado.put("exito", true);
 		resultado.put("mensaje", pagoConCheque
@@ -2683,6 +2704,17 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 	// =====================================================================
 	// Helpers privados
 	// =====================================================================
+
+
+	/**
+	 * Orden de desembolso por acta: una orden CRD_DESEMBOLSO_PRESTAMO terminó sin pagarse (anulada, rechazada por el banco o reversada). Su fila de DSPR pasa a
+	 * «rechazada en Tesorería», se limpia PRSTIDPG y el préstamo vuelve a «por desembolsar». Con otro origen no hace nada.
+	 */
+	private void avisaDesembolsoSinPagar(PagoProgramado pago, String motivo) throws Throwable {
+		if (com.saa.rubros.OrigenPagoExterno.CRD_DESEMBOLSO_PRESTAMO.equals(pago.getOrigenExterno()) && pago.getIdOrigen() != null) {
+			desembolsoActaService.alTerminarOrdenSinPagar(pago.getId(), pago.getIdOrigen(), motivo);
+		}
+	}
 
 	/**
 	 * Devuelve el formateador del archivo según el banco de la cuenta bancaria

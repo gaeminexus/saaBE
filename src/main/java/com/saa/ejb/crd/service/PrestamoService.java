@@ -235,6 +235,17 @@ public interface PrestamoService extends EntityService<Prestamo>{
     com.saa.ejb.crd.service.dto.ResultadoAprobacionPrestamo aprobarDesdeSolicitud(Long idPrestamo, String usuario,
             String observacion, Long idEmpresa, java.time.LocalDate fechaContable) throws Throwable;
 
+    /**
+     * Orden de desembolso por acta (DISENO-ORDEN-DESEMBOLSO-POR-ACTA.md §7.3): crea la orden de Tesorería (origen CRD_DESEMBOLSO_PRESTAMO, nace POR_APROBAR)
+     * de UN préstamo APROBADO, con el número de desembolso en la observación, y guarda PRSTIDPG. Es la misma orden que la aprobación creaba antes. Lanza
+     * {@code IncomeException} (CUENTA_DESTINO_NO_VALIDA u otra) si no se puede: quien llama deshace todo el desembolso.
+     *
+     * @param valor neto a desembolsar (monto, o neto de la novación)
+     * @return el id de la orden
+     */
+    Long crearOrdenDesembolso(Long idPrestamo, Long idEmpresa, Long idUsuario, java.time.LocalDate fechaOrden, double valor,
+            String numeroDesembolso) throws Throwable;
+
     /** La tabla que generaría el generador real para estos datos, sin guardar nada (la simulación de la solicitud). */
     java.util.List<com.saa.ejb.crd.service.dto.CuotaProyectada> simularTabla(Prestamo prestamo, Long tieneCuotaCero) throws Throwable;
 }

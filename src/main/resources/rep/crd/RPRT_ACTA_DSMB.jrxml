@@ -1,0 +1,133 @@
+<!-- Acta del desembolso por acta (CRD.DSMB): numero, fecha y hora de autorizacion, detalle por prestamo, subtotal por tipo de prestamo, totales y firmas por nivel.
+     Contrato: docs/logica-negocio/crd/API-ORDEN-DESEMBOLSO.md. SIN <query> a proposito: se llena por coleccion (ReporteService.generarReporteDesdeColeccion) con las filas de
+     FilaActaDesembolso, cuyos getters son los <field>; NO llenarlo con generarReporte (conexion JDBC): daria cero filas y saldria solo el titulo.
+     Sin fontName="Tahoma" (el PDF pierde la negrita). Carteles: BORRADOR (estados 1 y 2) y ANULADO con su motivo (parametro CARTEL); los retirados o rechazados salen tachados.
+     Compilar con compilar-jasper.bat y verificar con verificar-fill-jasper.bat; commitear el .jrxml y el .jasper juntos. -->
+<jasperReport name="RPRT_ACTA_DSMB" language="java" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" whenNoDataType="AllSectionsNoDetail">
+	<style name="Cab" mode="Opaque" backcolor="#E4E4E4" fontSize="6.5" bold="true" hTextAlign="Center" vTextAlign="Middle"><box><pen lineWidth="0.25"/></box></style>
+	<style name="Det" fontSize="6.5" vTextAlign="Middle"><box leftPadding="2" rightPadding="2"><pen lineWidth="0.25" lineColor="#999999"/></box></style>
+	<style name="Tachado" fontSize="6.5" vTextAlign="Middle" forecolor="#888888" strikeThrough="true"><box leftPadding="2" rightPadding="2"><pen lineWidth="0.25" lineColor="#999999"/></box></style>
+	<style name="GrupoCab" mode="Opaque" backcolor="#CFD8E8" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle"/>
+	<style name="Total" mode="Opaque" backcolor="#F1F1F1" fontSize="6.5" bold="true" vTextAlign="Middle"><box leftPadding="2" rightPadding="2"><pen lineWidth="0.25"/></box></style>
+	<style name="Texto" fontSize="7.5" vTextAlign="Middle"/>
+	<parameter name="P_IMAGEN" class="java.awt.Image"/>
+	<parameter name="EMPRESA" class="java.lang.String"/>
+	<parameter name="NUMERO" class="java.lang.String"/>
+	<parameter name="AUTORIZACION" class="java.lang.String"/>
+	<parameter name="PROGRAMADA" class="java.lang.String"/>
+	<parameter name="ARMADO" class="java.lang.String"/>
+	<parameter name="OBSERVACION" class="java.lang.String"/>
+	<parameter name="CARTEL" class="java.lang.String"/>
+	<parameter name="GENERADO" class="java.lang.String"/>
+	<parameter name="TOTAL_PRESTAMOS" class="java.lang.Long"/>
+	<parameter name="TOTAL_NETO" class="java.lang.Double"/>
+	<parameter name="FIRMA_0" class="java.lang.String"/>
+	<parameter name="FIRMA_1" class="java.lang.String"/>
+	<parameter name="FIRMA_2" class="java.lang.String"/>
+	<parameter name="FIRMA_3" class="java.lang.String"/>
+	<parameter name="FIRMA_4" class="java.lang.String"/>
+	<parameter name="FIRMA_5" class="java.lang.String"/>
+	<field name="numero" class="java.lang.Long"/>
+	<field name="numeroOperacion" class="java.lang.Long"/>
+	<field name="socio" class="java.lang.String"/>
+	<field name="cedula" class="java.lang.String"/>
+	<field name="tipoPrestamo" class="java.lang.String"/>
+	<field name="operacion" class="java.lang.String"/>
+	<field name="monto" class="java.lang.Double"/>
+	<field name="valorLiquidar" class="java.lang.Double"/>
+	<field name="otrosDescuentos" class="java.lang.Double"/>
+	<field name="neto" class="java.lang.Double"/>
+	<field name="comoSeAprobo" class="java.lang.String"/>
+	<field name="motivoRetiro" class="java.lang.String"/>
+	<field name="tachado" class="java.lang.Boolean"/>
+	<variable name="V_G_N" calculation="Sum" class="java.lang.Long" resetType="Group" resetGroup="G_TIPO"><expression><![CDATA[($F{tachado} != null && $F{tachado}.booleanValue()) ? 0L : 1L]]></expression></variable>
+	<variable name="V_G_MONTO" calculation="Sum" class="java.lang.Double" resetType="Group" resetGroup="G_TIPO"><expression><![CDATA[($F{tachado} != null && $F{tachado}.booleanValue()) ? 0.0 : ($F{monto} != null ? $F{monto} : 0.0)]]></expression></variable>
+	<variable name="V_G_LIQ" calculation="Sum" class="java.lang.Double" resetType="Group" resetGroup="G_TIPO"><expression><![CDATA[($F{tachado} != null && $F{tachado}.booleanValue()) ? 0.0 : ($F{valorLiquidar} != null ? $F{valorLiquidar} : 0.0)]]></expression></variable>
+	<variable name="V_G_OTROS" calculation="Sum" class="java.lang.Double" resetType="Group" resetGroup="G_TIPO"><expression><![CDATA[($F{tachado} != null && $F{tachado}.booleanValue()) ? 0.0 : ($F{otrosDescuentos} != null ? $F{otrosDescuentos} : 0.0)]]></expression></variable>
+	<variable name="V_G_NETO" calculation="Sum" class="java.lang.Double" resetType="Group" resetGroup="G_TIPO"><expression><![CDATA[($F{tachado} != null && $F{tachado}.booleanValue()) ? 0.0 : ($F{neto} != null ? $F{neto} : 0.0)]]></expression></variable>
+	<group name="G_TIPO">
+		<expression><![CDATA[$F{tipoPrestamo}]]></expression>
+		<groupHeader><band height="16" splitType="Prevent">
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000001" style="GrupoCab" x="0" y="1" width="802" height="14"><expression><![CDATA["Tipo de préstamo: " + $F{tipoPrestamo}]]></expression><box leftPadding="4"/></element>
+		</band></groupHeader>
+		<groupFooter><band height="18" splitType="Prevent">
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000002" style="Total" x="0" y="2" width="373" height="14" hTextAlign="Left"><expression><![CDATA["Subtotal " + $F{tipoPrestamo} + ": " + $V{V_G_N} + (($V{V_G_N} != null && $V{V_G_N}.longValue() == 1L) ? " préstamo" : " préstamos")]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000003" style="Total" x="373" y="2" width="50" height="14" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right"><expression><![CDATA[$V{V_G_MONTO}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000004" style="Total" x="423" y="2" width="48" height="14" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right"><expression><![CDATA[$V{V_G_LIQ}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000005" style="Total" x="471" y="2" width="42" height="14" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right"><expression><![CDATA[$V{V_G_OTROS}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000006" style="Total" x="513" y="2" width="54" height="14" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right"><expression><![CDATA[$V{V_G_NETO}]]></expression></element>
+			<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000007" style="Total" x="567" y="2" width="235" height="14"><text><![CDATA[]]></text></element>
+		</band></groupFooter>
+	</group>
+	<background splitType="Stretch"/>
+	<title height="106" splitType="Stretch">
+		<element kind="image" uuid="d5000000-0000-0000-0000-000000000008" x="0" y="0" width="80" height="45" scaleImage="RetainShape" onErrorType="Blank" hImageAlign="Center" vImageAlign="Middle"><expression><![CDATA[$P{P_IMAGEN}]]></expression></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000009" x="90" y="0" width="500" height="20" fontSize="14.0" bold="true" hTextAlign="Left" vTextAlign="Middle"><text><![CDATA[ACTA DE DESEMBOLSO]]></text></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000010" style="Texto" x="590" y="0" width="212" height="20" fontSize="9.0" bold="true" hTextAlign="Right" blankWhenNull="true"><expression><![CDATA[$P{EMPRESA}]]></expression></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000011" style="Texto" x="90" y="21" width="712" height="14" fontSize="11.0" bold="true" blankWhenNull="true"><expression><![CDATA["N° " + $P{NUMERO}]]></expression></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000012" style="Texto" x="90" y="36" width="712" height="12" blankWhenNull="true"><expression><![CDATA[$P{AUTORIZACION}]]></expression></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000013" style="Texto" x="90" y="48" width="712" height="12" blankWhenNull="true"><expression><![CDATA[$P{PROGRAMADA}]]></expression></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000014" style="Texto" x="90" y="60" width="712" height="12" blankWhenNull="true"><expression><![CDATA[$P{ARMADO}]]></expression></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000015" style="Texto" x="90" y="72" width="712" height="12" blankWhenNull="true"><expression><![CDATA[$P{OBSERVACION}]]></expression></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000016" style="Texto" x="0" y="86" width="802" height="16" fontSize="11.0" bold="true" forecolor="#B00020" hTextAlign="Center" blankWhenNull="true" printWhenExpression="$P{CARTEL} != null &amp;&amp; !$P{CARTEL}.trim().isEmpty()"><expression><![CDATA[$P{CARTEL}]]></expression></element>
+	</title>
+	<columnHeader height="22" splitType="Stretch">
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000017" style="Cab" x="0" y="0" width="20" height="22"><text><![CDATA[N°]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000018" style="Cab" x="20" y="0" width="40" height="22"><text><![CDATA[N° OPER.]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000019" style="Cab" x="60" y="0" width="128" height="22"><text><![CDATA[SOCIO]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000020" style="Cab" x="188" y="0" width="55" height="22"><text><![CDATA[CÉDULA]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000021" style="Cab" x="243" y="0" width="85" height="22"><text><![CDATA[TIPO DE PRÉSTAMO]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000022" style="Cab" x="328" y="0" width="45" height="22"><text><![CDATA[OPERACIÓN]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000023" style="Cab" x="373" y="0" width="50" height="22"><text><![CDATA[MONTO]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000024" style="Cab" x="423" y="0" width="48" height="22"><text><![CDATA[A LIQUIDAR]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000025" style="Cab" x="471" y="0" width="42" height="22"><text><![CDATA[OTROS DESC.]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000026" style="Cab" x="513" y="0" width="54" height="22"><text><![CDATA[NETO]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000027" style="Cab" x="567" y="0" width="235" height="22"><text><![CDATA[CÓMO SE APROBÓ]]></text></element>
+	</columnHeader>
+	<detail>
+		<band height="14" splitType="Stretch">
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000028" style="Det" x="0" y="0" width="20" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Center" pattern="#0" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{numero}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000029" style="Det" x="20" y="0" width="40" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Center" pattern="#0" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{numeroOperacion}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000030" style="Det" x="60" y="0" width="128" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Left" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{socio}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000031" style="Det" x="188" y="0" width="55" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Center" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{cedula}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000032" style="Det" x="243" y="0" width="85" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Left" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{tipoPrestamo}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000033" style="Det" x="328" y="0" width="45" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Center" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{operacion}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000034" style="Det" x="373" y="0" width="50" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Right" pattern="#,##0.00" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{monto}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000035" style="Det" x="423" y="0" width="48" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Right" pattern="#,##0.00" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{valorLiquidar}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000036" style="Det" x="471" y="0" width="42" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Right" pattern="#,##0.00" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{otrosDescuentos}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000037" style="Det" x="513" y="0" width="54" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Right" pattern="#,##0.00" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{neto}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000038" style="Det" x="567" y="0" width="235" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Left" printWhenExpression="!($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{comoSeAprobo}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000039" style="Tachado" x="0" y="0" width="20" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Center" pattern="#0" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{numero}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000040" style="Tachado" x="20" y="0" width="40" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Center" pattern="#0" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{numeroOperacion}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000041" style="Tachado" x="60" y="0" width="128" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Left" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{socio}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000042" style="Tachado" x="188" y="0" width="55" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Center" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{cedula}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000043" style="Tachado" x="243" y="0" width="85" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Left" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{tipoPrestamo}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000044" style="Tachado" x="328" y="0" width="45" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Center" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{operacion}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000045" style="Tachado" x="373" y="0" width="50" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Right" pattern="#,##0.00" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{monto}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000046" style="Tachado" x="423" y="0" width="48" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Right" pattern="#,##0.00" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{valorLiquidar}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000047" style="Tachado" x="471" y="0" width="42" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Right" pattern="#,##0.00" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{otrosDescuentos}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000048" style="Tachado" x="513" y="0" width="54" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Right" pattern="#,##0.00" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA[$F{neto}]]></expression></element>
+			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000049" style="Tachado" x="567" y="0" width="235" height="14" textAdjust="ScaleFont" blankWhenNull="true" hTextAlign="Left" printWhenExpression="($F{tachado} != null &amp;&amp; $F{tachado}.booleanValue())"><expression><![CDATA["RETIRADO: " + ($F{motivoRetiro} != null ? $F{motivoRetiro} : "")]]></expression></element>
+		</band>
+	</detail>
+	<pageFooter height="14" splitType="Stretch">
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000050" style="Texto" x="0" y="2" width="600" height="10" fontSize="6.0" blankWhenNull="true"><expression><![CDATA["Generado: " + $P{GENERADO}]]></expression></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000051" style="Texto" x="602" y="2" width="200" height="10" fontSize="6.0" hTextAlign="Right"><expression><![CDATA["Página " + $V{PAGE_NUMBER}]]></expression></element>
+	</pageFooter>
+	<summary height="130" splitType="Prevent">
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000052" style="Total" x="0" y="4" width="513" height="16" fontSize="8.0" hTextAlign="Right"><expression><![CDATA["TOTAL: " + ($P{TOTAL_PRESTAMOS} != null ? $P{TOTAL_PRESTAMOS} : 0L) + (($P{TOTAL_PRESTAMOS} != null && $P{TOTAL_PRESTAMOS}.longValue() == 1L) ? " préstamo" : " préstamos") + " - neto a desembolsar"]]></expression></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000053" style="Total" x="513" y="4" width="54" height="16" fontSize="8.0" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right"><expression><![CDATA[$P{TOTAL_NETO}]]></expression></element>
+		<element kind="line" uuid="d5000000-0000-0000-0000-000000000054" x="4" y="70" width="124" height="0" printWhenExpression="$P{FIRMA_0} != null &amp;&amp; !$P{FIRMA_0}.trim().isEmpty()"><pen lineWidth="0.5"/></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000055" style="Texto" x="0" y="72" width="130" height="50" fontSize="6.5" hTextAlign="Center" vTextAlign="Top" blankWhenNull="true" printWhenExpression="$P{FIRMA_0} != null &amp;&amp; !$P{FIRMA_0}.trim().isEmpty()"><expression><![CDATA[$P{FIRMA_0}]]></expression></element>
+		<element kind="line" uuid="d5000000-0000-0000-0000-000000000056" x="138" y="70" width="124" height="0" printWhenExpression="$P{FIRMA_1} != null &amp;&amp; !$P{FIRMA_1}.trim().isEmpty()"><pen lineWidth="0.5"/></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000057" style="Texto" x="134" y="72" width="130" height="50" fontSize="6.5" hTextAlign="Center" vTextAlign="Top" blankWhenNull="true" printWhenExpression="$P{FIRMA_1} != null &amp;&amp; !$P{FIRMA_1}.trim().isEmpty()"><expression><![CDATA[$P{FIRMA_1}]]></expression></element>
+		<element kind="line" uuid="d5000000-0000-0000-0000-000000000058" x="272" y="70" width="124" height="0" printWhenExpression="$P{FIRMA_2} != null &amp;&amp; !$P{FIRMA_2}.trim().isEmpty()"><pen lineWidth="0.5"/></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000059" style="Texto" x="268" y="72" width="130" height="50" fontSize="6.5" hTextAlign="Center" vTextAlign="Top" blankWhenNull="true" printWhenExpression="$P{FIRMA_2} != null &amp;&amp; !$P{FIRMA_2}.trim().isEmpty()"><expression><![CDATA[$P{FIRMA_2}]]></expression></element>
+		<element kind="line" uuid="d5000000-0000-0000-0000-000000000060" x="406" y="70" width="124" height="0" printWhenExpression="$P{FIRMA_3} != null &amp;&amp; !$P{FIRMA_3}.trim().isEmpty()"><pen lineWidth="0.5"/></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000061" style="Texto" x="402" y="72" width="130" height="50" fontSize="6.5" hTextAlign="Center" vTextAlign="Top" blankWhenNull="true" printWhenExpression="$P{FIRMA_3} != null &amp;&amp; !$P{FIRMA_3}.trim().isEmpty()"><expression><![CDATA[$P{FIRMA_3}]]></expression></element>
+		<element kind="line" uuid="d5000000-0000-0000-0000-000000000062" x="540" y="70" width="124" height="0" printWhenExpression="$P{FIRMA_4} != null &amp;&amp; !$P{FIRMA_4}.trim().isEmpty()"><pen lineWidth="0.5"/></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000063" style="Texto" x="536" y="72" width="130" height="50" fontSize="6.5" hTextAlign="Center" vTextAlign="Top" blankWhenNull="true" printWhenExpression="$P{FIRMA_4} != null &amp;&amp; !$P{FIRMA_4}.trim().isEmpty()"><expression><![CDATA[$P{FIRMA_4}]]></expression></element>
+		<element kind="line" uuid="d5000000-0000-0000-0000-000000000064" x="674" y="70" width="124" height="0" printWhenExpression="$P{FIRMA_5} != null &amp;&amp; !$P{FIRMA_5}.trim().isEmpty()"><pen lineWidth="0.5"/></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000065" style="Texto" x="670" y="72" width="130" height="50" fontSize="6.5" hTextAlign="Center" vTextAlign="Top" blankWhenNull="true" printWhenExpression="$P{FIRMA_5} != null &amp;&amp; !$P{FIRMA_5}.trim().isEmpty()"><expression><![CDATA[$P{FIRMA_5}]]></expression></element>
+	</summary>
+</jasperReport>

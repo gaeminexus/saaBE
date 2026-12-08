@@ -588,8 +588,10 @@ public class PrestamoServiceImpl implements PrestamoService {
         // asiento ni el estado del préstamo.
         // RN8: la novación desembolsa solo el NETO (monto − VS). RN7: la reestructuración no mueve
         // dinero al socio, así que no hay orden de desembolso (PRSTIDPG queda nulo).
+        // Orden de desembolso por acta (DISENO-ORDEN-DESEMBOLSO-POR-ACTA.md §3, sin propiedad): la aprobación YA NO crea la orden de Tesorería. El préstamo
+        // queda APROBADO con PRSTIDPG nulo y espera en «Generar orden de desembolso»; la orden nace al autorizar el último nivel del desembolso
+        // (DesembolsoActaService -> crearOrdenDesembolso). La cuenta bancaria única del socio se sigue exigiendo AQUÍ para que el problema salga temprano.
         boolean generaOrden = sustitucion == null || sustitucion.isNovacion();
-        double valorOrden = sustitucion != null ? sustitucion.getNeto() : monto;
         Long idPago = null;
         if (generaOrden) {
         // La orden de desembolso necesita la cuenta de destino del socio (tesorería la ve en la orden): sin una cuenta activa
@@ -599,36 +601,6 @@ public class PrestamoServiceImpl implements PrestamoService {
             prestamo.getEntidad() != null ? prestamo.getEntidad().getCodigo() : null);
         if (sinCuenta != null) {
             throw new IncomeException("CUENTA_DESTINO_NO_VALIDA: " + sinCuenta);
-        }
-        try {
-            List<LineaContablePago> desglose = armarDesgloseEntrega(prestamo, valorOrden, idEmpresa);
-            BeneficiarioOcasional beneficiario = armaBeneficiarioPrestamo(prestamo.getEntidad());
-            String observacionPago = "Desembolso préstamo N° " + prestamo.getCodigo()
-                + (prestamo.getEntidad() != null ? " - " + prestamo.getEntidad().getRazonSocial() : "");
-
-            // idCuentaBancariaOrigen SIEMPRE null (mismo criterio que la devolución de aportes):
-            // con cuenta nula el pago nace POR_APROBAR y tesorería asigna cuenta/forma de pago
-            // al aprobar.
-            Map<String, Object> respuesta = pagoProgramadoService.registrarPagoDeOrigenExterno(
-                OrigenPagoExterno.CRD_DESEMBOLSO_PRESTAMO, prestamo.getCodigo(),
-                idEmpresa, null, valorOrden, fechaOrdenPago.toString(),
-                beneficiario, desglose, observacionPago, idUsuario,
-                false, null);
-
-            Object valorPago = (respuesta != null) ? respuesta.get("pago") : null;
-            if (valorPago == null) {
-                throw new IncomeException("Cuentas por Pagar no devolvió el número de la orden.");
-            }
-            idPago = ((Number) valorPago).longValue();
-
-        } catch (com.saa.basico.util.UsuarioInvalidoException e) {
-            throw e; // U-5b §5.C: el rechazo por usuario inválido llega tal cual, sin re-envolver
-        } catch (IncomeException e) {
-            throw new IncomeException("No se pudo generar la orden de pago del desembolso del"
-                + " préstamo " + idPrestamo + ": " + e.getMessage());
-        } catch (Throwable e) {
-            throw new IncomeException("No se pudo generar la orden de pago del desembolso del"
-                + " préstamo " + idPrestamo + ": " + e.getMessage());
         }
         }
 
@@ -1166,6 +1138,50 @@ public class PrestamoServiceImpl implements PrestamoService {
             }
         }
         return false;
+    }
+
+    @Override
+    public Long crearOrdenDesembolso(Long idPrestamo, Long idEmpresa, Long idUsuario, java.time.LocalDate fechaOrden, double valor,
+            String numeroDesembolso) throws Throwable {
+        System.out.println("PrestamoServiceImpl.crearOrdenDesembolso - préstamo: " + idPrestamo + " - desembolso: " + numeroDesembolso);
+        // U-4: lo primero, el usuario (por su id; el nombre lo resuelve quien llama).
+        usuarioValidacionService.validarPorId(idUsuario);
+        Prestamo prestamo = prestamoDaoService.selectById(idPrestamo, NombreEntidadesCredito.PRESTAMO);
+        if (prestamo == null) {
+            throw new IncomeException("Préstamo con ID " + idPrestamo + " no encontrado");
+        }
+        // Misma validación y misma orden que hacía la aprobación: cuenta destino única y activa del socio (el certificado no se exige).
+        String sinCuenta = cuentaBancariaParticipeService.motivoSinCuentaActivaUnica(
+            prestamo.getEntidad() != null ? prestamo.getEntidad().getCodigo() : null);
+        if (sinCuenta != null) {
+            throw new IncomeException("CUENTA_DESTINO_NO_VALIDA: " + sinCuenta);
+        }
+        try {
+            List<LineaContablePago> desglose = armarDesgloseEntrega(prestamo, valor, idEmpresa);
+            BeneficiarioOcasional beneficiario = armaBeneficiarioPrestamo(prestamo.getEntidad());
+            String observacionPago = "Desembolso préstamo N° " + prestamo.getCodigo() + " — " + numeroDesembolso;
+            // idCuentaBancariaOrigen SIEMPRE null: el pago nace POR_APROBAR y Tesorería asigna cuenta y forma de pago al aprobar. Sin referencia: el campo
+            // PGTRRFBN es la referencia del banco y solo se guarda en débito automático; el número de desembolso va en la observación.
+            Map<String, Object> respuesta = pagoProgramadoService.registrarPagoDeOrigenExterno(
+                OrigenPagoExterno.CRD_DESEMBOLSO_PRESTAMO, prestamo.getCodigo(),
+                idEmpresa, null, valor, fechaOrden.toString(),
+                beneficiario, desglose, observacionPago, idUsuario,
+                false, null);
+            Object valorPago = (respuesta != null) ? respuesta.get("pago") : null;
+            if (valorPago == null) {
+                throw new IncomeException("Cuentas por Pagar no devolvió el número de la orden.");
+            }
+            Long idPago = ((Number) valorPago).longValue();
+            prestamo.setIdPagoProgramado(idPago);
+            prestamoDaoService.save(prestamo, prestamo.getCodigo());
+            return idPago;
+        } catch (com.saa.basico.util.UsuarioInvalidoException e) {
+            throw e;
+        } catch (IncomeException e) {
+            throw new IncomeException("No se pudo generar la orden de pago del desembolso del préstamo " + idPrestamo + ": " + e.getMessage());
+        } catch (Throwable e) {
+            throw new IncomeException("No se pudo generar la orden de pago del desembolso del préstamo " + idPrestamo + ": " + e.getMessage());
+        }
     }
 
     /**
