@@ -53,7 +53,7 @@ public class DetalleAsiento implements Serializable {
 	 * Descripción de detalle.
 	 */
 	@Basic
-	@Column(name = "DTASDSCR", length = 200)
+	@Column(name = "DTASDSCR", length = 1000)
 	private String descripcion;
 	
 	/**

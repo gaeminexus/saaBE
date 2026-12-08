@@ -232,7 +232,9 @@ public class DetalleAsientoServiceImpl implements DetalleAsientoService{
 			detalleReversion.setCodigo(null);
 			detalleReversion.setAsiento(asientoReversion);
 			detalleReversion.setPlanCuenta(detalle.getPlanCuenta());
-			detalleReversion.setDescripcion("REVERSIÓN :" + detalle.getDescripcion());
+			String descripcionReversion = "REVERSIÓN :" + detalle.getDescripcion();
+			// CNT.DTAS.DTASDSCR es VARCHAR2(1000): el prefijo no puede pasar el tope (ORA-12899).
+			detalleReversion.setDescripcion(descripcionReversion.length() > 1000 ? descripcionReversion.substring(0, 1000) : descripcionReversion);
 			detalleReversion.setValorDebe(detalle.getValorHaber());
 			detalleReversion.setValorHaber(detalle.getValorDebe());
 			detalleReversion.setNombreCuenta(detalle.getNombreCuenta());

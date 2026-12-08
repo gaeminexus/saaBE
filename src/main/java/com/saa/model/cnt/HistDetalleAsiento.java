@@ -56,7 +56,7 @@ public class HistDetalleAsiento implements Serializable {
 	 * Descripción de detalle.
 	 */
 	@Basic
-	@Column(name = "DTAHDSCR", length = 200)
+	@Column(name = "DTAHDSCR", length = 1000)
 	private String descripcion;
 	
 	/**

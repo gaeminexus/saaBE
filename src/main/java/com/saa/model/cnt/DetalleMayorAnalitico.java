@@ -60,7 +60,7 @@ public class DetalleMayorAnalitico implements Serializable {
 	 * Descripción del asiento.
 	 */
 	@Basic
-	@Column(name = "DTMADSCR", length = 200)
+	@Column(name = "DTMADSCR", length = 1000)
 	private String descripcionAsiento;
 	
 	/**
