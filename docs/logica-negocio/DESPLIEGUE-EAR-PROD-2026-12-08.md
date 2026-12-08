@@ -170,3 +170,14 @@ Armado por omen-saa-1-arb a pedido del líder.
 - **Qué trae:** conciliación bancaria, grupo de ajuste solo de contabilidad (`POST /cnct/conciliarAjuste`, motivo y referencia obligatorios): sus líneas cuentan como conciliadas y no entran en t1..t4; la ecuación del cierre es la regla que impide esconder diferencias. FE: acción «Conciliar como ajuste», marca AJUSTE y avisos. Ver `tsr/CONCILIACION-BANCARIA.md` §7.
 - **Script ANTES del EAR:** `tsr/sql/462_DDL_GRCC_GRUPO_AJUSTE.sql` (GRCCTPGR, GRCCMTAJ, GRCCRFAJ). Vuelta atrás: prod-1208j.
 - **No verificado:** sin prueba contra la base, en WildFly ni en navegador.
+
+---
+
+# prod-1208l (2026-12-08, encima de prod-1208k)
+
+Armado por omen-saa-1-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1208l\SaaEAR.ear`, SHA-256 `861f2b0e161795a3c7e883c6504124e279974a8f86dc2fa5595562cc08636fcf`. Zip (EAR + LEEME) partido en `prod-1208l\partes` (3 partes).
+- **De dónde sale:** saaFE rama `ear/prod-1208l` (`4b1684a` = saaFE de prod-1208k `0e955a1` + cherry-pick de `fec5752`); saaBE igual a prod-1208k. **No** trae lo que main recibió después de prod-1208k (anticipos por finiquito de RRHH, equipo 2).
+- **Qué trae:** «Proceso de Mayorización» muestra solo los detalles activos del rubro 49; con el script `cnt/sql/463` (ya corrido) desaparecen MAYORIZACION CIERRE y DESMAYORIZACION CIERRE.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1208k.
