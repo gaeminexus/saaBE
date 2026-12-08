@@ -4,8 +4,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.saa.ejb.cnt.estructura.ArchivoEstructura;
+import com.saa.ejb.cnt.estructura.GuardaDescargaSuper;
 import com.saa.ejb.cnt.estructura.ResultadoEstructura;
 import com.saa.ejb.cnt.estructura.SolicitudEstructura;
+import com.saa.ejb.cnt.service.EstadoPeriodoConsulta;
 import com.saa.ejb.cnt.service.TempReportesService;
 
 import jakarta.ejb.EJB;
@@ -34,6 +36,9 @@ public class EstructuraReporteRest {
 	@EJB
 	private TempReportesService tempReportesService;
 
+	@EJB
+	private EstadoPeriodoConsulta estadoPeriodoConsulta;
+
 	@POST
 	@Path("generar")
 	@Consumes(MediaType.APPLICATION_JSON)
@@ -47,13 +52,26 @@ public class EstructuraReporteRest {
 		}
 	}
 
+	/** 409 si el periodo contable del mes de corte no esta cerrado (regla fija, ver {@link GuardaDescargaSuper}). */
 	@POST
 	@Path("archivo")
 	@Consumes(MediaType.APPLICATION_JSON)
 	@Produces({ MediaType.APPLICATION_OCTET_STREAM, MediaType.APPLICATION_JSON })
 	public Response archivo(SolicitudEstructura solicitud) {
 		try {
-			ResultadoEstructura r = tempReportesService.calculaRenglones(solicitud == null ? null : solicitud.aParametrosBalance());
+			// Regla fija: el archivo de la Superintendencia solo sale con el periodo contable del mes CERRADO. Ya no hay descarga
+			// _PRELIMINAR por aqui: el flag preliminar se ignora (la vista JSON de /generar sigue aceptandolo).
+			com.saa.model.cnt.ParametrosBalance parametros = solicitud == null ? null : solicitud.aParametrosBalance();
+			if (parametros != null) {
+				String noCerrado = GuardaDescargaSuper.mensajeSiNoCerrado(estadoPeriodoConsulta, parametros.getEmpresa(), parametros.getFechaFin());
+				if (noCerrado != null) {
+					Map<String, Object> m = new HashMap<>();
+					m.put("error", noCerrado);
+					return Response.status(Response.Status.CONFLICT).entity(m).type(MediaType.APPLICATION_JSON).build();
+				}
+				parametros.setPreliminar(false);
+			}
+			ResultadoEstructura r = tempReportesService.calculaRenglones(parametros);
 			if (r.getContenidoArchivo() == null) {
 				Map<String, Object> m = new HashMap<>();
 				m.put("mensaje", "La estructura " + r.getNombre() + " no tiene formato de archivo (RPRTFRAR)");

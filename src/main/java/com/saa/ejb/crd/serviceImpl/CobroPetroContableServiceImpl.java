@@ -728,21 +728,9 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
         // (PE/PH/PQ/PP/HS) = préstamos — "TODO" incluido el seguro, §2.2 del levantamiento.
         // No hace falta traceability hacia CRD.PGPR/CRD.APRT para este asiento: el total ya
         // está en CRD.DTCA, que SÍ pertenece a esta carga sin ambigüedad.
-        List<DetalleCargaArchivo> detalles = detalleCargaArchivoDaoService.selectByCargaArchivo(idCarga);
-        double totalAportes = 0.0;
-        double totalPrestamos = 0.0;
-        if (detalles != null) {
-            for (DetalleCargaArchivo detalle : detalles) {
-                double totalDetalle = nvl(detalle.getTotalDescontado());
-                if ("AH".equals(detalle.getCodigoPetroProducto())) {
-                    totalAportes += totalDetalle;
-                } else {
-                    totalPrestamos += totalDetalle;
-                }
-            }
-        }
-        totalAportes = redondear(totalAportes);
-        totalPrestamos = redondear(totalPrestamos);
+        double[] repartoConceptos = repartoPorConcepto(idCarga);
+        double totalAportes = repartoConceptos[0];
+        double totalPrestamos = repartoConceptos[1];
         double total = redondear(totalAportes + totalPrestamos);
         if (total <= 0.0) {
             System.out.println("CobroPetroContableService.contabilizarReparto - carga " + idCarga
@@ -820,6 +808,27 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
         registro.setUsuarioRegistro(usuario);
         registro.setFechaRegistro(LocalDateTime.now());
         asientoCargaPetroDaoService.save(registro, null);
+    }
+
+    /**
+     * Lo que el reparto de la carga acredita por concepto: {@code [aportes, préstamos]}, redondeado. AH = aportes; el resto
+     * (PE/PH/PQ/PP/HS) = préstamos, desde {@code CRD.DTCA.DTCATTDO}. Lo usan el reparto y el cruce de la aplicación (misma fuente).
+     */
+    private double[] repartoPorConcepto(Long idCarga) throws Throwable {
+        List<DetalleCargaArchivo> detalles = detalleCargaArchivoDaoService.selectByCargaArchivo(idCarga);
+        double aportes = 0.0;
+        double prestamos = 0.0;
+        if (detalles != null) {
+            for (DetalleCargaArchivo detalle : detalles) {
+                double totalDetalle = nvl(detalle.getTotalDescontado());
+                if ("AH".equals(detalle.getCodigoPetroProducto())) {
+                    aportes += totalDetalle;
+                } else {
+                    prestamos += totalDetalle;
+                }
+            }
+        }
+        return new double[] { redondear(aportes), redondear(prestamos) };
     }
 
     /**
@@ -1433,6 +1442,35 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
                     "Aplicación Petro/ARCH carga " + idCarga
                             + " - excedentes de préstamo devueltos a la cuenta individual (D-010)"));
         }
+        // Cruce por aplicar: cuando la aplicacion manda un valor a un concepto distinto del que el reparto abrio para el, las dos
+        // cuentas por aplicar quedan descuadradas en espejo. D por aplicar del concepto que cedio / H por aplicar del que recibio,
+        // por la diferencia, en este mismo asiento (el total no cambia). Cuentas por plantilla (las mismas lineas aux1 3 y 4).
+        String advertenciaCruce = null;
+        double[] repartido = repartoPorConcepto(idCarga);
+        com.saa.ejb.crd.service.ReglaCrucePorAplicar.Resultado cruce = com.saa.ejb.crd.service.ReglaCrucePorAplicar.calcular(repartido[0], repartido[1], totalAportes,
+                redondear(totalPrestamos + excedentePorPrestamos));
+        if (cruce.hayCruce()) {
+            int auxDebe = cruce.isDebitaAportes() ? CrdLineaAsiento.APORTES_POR_APLICAR : CrdLineaAsiento.PRESTAMOS_POR_APLICAR;
+            int auxHaber = cruce.isDebitaAportes() ? CrdLineaAsiento.PRESTAMOS_POR_APLICAR : CrdLineaAsiento.APORTES_POR_APLICAR;
+            DetallePlantilla lineaDebe = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla, auxDebe);
+            DetallePlantilla lineaHaber = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla, auxHaber);
+            if (lineaDebe == null || lineaHaber == null) {
+                throw new IncomeException("La plantilla alterno " + PlantillasCredito.APLICACION_PETRO
+                        + " no tiene las líneas de aportes y préstamos por aplicar (aux1 " + CrdLineaAsiento.APORTES_POR_APLICAR
+                        + " y " + CrdLineaAsiento.PRESTAMOS_POR_APLICAR + ") para el cruce de la carga " + idCarga + ".");
+            }
+            String conceptoCede = cruce.isDebitaAportes() ? "aportes" : "préstamos";
+            String conceptoRecibe = cruce.isDebitaAportes() ? "préstamos" : "aportes";
+            lineasFinal.add(lineaConLado(lineaDebe, cruce.getValor(), true, "Aplicación Petro/ARCH carga " + idCarga
+                    + " - cruce por aplicar: " + conceptoCede + " (reparto) aplicado a " + conceptoRecibe));
+            lineasFinal.add(lineaConLado(lineaHaber, cruce.getValor(), false, "Aplicación Petro/ARCH carga " + idCarga
+                    + " - cruce por aplicar: " + conceptoRecibe + " recibió lo repartido a " + conceptoCede));
+            System.out.println("CobroPetroContableService.contabilizarAplicacion - carga " + idCarga + ": cruce por aplicar $"
+                    + cruce.getValor() + " (D " + conceptoCede + " por aplicar / H " + conceptoRecibe + " por aplicar)");
+        } else if (cruce.getAdvertencia() != null) {
+            advertenciaCruce = cruce.getAdvertencia();
+            System.out.println("CobroPetroContableService.contabilizarAplicacion - ADVERTENCIA carga " + idCarga + ": " + advertenciaCruce);
+        }
         lineasFinal.addAll(lineas);
 
         double totalAsiento = redondear(totalAportes + totalPrestamos + excedentePorPrestamos);
@@ -1457,6 +1495,11 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
         registro.setFecha(fechaAsiento);
         registro.setValor(totalAsiento);
         registro.setCantidad(Long.valueOf(lineasFinal.size()));
+        if (advertenciaCruce != null) {
+            registro.setObservacion(advertenciaCruce.length() > 2000 ? advertenciaCruce.substring(0, 2000) : advertenciaCruce);
+        } else if (cruce.hayCruce()) {
+            registro.setObservacion("Cruce por aplicar $" + cruce.getValor() + ": el dinero se aplicó a un concepto distinto del repartido.");
+        }
         registro.setIdEstado(VIGENTE);
         registro.setUsuarioRegistro(usuario);
         registro.setFechaRegistro(LocalDateTime.now());
@@ -1632,6 +1675,14 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
      */
     private Long resolverEmpresa(List<TransferenciaCargaPetro> vigentes) throws Throwable {
         return transferenciaCargaPetroDaoService.resolverEmpresa(vigentes);
+    }
+
+    /** La línea de la plantilla (su cuenta) con el lado indicado, no el de la plantilla: para el cruce por aplicar. */
+    private DetalleAsiento lineaConLado(DetallePlantilla plantilla, double valor, boolean debe, String descripcion) throws Throwable {
+        DetalleAsiento linea = lineaDesdePlantilla(plantilla, valor, descripcion);
+        linea.setValorDebe(debe ? valor : 0.0);
+        linea.setValorHaber(debe ? 0.0 : valor);
+        return linea;
     }
 
     /** Construye una línea de asiento a partir de su definición en la plantilla (respeta Debe/Haber). */

@@ -57,6 +57,16 @@ Los reportes con archivo para la Superintendencia exigen el mes **cerrado para c
 (`EstadoCierreService.validarReporteFinanciero`, mensaje `REPORTE_MES_NO_CERRADO`, HTTP 400). Para el re-proceso:
 `"preliminar": true` → genera sin cierre, la respuesta lo marca y el archivo se llama `…_PRELIMINAR.txt`.
 
+**⛔ Descarga del ARCHIVO de la Superintendencia (2026-12-08, regla fija, sin propiedad).** El archivo de una estructura de la Super (el B17
+`.txt`) solo se entrega con el período contable del mes de corte **CERRADO** (`CNT.PRDO.PRDOCNCR = 1`, cierre con `POST /prdo/cerrar`). Con el
+mes abierto (o sin período) responden **409** `{"error": "El período contable AAAA-MM no está cerrado: los archivos de la Superintendencia solo se descargan con el mes cerrado (cierre con POST /prdo/cerrar)."}`
+y no generan nada. Endpoints bloqueados: `POST /esrp/archivo` y `POST /dtmt/generarArchivo` (clase `GuardaDescargaSuper`). Estos dos ya **no
+producen el `…_PRELIMINAR.txt`**: el flag `preliminar` se ignora y, con el mes cerrado, además corre la validación C17 de siempre (cartera y
+contabilidad cerradas). **No se bloquea** lo que no es archivo de la Super: `POST /esrp/generar` (vista JSON, con `preliminar = true`), `POST /dtmt/generarBalance`,
+`/dtmt/estadoOficial/*` y `/esfo/*` (estados financieros), `/flef/*` (flujo y comparativo para ASOPREP), y la generación/validación de las G (`/ejrc/*`) y la consulta de
+sus registros CG40..CG51. Los TXT de las G40–G51 y el Q01 los arma el frontend con los registros ya cargados (no pasan por un endpoint de archivo del BE): el
+bloqueo de esos lo hace el frontend con `GET /prdo/estado/{idEmpresa}/{anio}/{mes}`. Pruebas: `DescargaSuperPruebas` (`tools/pruebas/correr-pruebas-descargasuper.sh`).
+
 ## 5. Endpoints (todos del motor, `/dtmt`)
 
 - `POST /dtmt/generarBalance` — igual que siempre. Con un reporte de renglones además responde `sumaControl`,
