@@ -46,3 +46,14 @@ Armado por omen-saa-2-arb a pedido del líder. Es el primer EAR después de fusi
 ## 5. No verificado
 
 - No hubo prueba completa en un ambiente de pruebas con este EAR. Se compiló, se armó y se verificó el contenido (`DesembolsoActaRest`, `RPRT_ACTA_DSMB.jasper` y los chunks del FE con `/dsmb`), sin una corrida contra la base.
+
+---
+
+# prod-1208b (2026-12-08, encima de prod-1208)
+
+- `F:\ears\asoprep\prod-1208b\SaaEAR.ear`, SHA-256 `501c814babab3e0acf243f71eee6f2a64ac2d7720db8d747f515a7c2c93afbbc`. Hay una copia partida en `prod-1208b\partes` (3 partes; unidas dan el mismo hash).
+- **De dónde sale:** saaBE `9b2694f9` y saaFE `9162551` (origin/main). Se armó igual que prod-1208, sobre su `application.xml` y sus `assets`.
+- **Qué trae, además de prod-1208:**
+  - la pestaña **Desembolsos → Observados** (`GET /dsmb/observados`): los aprobados que no se pueden desembolsar, con su motivo, por ejemplo la novación 8652 con el original en mora; y un aviso en «Por desembolsar»;
+  - el **acta de desembolso** con tres firmas fijas («Armó», «Aprobación Crédito», «Aprobación Gerencia»), sin usuarios, y el estado legible en el encabezado.
+- **Sin scripts.** Se despliega encima de prod-1208; para volver atrás, `prod-1208`.
