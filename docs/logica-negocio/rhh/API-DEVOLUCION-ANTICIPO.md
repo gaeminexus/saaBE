@@ -263,6 +263,7 @@ Errores (400, texto en el cuerpo, que dice la causa):
 - Falta `idAnticipo` / anticipo inexistente.
 - El anticipo no está EN_DESCUENTO o no tiene saldo: «no se puede cerrar por finiquito: debe estar EN_DESCUENTO con saldo pendiente (estado actual …, saldo …)».
 - El anticipo no tiene descuento recurrente.
+- El descuento recurrente del anticipo todavía tiene saldo (> 0,01): «El descuento del anticipo X todavía tiene saldo: el finiquito no lo ha descontado (¿falta ejecutar la salida?). Si el empleado devolvió el dinero, use Registrar devolución.» Es la prueba de que la salida se ejecutó y descontó el anticipo (igual que e2-141).
 - El empleado no tiene finiquito APROBADO (3), REGISTRADO EN SUT (4) o PAGADO (5): «… Si el empleado devolvió el dinero, use Registrar devolución».
 
 ### 8.3 Anular el finiquito después

@@ -422,6 +422,15 @@ public class AnticipoEmpleadoServiceImpl implements AnticipoEmpleadoService {
 		if (anticipo.getDescuentoRecurrente() == null) {
 			throw new IncomeException("El anticipo " + idAnticipo + " no tiene descuento recurrente: no hay nada que cerrar por finiquito.");
 		}
+		// Prueba de que la salida del finiquito se ejecutó y descontó el anticipo: su descuento quedó en saldo 0 (como e2-141).
+		com.saa.model.rhh.DescuentoRecurrente descuentoDelAnticipo = em.find(com.saa.model.rhh.DescuentoRecurrente.class,
+				anticipo.getDescuentoRecurrente().getCodigo());
+		double saldoDescuento = descuentoDelAnticipo != null && descuentoDelAnticipo.getSaldo() != null
+				? descuentoDelAnticipo.getSaldo().doubleValue() : 0D;
+		if (saldoDescuento > 0.01D) {
+			throw new IncomeException("El descuento del anticipo " + idAnticipo + " todavía tiene saldo: el finiquito no lo ha descontado"
+					+ " (¿falta ejecutar la salida?). Si el empleado devolvió el dinero, use Registrar devolución.");
+		}
 		Long idEmpleado = anticipo.getEmpleado() != null ? anticipo.getEmpleado().getCodigo() : null;
 		List<com.saa.model.rhh.Liquidacion> finiquitos = em.createQuery(
 				"select l from Liquidacion l where l.empleado.codigo = :e and l.estado in (:aprobada, :sut, :pagada) order by l.codigo desc",
