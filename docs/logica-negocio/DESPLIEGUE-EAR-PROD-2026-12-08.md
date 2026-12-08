@@ -92,3 +92,16 @@ Armado por omen-saa-1-arb a pedido del líder.
   - **Abono del sobrante (af221a8e):** `POST /SaaBE/rest/prst/abonarSobranteNovacion`, abono a capital del préstamo nuevo con contrapartida socios por pagar (plantilla de novación, aux1 15). Procedimiento en `crd/NOVACION-PENDIENTE.md`.
 - **Sin scripts ni propiedades.** Vuelta atrás: prod-1208d, que no puede cerrar cartera.
 - **No verificado:** sin prueba contra la base ni en WildFly.
+
+---
+
+# prod-1208f (2026-12-08, encima de prod-1208e)
+
+Armado por omen-saa-1-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1208f\SaaEAR.ear`, SHA-256 `91063ab5f2fb4bb98a06412cb7d68ca06dc1bba59eaf05a67872ab62545e288f`. Zip (EAR + LEEME) partido en `prod-1208f\partes` (3 partes).
+- **De dónde sale:** saaBE `45b6e3e7` y saaFE `efaf3d6` (origin/main). El `SaaFE.war` lleva el `browser/` del build con el `META-INF` y `WEB-INF` del WAR de prod-1208e.
+- **Qué trae:** fecha de jubilación en la entidad (`ENTDFCJB`): la G44 la lee primero (luego HM44, luego 01/01/2026); la llenan el proceso de jubilar y el cambio manual a estado jubilado; campo en la ficha de la entidad y, solo para jubilados sin fecha, en la edición del partícipe. Un guardado sin la fecha no borra la existente.
+- **Antes del EAR:** `crd/sql/457` (columna). Llenado desde el histórico: `crd/sql/458` (ya corrido por el líder: 209 entidades) o `POST /rest/entd/poblarFechaJubilacionDesdeHistorico`.
+- **Vuelta atrás:** prod-1208e (la columna puede quedar).
+- **No verificado:** sin prueba contra la base ni en WildFly ni en navegador.
