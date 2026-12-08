@@ -79,6 +79,42 @@ public class DesembolsoPruebas {
         e.pagareFirmado = false;
         verifica("un GENERADO sin pagare no aparece ni en la pestana sin pagare", !ReglaDesembolso.evaluar(e).faltaSoloPagare());
 
+        // ---- observados: aprobado que no pasa por algo distinto de «falta pagare» no puede quedar invisible
+        e = base();
+        e.operacion = "NOVACION";
+        e.neto = 0.0;
+        e.motivoNoNovable = "El original ya no se puede novar.";
+        ReglaDesembolso.Resultado nn = ReglaDesembolso.evaluar(e);
+        verifica("novacion no novable: motivo propio, no entra ni a por desembolsar ni a sin pagare", nn.motivos.equals(Arrays.asList("NOVACION_NO_NOVABLE")) && !nn.porDesembolsar() && !nn.faltaSoloPagare());
+        verifica("novacion no novable: es observada con el texto de sustitucion", nn.observado() && ReglaDesembolso.textoDeMotivo("NOVACION_NO_NOVABLE", nn.detalleNoNovable).contains("El original ya no se puede novar."));
+        e.pagareFirmado = false;
+        verifica("novacion no novable sin pagare: sigue observada", ReglaDesembolso.evaluar(e).observado());
+        e = base();
+        e.neto = 0.0;
+        verifica("nuevo con neto 0: observado", ReglaDesembolso.evaluar(e).observado());
+        e = base();
+        e.pagareFirmado = false;
+        verifica("solo falta pagare: no es observado (va a sin pagare)", !ReglaDesembolso.evaluar(e).observado());
+        e = base();
+        verifica("por desembolsar: no es observado", !ReglaDesembolso.evaluar(e).observado());
+        e = base();
+        e.neto = 0.0;
+        e.estadoOrden = Integer.valueOf(1);
+        e.idOrden = Long.valueOf(7L);
+        verifica("con orden viva: no es observado", !ReglaDesembolso.evaluar(e).observado());
+        e = base();
+        e.neto = 0.0;
+        e.enDesembolsoVigente = true;
+        verifica("ya en un desembolso: no es observado", !ReglaDesembolso.evaluar(e).observado());
+        e = base();
+        e.operacion = "REESTRUCTURACION";
+        e.motivoNoNovable = "x";
+        verifica("reestructuracion con motivo: no entra, no es observada", !ReglaDesembolso.evaluar(e).observado());
+        e = base();
+        e.idEstado = Long.valueOf(1L);
+        e.neto = 0.0;
+        verifica("no aprobado: no es observado", !ReglaDesembolso.evaluar(e).observado());
+
         // ---- operacion
         verifica("sin original es NUEVO", "NUEVO".equals(ReglaDesembolso.operacionDe(null, false)) && "NUEVO".equals(ReglaDesembolso.operacionDe(null, true)));
         verifica("con original y producto de novacion", "NOVACION".equals(ReglaDesembolso.operacionDe(Long.valueOf(9L), true)));

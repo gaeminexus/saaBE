@@ -117,6 +117,30 @@ public class DesembolsoActaServiceImpl implements DesembolsoActaService {
     }
 
     @Override
+    public List<Map<String, Object>> observados(Long idEmpresa) throws Throwable {
+        System.out.println("DesembolsoActaService.observados - empresa: " + idEmpresa);
+        List<Map<String, Object>> filas = new ArrayList<Map<String, Object>>();
+        for (Prestamo p : prestamoDao.selectByEstado(Long.valueOf(EstadoPrestamo.APROBADO))) {
+            Valores v = valoresDe(p);
+            ReglaDesembolso.Resultado r = ReglaDesembolso.evaluar(v.entrada);
+            if (!r.observado()) {
+                continue;
+            }
+            Map<String, Object> fila = filaPrestamo(p, v);
+            List<String> motivos = new ArrayList<String>();
+            List<String> codigos = new ArrayList<String>();
+            for (String m : r.motivos) {
+                codigos.add(m);
+                motivos.add(ReglaDesembolso.textoDeMotivo(m, r.detalleNoNovable));
+            }
+            fila.put("codigosMotivo", codigos);
+            fila.put("motivos", motivos);
+            filas.add(fila);
+        }
+        return filas;
+    }
+
+    @Override
     public List<Map<String, Object>> listar(Long idEmpresa, Long estado, LocalDate desde, LocalDate hasta) throws Throwable {
         System.out.println("DesembolsoActaService.listar - empresa: " + idEmpresa + " - estado: " + estado);
         List<Map<String, Object>> lista = new ArrayList<Map<String, Object>>();
@@ -780,13 +804,20 @@ public class DesembolsoActaServiceImpl implements DesembolsoActaService {
         double monto = montoDe(p);
         boolean novacion = false;
         double neto = monto;
+        String noNovable = null;
         if (p.getIdPrestamoOriginal() != null) {
             ContextoSustitucion c = sustitucionPrestamoService.prepararDesembolso(p);
             novacion = c.isNovacion();
+            if (c.getMotivoNoNovable() != null) {
+                // prepararDesembolso deja novacion=false si falló ANTES de clasificar el producto (original o producto no cargables):
+                // se clasifica aquí por el nombre del producto. Solo una reestructuración clara queda fuera; lo dudoso se observa.
+                novacion = novacion || !esProductoReestructurado(p);
+                noNovable = c.getMotivoNoNovable();
+            }
             if (novacion) {
                 // Si no se puede calcular (motivoNoNovable), el neto queda en 0: no se desembolsa lo que no se sabe.
-                neto = c.getMotivoNoNovable() == null ? c.getNeto() : 0.0;
-                v.valorLiquidar = c.getMotivoNoNovable() == null ? c.getValorSustitucion() : 0.0;
+                neto = noNovable == null ? c.getNeto() : 0.0;
+                v.valorLiquidar = noNovable == null ? c.getValorSustitucion() : 0.0;
             }
         }
         v.operacion = ReglaDesembolso.operacionDe(p.getIdPrestamoOriginal(), novacion);
@@ -794,11 +825,18 @@ public class DesembolsoActaServiceImpl implements DesembolsoActaService {
         e.idEstado = p.getIdEstado();
         e.operacion = v.operacion;
         e.neto = neto;
+        e.motivoNoNovable = noNovable;
         e.idOrden = p.getIdPagoProgramado();
         e.estadoOrden = estadoDePago(p.getIdPagoProgramado());
         e.pagareFirmado = p.getFechaFirmaPagare() != null;
         e.enDesembolsoVigente = filaDao.selectVigenteEnDesembolsoActivo(p.getCodigo()) != null;
         return v;
+    }
+
+    /** El producto del préstamo es de reestructuración (no genera orden): el nombre lo dice, igual que en sustitución. */
+    private static boolean esProductoReestructurado(Prestamo p) {
+        String nombre = p.getProducto() != null && p.getProducto().getNombre() != null ? p.getProducto().getNombre().toUpperCase() : "";
+        return nombre.contains("STRUCTURAD") && !nombre.contains("NOVACI");
     }
 
     private Integer estadoDePago(Long idPago) {

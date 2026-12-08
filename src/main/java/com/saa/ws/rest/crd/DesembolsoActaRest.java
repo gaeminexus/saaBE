@@ -67,6 +67,14 @@ public class DesembolsoActaRest {
     }
 
     @GET
+    @Path("/observados")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response observados(@QueryParam("idEmpresa") Long idEmpresa) {
+        System.out.println("LLEGA AL SERVICIO GET - DSMB observados");
+        return ejecutar(() -> desembolsoActaService.observados(idEmpresa), Response.Status.OK);
+    }
+
+    @GET
     @Path("/sinPagare")
     @Produces(MediaType.APPLICATION_JSON)
     public Response sinPagare(@QueryParam("idEmpresa") Long idEmpresa) {

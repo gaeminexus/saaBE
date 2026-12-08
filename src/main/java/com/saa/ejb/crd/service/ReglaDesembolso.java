@@ -27,6 +27,10 @@ public final class ReglaDesembolso {
     public static final String ORDEN_VIVA = "ORDEN_VIVA";
     public static final String SIN_PAGARE = "SIN_PAGARE";
     public static final String YA_EN_DESEMBOLSO = "YA_EN_DESEMBOLSO";
+    /** Novación cuyo cálculo (prepararDesembolso) no pudo hacerse: el motivo viene de sustitución, tal cual. */
+    public static final String NOVACION_NO_NOVABLE = "NOVACION_NO_NOVABLE";
+
+    private static final String NOVACION_OPERACION = EstadoDesembolso.OPERACION_NOVACION;
 
     private ReglaDesembolso() {
     }
@@ -46,11 +50,15 @@ public final class ReglaDesembolso {
         public boolean pagareFirmado;
         /** Fila vigente en un desembolso que no está anulado. */
         public boolean enDesembolsoVigente;
+        /** Novación que sustitución no pudo calcular (motivoNoNovable); nulo si se calculó. */
+        public String motivoNoNovable;
     }
 
     /** Resultado: las condiciones del §4 que fallan; vacío = por desembolsar. */
     public static final class Resultado {
         public final List<String> motivos = new ArrayList<String>();
+        /** Texto del motivo de sustitución cuando {@link #NOVACION_NO_NOVABLE}; nulo en los demás casos. */
+        public String detalleNoNovable;
 
         public boolean porDesembolsar() {
             return motivos.isEmpty();
@@ -59,6 +67,18 @@ public final class ReglaDesembolso {
         /** Aprobado y todo en orden salvo el pagaré: es la pestaña «Sin pagaré» de solo lectura. */
         public boolean faltaSoloPagare() {
             return motivos.size() == 1 && SIN_PAGARE.equals(motivos.get(0));
+        }
+
+        /**
+         * Aprobado, que genera orden (no reestructuración), sin orden viva y fuera de un desembolso vigente, pero que falla por algo distinto de
+         * «falta pagaré»: no está en «por desembolsar» ni en «sin pagaré» y no puede quedar invisible. (Si además le falta el pagaré, igual entra.)
+         */
+        public boolean observado() {
+            if (motivos.isEmpty() || motivos.contains(PRESTAMO_NO_APROBADO) || motivos.contains(REESTRUCTURACION_NO_DESEMBOLSA)
+                || motivos.contains(ORDEN_VIVA) || motivos.contains(YA_EN_DESEMBOLSO)) {
+                return false;
+            }
+            return !faltaSoloPagare();
         }
     }
 
@@ -70,6 +90,20 @@ public final class ReglaDesembolso {
         return novacion ? EstadoDesembolso.OPERACION_NOVACION : REESTRUCTURACION;
     }
 
+    /** Texto para el usuario de cada motivo de la regla; el de la novación no novable es el de sustitución, sin tocar. */
+    public static String textoDeMotivo(String motivo, String detalleNoNovable) {
+        if (NOVACION_NO_NOVABLE.equals(motivo)) {
+            return "Novación que no se puede calcular: " + (detalleNoNovable != null ? detalleNoNovable : "sin detalle de sustitución") ;
+        }
+        if (NETO_NO_POSITIVO.equals(motivo)) {
+            return "El neto a desembolsar no es positivo.";
+        }
+        if (SIN_PAGARE.equals(motivo)) {
+            return "Falta el pagaré firmado.";
+        }
+        return motivo;
+    }
+
     /** Las cinco condiciones del §4. */
     public static Resultado evaluar(Entrada e) {
         Resultado r = new Resultado();
@@ -79,6 +113,9 @@ public final class ReglaDesembolso {
         }
         if (REESTRUCTURACION.equals(e.operacion)) {
             r.motivos.add(REESTRUCTURACION_NO_DESEMBOLSA);
+        } else if (NOVACION_OPERACION.equals(e.operacion) && e.motivoNoNovable != null) {
+            r.motivos.add(NOVACION_NO_NOVABLE);
+            r.detalleNoNovable = e.motivoNoNovable;
         } else if (e.neto <= TOLERANCIA) {
             r.motivos.add(NETO_NO_POSITIVO);
         }

@@ -22,6 +22,12 @@ public interface DesembolsoActaService {
     /** Aprobados a los que solo les falta el pagaré firmado (pestaña de solo lectura). */
     List<Map<String, Object>> sinPagare(Long idEmpresa) throws Throwable;
 
+    /**
+     * Aprobados que generan orden (nuevo o novación), sin orden viva y fuera de un desembolso vigente, que NO pasan la regla por algo distinto de
+     * «falta pagaré» (por ejemplo una novación que sustitución no puede calcular). Misma fila que {@link #porDesembolsar} más {@code motivos}.
+     */
+    List<Map<String, Object>> observados(Long idEmpresa) throws Throwable;
+
     /** Desembolsos con filtros opcionales: estado y fecha de creación (yyyy-MM-dd, ambas inclusive). */
     List<Map<String, Object>> listar(Long idEmpresa, Long estado, LocalDate desde, LocalDate hasta) throws Throwable;
 

@@ -73,6 +73,21 @@ Todos los filtros opcionales (`operacion`: `NUEVO` o `NOVACION`). Una fila por p
 ### 3.2 `GET /rest/dsmb/sinPagare?idEmpresa=`
 Misma fila que 3.1, solo de los aprobados a los que **solo** les falta el pagaré firmado (pestaña de solo lectura). `pagare.firmado` viene `false`.
 
+### 3.2b `GET /rest/dsmb/observados?idEmpresa=`
+Aprobados (estado 14) **sin orden viva**, que generan orden (NUEVO o NOVACION), que **no** están en un desembolso vigente y que no pasan la regla por un motivo
+**distinto** de «falta pagaré» (esos solo con pagaré faltante siguen en `sinPagare`; si además les falta el pagaré, entran aquí). Un aprobado nunca queda en
+ninguna lista: o está en `porDesembolsar`, o en `sinPagare`, o aquí, o ya tiene orden / desembolso. La reestructuración no genera orden y no entra.
+Misma fila que 3.1 más dos campos:
+```json
+[ { "idPrestamo": 1234, "operacion": "NOVACION", "monto": 5000.0, "valorLiquidar": 0.0, "neto": 0.0, "...": "igual que 3.1",
+    "codigosMotivo": ["NOVACION_NO_NOVABLE"],
+    "motivos": ["Novación que no se puede calcular: <texto de sustitución, tal cual>"] } ]
+```
+`codigosMotivo` (para lógica del FE): `NOVACION_NO_NOVABLE` (sustitución no pudo calcular; el texto va en `motivos`), `NETO_NO_POSITIVO`, y `SIN_PAGARE` si además
+falta el pagaré. `motivos` es la misma lista en texto legible, en el mismo orden. Es de solo lectura: un observado no se agrega a un desembolso hasta que se
+corrija la causa (por ejemplo, el original o el monto) y vuelva a salir en `porDesembolsar`. Una novación se clasifica `NOVACION` aunque sustitución falle antes de
+leer el producto (se decide por el nombre del producto); solo un producto claramente de reestructuración queda fuera.
+
 ### 3.3 `GET /rest/dsmb/listar?idEmpresa=&estado=&desde=&hasta=`
 Filtros opcionales; `desde` y `hasta` sobre la fecha de creación, ambas inclusive. Lista de **cabeceras** (§3.4), el más reciente primero.
 
