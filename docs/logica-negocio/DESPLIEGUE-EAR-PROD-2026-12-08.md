@@ -66,3 +66,15 @@ Armado por omen-saa-2-arb a pedido del líder. Es el primer EAR después de fusi
 - **De dónde sale:** saaBE `bd159dc0` (sin cambios de código respecto de prod-1208b) y saaFE `c7bd2df`.
 - **Qué trae:** «Aprobación desembolsos» pasa al menú Parametrización de créditos, junto a «Niveles de aprobación». Las pantallas de desembolso ya no cargan al entrar: tienen filtros y botón Buscar.
 - **Sin scripts.** Para volver atrás, `prod-1208b`.
+
+---
+
+# prod-1208d (2026-12-08, encima de prod-1208c)
+
+Armado por omen-saa-1-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1208d\SaaEAR.ear`, SHA-256 `845187f9214ac0d38d5a8f9d654b8c922949cac5457695f2176f9d31a130f4d2`. El zip para el servidor (`prod-1208d.zip`, EAR + LEEME) también está partido en `prod-1208d\partes` (3 partes).
+- **De dónde sale:** saaBE `e7e7f0f0` (origin/main), con `mvn clean package -DskipTests`. El FE es el mismo `SaaFE.war` de prod-1208c (saaFE `c7bd2df`, sin cambios). Se conservan el `application.xml` y los `assets` de prod-1208c.
+- **Qué trae:** el proceso «ejecutar novación pendiente» (`POST /SaaBE/rest/prst/ejecutarNovacionPendiente`), para regularizar las 17 novaciones de noviembre 2026 que se desembolsaron con entrega normal. Procedimiento: `crd/NOVACION-PENDIENTE.md`.
+- **Sin scripts ni propiedades.** Para volver atrás, `prod-1208c`.
+- **No verificado:** sin prueba contra la base ni en WildFly; se compiló, se armó y se verificó que el WAR trae `NovacionPendienteServiceImpl`.
