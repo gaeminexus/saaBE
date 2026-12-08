@@ -654,6 +654,11 @@ public class AporteServiceImpl implements AporteService {
         // distinguir entre las tres, la lógica de elegibilidad de arriba tiene que revisarse
         // también (hoy solo valida ACTIVO/ACTIVO_EN_MORA de entrada).
         entidad.setIdEstado(Long.valueOf(EstadoParticipeEntidad.JUBILADO_COMPLEMENTARIO));
+        // Fecha de jubilacion de la entidad (ENTDFCJB, la que lee la G44): la fecha explicita del proceso; sin ella, la de hoy, y solo si
+        // la entidad no tenia una (no se pisa una fecha ya cargada con la de hoy).
+        if (fecha != null || entidad.getFechaJubilacion() == null) {
+            entidad.setFechaJubilacion(fechaEfectiva);
+        }
         entidadService.saveSingle(entidad, usuario);
         resultado.setEstadoNuevo(Long.valueOf(EstadoParticipeEntidad.JUBILADO_COMPLEMENTARIO));
 

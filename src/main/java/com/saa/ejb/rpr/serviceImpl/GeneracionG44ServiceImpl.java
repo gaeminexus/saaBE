@@ -173,14 +173,15 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
             }
 
             // fechaJubilacion e imposicionesAcumuladas → buscar en HistoricoG44 por cédula
-            LocalDate fechaJubilacion = null;
+            // Fecha de jubilacion: primero la de la ENTIDAD (ENTDFCJB); si esta nula, el historico HM44; si tampoco, el relleno de abajo.
+            LocalDate fechaJubilacion = entidad.getFechaJubilacion();
             Long imposicionesAcumuladas = null;
             List<HistoricoG44> historicoList = historicoG44Service.selectByIdentificacion(entidad.getNumeroIdentificacion());
             if (historicoList != null && !historicoList.isEmpty()) {
                 HistoricoG44 hist = historicoList.get(0);
                 imposicionesAcumuladas = hist.getImposicionesAcumuladas();
                 
-                if (hist.getFechaJubilacion() != null) {
+                if (fechaJubilacion == null && hist.getFechaJubilacion() != null) {
                     String rawFecha = hist.getFechaJubilacion().trim();
                     // L-6: el parser se extrajo a parsearFechaJubilacion (mismo comportamiento) para que DatosFaltantesGServiceImpl lo use.
                     fechaJubilacion = parsearFechaJubilacion(hist.getFechaJubilacion(), FORMATOS_JUBILADOS);
@@ -321,10 +322,8 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
                 }
 
                 // Parsear fechaJubilacion
-                LocalDate fechaJubilacion = null;
-                if (hist.getFechaJubilacion() != null) {
-                    fechaJubilacion = parsearFechaJubilacion(hist.getFechaJubilacion(), FORMATOS_EXJUBILADOS);
-                }
+                // La fecha de la entidad manda; el ex-jubilado sin fecha en ENTD sigue con el historico (la entidad aqui ya existe).
+                LocalDate fechaJubilacion = fechaJubilacionDe(entidad.getFechaJubilacion(), hist.getFechaJubilacion(), FORMATOS_EXJUBILADOS);
 
                 // Regla fecha jubilacion nula:
                 // - Ejecución anterior a 01/01/2026 → omitir el registro
@@ -424,7 +423,7 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
      * Formatos de fecha de jubilación del histórico para los JUBILADOS vigentes (estado JUBILADO_COMPLEMENTARIO): 7, en este orden.
      * L-6: extraídos sin cambios; el primero que parsea gana.
      */
-    static final java.time.format.DateTimeFormatter[] FORMATOS_JUBILADOS = {
+    public static final java.time.format.DateTimeFormatter[] FORMATOS_JUBILADOS = {
         java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd"),
         java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"),
         java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"),
@@ -445,12 +444,21 @@ public class GeneracionG44ServiceImpl implements GeneracionG44Service {
     };
 
     /**
+     * Prioridad de la fecha de jubilacion: la de la entidad (ENTDFCJB) si existe; si no, el texto del historico HM44 interpretado con
+     * los formatos dados; {@code null} si ninguna (el llamador decide el relleno 01/01/2026). La usan la G44 y DatosFaltantesG.
+     */
+    public static LocalDate fechaJubilacionDe(LocalDate deLaEntidad, String textoHistorico, java.time.format.DateTimeFormatter[] formatos) {
+        if (deLaEntidad != null) return deLaEntidad;
+        return parsearFechaJubilacion(textoHistorico, formatos);
+    }
+
+    /**
      * Parsea la fecha de jubilación (texto libre del histórico) con la lista de formatos dada: recorta, prueba cada formato en orden y
      * devuelve el primero que parsea; {@code null} si el texto es nulo, vacío o ningún formato lo entiende. L-6: extraído de
      * {@code generar} sin cambiar su comportamiento; lo usa también {@code DatosFaltantesGServiceImpl} para saber cuándo la G44
      * pondría el relleno 01/01/2026.
      */
-    static LocalDate parsearFechaJubilacion(String texto, java.time.format.DateTimeFormatter[] formatos) {
+    public static LocalDate parsearFechaJubilacion(String texto, java.time.format.DateTimeFormatter[] formatos) {
         if (texto == null) return null;
         String rawFecha = texto.trim();
         for (java.time.format.DateTimeFormatter fmt : formatos) {

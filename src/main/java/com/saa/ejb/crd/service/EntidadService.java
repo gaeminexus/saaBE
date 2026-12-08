@@ -125,4 +125,11 @@ public interface EntidadService extends EntityService<Entidad>{
 	 */
 	Entidad cambiarEstadoManual(Long idEntidad, Long idEstado, String motivo, String usuario) throws Throwable;
 
+	/**
+	 * Llenado inicial de {@code ENTDFCJB} desde el historico RPR.HM44: por cada fila con fecha interpretable (los formatos de la G44)
+	 * busca la entidad por cedula y, SOLO si su fecha de jubilacion esta nula, la llena. Nunca pisa una fecha ya cargada.
+	 * Con {@code simular = true} no escribe (ni exige usuario); con false valida el usuario (U-2) antes de nada.
+	 */
+	com.saa.ejb.crd.service.dto.ResultadoPoblarFechaJubilacion poblarFechaJubilacionDesdeHistorico(String usuario, boolean simular) throws Throwable;
+
 }

@@ -181,7 +181,7 @@ public class DatosFaltantesGServiceImpl implements DatosFaltantesGService {
     }
 
     /**
-     * G44: la fecha viene del histórico por cédula. Jubilado vigente (estado JUBILADO_COMPLEMENTARIO en ENTD) usa la lista de 7
+     * G44: la fecha viene de la entidad (ENTDFCJB) y, si no la tiene, del histórico por cédula. Jubilado vigente (estado JUBILADO_COMPLEMENTARIO en ENTD) usa la lista de 7
      * formatos; los demás (ex-jubilados, incluidos los que no tienen ENTD), la de 6, como hace la G44. Nula, vacía o no parseable es
      * el caso en que la G44 pone el relleno 01/01/2026. Limitación: la G44 de un mes anterior a 2026 omite al sujeto sin fecha en vez de
      * rellenarlo, así que no hay fila CG44 y no se ve aquí.
@@ -194,9 +194,10 @@ public class DatosFaltantesGServiceImpl implements DatosFaltantesGService {
                 && ficha.getIdEstado().longValue() == EstadoParticipeEntidad.JUBILADO_COMPLEMENTARIO;
         java.time.format.DateTimeFormatter[] formatos = jubilado
                 ? GeneracionG44ServiceImpl.FORMATOS_JUBILADOS : GeneracionG44ServiceImpl.FORMATOS_EXJUBILADOS;
+        // Misma prioridad que la G44: la fecha de la entidad primero; sin ella, el historico HM44.
         List<HistoricoG44> historico = historicoG44Service.selectByIdentificacion(id);
         String texto = (historico != null && !historico.isEmpty()) ? historico.get(0).getFechaJubilacion() : null;
-        if (GeneracionG44ServiceImpl.parsearFechaJubilacion(texto, formatos) == null) {
+        if (GeneracionG44ServiceImpl.fechaJubilacionDe(ficha != null ? ficha.getFechaJubilacion() : null, texto, formatos) == null) {
             agrega(h, "G44", id, ficha, DatosFaltantesG.FECHA_JUBILACION);
         }
     }

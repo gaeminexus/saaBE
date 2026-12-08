@@ -496,6 +496,35 @@ public class EntidadRest {
         }
     }
 
+    /** Cuerpo de poblarFechaJubilacionDesdeHistorico: {@code simular} es true si no viene. */
+    public static class SolicitudPoblarFechaJubilacion {
+        public String usuario;
+        public Boolean simular;
+    }
+
+    /**
+     * Llena ENTD.ENTDFCJB desde el historico HM44 solo donde esta nula. Simula por defecto (no escribe). Devuelve contadores, sin cedulas.
+     */
+    @POST
+    @Path("/poblarFechaJubilacionDesdeHistorico")
+    @Consumes("application/json")
+    @Produces("application/json")
+    public Response poblarFechaJubilacionDesdeHistorico(SolicitudPoblarFechaJubilacion cuerpo) {
+        System.out.println("LLEGA AL SERVICIO POST - ENTD poblarFechaJubilacionDesdeHistorico");
+        try {
+            SolicitudPoblarFechaJubilacion c = cuerpo != null ? cuerpo : new SolicitudPoblarFechaJubilacion();
+            boolean simular = c.simular == null || c.simular.booleanValue();
+            return Response.ok(entidadService.poblarFechaJubilacionDesdeHistorico(c.usuario, simular)).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al poblar la fecha de jubilación: " + e.getMessage())
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
     /** Cuerpo de cambiarEstadoManual. */
     public static class CambioEstadoManual {
         public Long idEstado;

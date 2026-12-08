@@ -31,6 +31,9 @@ public class EntidadServiceImpl implements EntidadService {
     private EntidadDaoService entidadDaoService;
 
     @EJB
+    private com.saa.ejb.rpr.service.HistoricoG44Service historicoG44Service;
+
+    @EJB
     private com.saa.ejb.crd.dao.EstadoParticipeDaoService estadoParticipeDaoService;
 
     @EJB
@@ -72,6 +75,7 @@ public class EntidadServiceImpl implements EntidadService {
         System.out.println("Ingresa al metodo save de EntidadService");
         for (Entidad registro : lista) {
             ValidacionFichaParticipe.validar(registro);
+            conservarFechaJubilacion(registro);
             entidadDaoService.save(registro, registro.getCodigo());
         }
     }
@@ -96,6 +100,7 @@ public class EntidadServiceImpl implements EntidadService {
     public Entidad saveSingle(Entidad entidad) throws Throwable {
         System.out.println("saveSingle - Entidad");
         ValidacionFichaParticipe.validar(entidad);
+        conservarFechaJubilacion(entidad);
         if(entidad.getCodigo() == null){
         	// La entidad nace pendiente de ser reportada en el G41.
         	// Antes se usaba el rubro genérico Estado.ACTIVO (1), que no
@@ -271,6 +276,10 @@ public class EntidadServiceImpl implements EntidadService {
 			throw new IncomeException(error);
 		}
 		entidad.setIdEstado(idEstado);
+		// Un destino de jubilado (3, 6, 7) sin fecha de jubilacion: se pone la fecha de hoy (el cambio manual no trae otra). No pisa una existente.
+		if (esEstadoJubilado(idEstado) && entidad.getFechaJubilacion() == null) {
+			entidad.setFechaJubilacion(java.time.LocalDate.now());
+		}
 		entidad = saveSingle(entidad, usuario);
 		// Bitacora sin tabla nueva: un comentario del partícipe (CMNT) con el motivo, el usuario, la fecha y el cambio.
 		com.saa.model.crd.Comentario bitacora = new com.saa.model.crd.Comentario();
@@ -285,6 +294,73 @@ public class EntidadServiceImpl implements EntidadService {
 		bitacora.setEstado(1L);
 		comentarioDaoService.save(bitacora, null);
 		return entidad;
+	}
+
+	/**
+	 * Un guardado que no trae la fecha de jubilacion (hay pantallas que guardan la entidad sin ese campo) no borra la que ya esta:
+	 * si la entrante es nula y la guardada no, se conserva la guardada.
+	 */
+	private void conservarFechaJubilacion(Entidad entrante) throws Throwable {
+		if (entrante == null || entrante.getCodigo() == null || entrante.getFechaJubilacion() != null) {
+			return;
+		}
+		Entidad guardada = entidadDaoService.find(new Entidad(), entrante.getCodigo());
+		if (guardada != null && guardada.getFechaJubilacion() != null) {
+			entrante.setFechaJubilacion(guardada.getFechaJubilacion());
+		}
+	}
+
+	/** Los tres estados de jubilado del rubro: 3 complementario, 6 aportante y 7 pasivo. */
+	static boolean esEstadoJubilado(Long idEstado) {
+		return idEstado != null && (idEstado.longValue() == EstadoParticipeEntidad.JUBILADO_COMPLEMENTARIO
+			|| idEstado.longValue() == EstadoParticipeEntidad.JUBILADO_APORTANTE
+			|| idEstado.longValue() == EstadoParticipeEntidad.JUBILADO_PASIVO);
+	}
+
+	@Override
+	public com.saa.ejb.crd.service.dto.ResultadoPoblarFechaJubilacion poblarFechaJubilacionDesdeHistorico(String usuario, boolean simular) throws Throwable {
+		System.out.println("poblarFechaJubilacionDesdeHistorico - simular: " + simular);
+		if (!simular) {
+			usuario = usuarioValidacionService.validar(usuario);
+		}
+		com.saa.ejb.crd.service.dto.ResultadoPoblarFechaJubilacion r = new com.saa.ejb.crd.service.dto.ResultadoPoblarFechaJubilacion();
+		r.setSimulado(simular);
+		List<com.saa.model.rpr.HistoricoG44> filas = historicoG44Service.selectAll("HistoricoG44");
+		if (filas == null) {
+			return r;
+		}
+		List<String> noInterpretables = new ArrayList<>();
+		for (com.saa.model.rpr.HistoricoG44 fila : filas) {
+			r.setFilasHistorico(r.getFilasHistorico() + 1);
+			String cedula = fila.getIdentificacion() != null ? fila.getIdentificacion().trim() : null;
+			java.time.LocalDate fecha = com.saa.ejb.rpr.serviceImpl.GeneracionG44ServiceImpl.parsearFechaJubilacion(
+				fila.getFechaJubilacion(), com.saa.ejb.rpr.serviceImpl.GeneracionG44ServiceImpl.FORMATOS_JUBILADOS);
+			if (fecha == null) {
+				r.setNoInterpretables(r.getNoInterpretables() + 1);
+				noInterpretables.add(cedula);
+				continue;
+			}
+			r.setInterpretadas(r.getInterpretadas() + 1);
+			Entidad entidad = cedula == null ? null : entidadDaoService.selectByNumeroIdentificacion(cedula);
+			if (entidad == null) {
+				r.setSinEntidad(r.getSinEntidad() + 1);
+			} else if (entidad.getFechaJubilacion() != null) {
+				r.setYaTenianFecha(r.getYaTenianFecha() + 1);
+			} else {
+				r.setLlenadas(r.getLlenadas() + 1);
+				if (!simular) {
+					entidad.setFechaJubilacion(fecha);
+					entidadDaoService.save(entidad, entidad.getCodigo());
+				}
+			}
+		}
+		if (!noInterpretables.isEmpty()) {
+			// Las cedulas solo van al log del servidor, nunca a la respuesta.
+			System.out.println("poblarFechaJubilacionDesdeHistorico - fechas no interpretables (" + noInterpretables.size() + "): " + noInterpretables);
+		}
+		System.out.println("poblarFechaJubilacionDesdeHistorico - filas " + r.getFilasHistorico() + ", llenadas " + r.getLlenadas()
+			+ ", ya tenian " + r.getYaTenianFecha() + ", sin entidad " + r.getSinEntidad() + ", no interpretables " + r.getNoInterpretables());
+		return r;
 	}
 
 	/** El nombre del estado en CRD.ESPR por su código alterno; vacío si no se encuentra. */

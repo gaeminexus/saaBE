@@ -1,6 +1,7 @@
 package com.saa.model.crd;
 
 import java.io.Serializable;
+import java.time.LocalDate;
 
 import jakarta.persistence.Basic;
 import jakarta.persistence.Column;
@@ -200,10 +201,21 @@ public class Entidad implements Serializable {
     @JoinColumn(name = "ESCVCDGO", referencedColumnName = "ESCVCDGO")
     private EstadoCivil estadoCivil;
 
+    /**
+     * Fecha de jubilación (ENTDFCJB, DATE, nula). La lee la G44 antes que el histórico RPR.HM44; la llena una vez
+     * {@code POST /entd/poblarFechaJubilacionDesdeHistorico} y la actualiza el proceso de jubilar. Script 457.
+     */
+    @Basic
+    @Column(name = "ENTDFCJB")
+    private LocalDate fechaJubilacion;
+
 
     // ============================================================
     // GETTERS Y SETTERS
     // ============================================================
+
+    public LocalDate getFechaJubilacion() { return fechaJubilacion; }
+    public void setFechaJubilacion(LocalDate fechaJubilacion) { this.fechaJubilacion = fechaJubilacion; }
 
     public Long getCodigo() { return codigo; }
     public void setCodigo(Long codigo) { this.codigo = codigo; }
