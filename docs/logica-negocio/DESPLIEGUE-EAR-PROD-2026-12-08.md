@@ -131,3 +131,18 @@ Armado por omen-saa-1-arb a pedido del líder.
 - **Qué trae:** pantalla de pruebas de Security Data, pasos 10 a 12: `storeSignatureWithDelegate` (devuelve el `referenceCode`), `revokeDelegate` (ruta y cuerpo editables, el cuerpo exacto no está documentado) y `findSignatureReferences`. La clave del P12 no se guarda, no se registra y sale enmascarada. Contrato en `crd/API-PRUEBAS-SECURITY-DATA.md`.
 - **Sin scripts.** Requiere `saa.firma.securitydata.pruebas=true` para usar la pantalla. Vuelta atrás: prod-1208g.
 - **No verificado:** sin prueba contra Security Data real, WildFly ni navegador.
+
+---
+
+# prod-1208i (2026-12-08, encima de prod-1208h)
+
+Armado por omen-saa-1-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1208i\SaaEAR.ear`, SHA-256 `3835805564986619d98368ca2cd90caa3cf918caff65673945007bd7c9654f59`. Zip (EAR + LEEME) partido en `prod-1208i\partes` (3 partes).
+- **De dónde sale:** saaBE `7ef9d860` y saaFE `2ea7c9a` (origin/main).
+- **Qué trae:**
+  - «Descargar paquete» (Reportes Super Bancos) por http: SHA-1 en TypeScript puro (`shared/utils/hash.util.ts`); `crypto.subtle` no existe fuera de contexto seguro y fallaba con «reading 'digest'».
+  - Adjuntos de novedades (cuatro diálogos `cnt`): el SHA-256 se guarda también por http (antes quedaba en null sin aviso).
+  - COMPARATIVO: regla de diciembre D-214/D-215 (`ReglaB17Diciembre.aplicarAColumna`) en toda columna con corte 31-dic: 5 − 4 a 3403/3404, fila «5-4» en 0, H, I, totales 34 y 3 y controles recalculados; si 3403/3404 ya traen otro valor no se aplica y queda advertencia. En los controles de 3 y 34, 3404 resta (34 = 3403 − 3404).
+- **Sin scripts ni propiedades.** Vuelta atrás: prod-1208h.
+- **No verificado:** sin prueba en WildFly ni navegador; el COMPARATIVO de enero 2026 contra el entregado lo valida el líder.
