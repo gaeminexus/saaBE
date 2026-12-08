@@ -57,3 +57,12 @@ Armado por omen-saa-2-arb a pedido del líder. Es el primer EAR después de fusi
   - la pestaña **Desembolsos → Observados** (`GET /dsmb/observados`): los aprobados que no se pueden desembolsar, con su motivo, por ejemplo la novación 8652 con el original en mora; y un aviso en «Por desembolsar»;
   - el **acta de desembolso** con tres firmas fijas («Armó», «Aprobación Crédito», «Aprobación Gerencia»), sin usuarios, y el estado legible en el encabezado.
 - **Sin scripts.** Se despliega encima de prod-1208; para volver atrás, `prod-1208`.
+
+---
+
+# prod-1208c (2026-12-08, encima de prod-1208b)
+
+- `F:\ears\asoprep\prod-1208c\SaaEAR.ear`, SHA-256 `d4a1ee612b08e4c7aff105c599fb28edbeec591c312836db9986bd5d6f82ad59`. Hay una copia partida en `prod-1208c\partes` (3 partes).
+- **De dónde sale:** saaBE `bd159dc0` (sin cambios de código respecto de prod-1208b) y saaFE `c7bd2df`.
+- **Qué trae:** «Aprobación desembolsos» pasa al menú Parametrización de créditos, junto a «Niveles de aprobación». Las pantallas de desembolso ya no cargan al entrar: tienen filtros y botón Buscar.
+- **Sin scripts.** Para volver atrás, `prod-1208b`.
