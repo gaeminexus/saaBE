@@ -142,6 +142,12 @@ public class GeneracionG49ServiceImpl implements GeneracionG49Service {
         contador += procesarGrupo3(detalle, mes, anio, fechaCancelacion, operacionesInsertadas);
 
         // -------------------------------------------------------
+        // GRUPO 4: el anterior de cada novación de la G47 de esta ejecución se cancela con otra operación (forma O)
+        //          en el mismo mes, esté o no en la G48. Los que ya entraron por los grupos 1-3 no se repiten.
+        // -------------------------------------------------------
+        contador += procesarGrupo4Novaciones(detalle, fechaCancelacion, operacionesInsertadas);
+
+        // -------------------------------------------------------
         // ELIMINAR del G48 actual TODAS las operaciones insertadas en G49
         // (grupos 1, 2 y 3) para que no aparezcan en ambos reportes.
         // -------------------------------------------------------
@@ -287,6 +293,38 @@ public class GeneracionG49ServiceImpl implements GeneracionG49Service {
             e.printStackTrace();
         }
         System.out.println("G49 Grupo 3 insertados: " + contador);
+        return contador;
+    }
+
+    /**
+     * Grupo 4: cada operación anterior de la G47 de la misma ejecución tiene que salir en la G49 del mes con forma O y la
+     * fecha del nuevo préstamo (la lleva {@code cancelacionesReales}). Sin G47 en la ejecución no hace nada.
+     */
+    private long procesarGrupo4Novaciones(DetalleEjecucionReporte detalle, LocalDate fechaCancelacion, Set<String> operacionesInsertadas) {
+        long contador = 0L;
+        try {
+            DetalleEjecucionReporte ejrdG47 = ejrdService.selectByEjecucionYTipo(detalle.getEjecucionReporte().getCodigo(), "G47");
+            if (ejrdG47 == null) return 0L;
+            for (Object[] f : cg49DaoService.selectAnterioresDeNovacion(ejrdG47.getCodigo())) {
+                String numOp = f[0] != null ? f[0].toString().trim() : null;
+                if (numOp == null || numOp.isEmpty() || operacionesInsertadas.contains(numOp)) continue;
+                CancelacionG49 g49 = new CancelacionG49();
+                g49.setTipoIdentificacion(f[1] != null ? f[1].toString() : "C");
+                g49.setIdentificacion(f[2] != null ? f[2].toString() : null);
+                g49.setNumeroOperacion(numOp);
+                g49.setFechaCancelacion(fechaReal(numOp, fechaCancelacion));
+                g49.setFormaCancelacion("O");
+                g49.setDetalleEjecucion(detalle);
+                cg49DaoService.save(g49, null);
+                operacionesInsertadas.add(numOp);
+                contador++;
+                System.out.println("G49 Grupo 4 (anterior de novacion G47) INSERT op: " + numOp);
+            }
+        } catch (Throwable e) {
+            System.out.println("G49 ERROR grupo4: " + e.getMessage());
+            e.printStackTrace();
+        }
+        System.out.println("G49 Grupo 4 insertados: " + contador);
         return contador;
     }
 

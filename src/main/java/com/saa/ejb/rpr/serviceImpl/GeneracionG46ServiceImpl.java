@@ -30,7 +30,7 @@ public class GeneracionG46ServiceImpl implements GeneracionG46Service {
     @EJB private com.saa.ejb.rpr.dao.CatalogoGeograficoDaoService geografia;
 
     /** EstadoPrestamo: 0 raíz, 1 generado, 6 pendiente, 7 rechazado, 12 anulado, 14 aprobado sin desembolsar (ModoCorteCartera.ESTADOS_FUERA_DE_CARTERA). */
-    static final java.util.Set<Long> ESTADOS_NO_CONCEDIDOS = java.util.Set.of(0L, 1L, 6L, 7L, 12L, 14L);
+    static final java.util.Set<Long> ESTADOS_NO_CONCEDIDOS = com.saa.ejb.rpr.util.NovacionEjecutada.ESTADOS_NO_CONCEDIDOS;
 
     @Override
     public long generar(DetalleEjecucionReporte detalle) throws Throwable {
@@ -115,7 +115,10 @@ public class GeneracionG46ServiceImpl implements GeneracionG46Service {
             // por vencer entre la 1301/1305/1309 y la 1303/1307/1311; con «N» fijo descuadraría el B17 (caso 70632, D-155).
             boolean reestructurado = prestamo.getProducto() != null && prestamo.getProducto().getNombre() != null
                     && prestamo.getProducto().getNombre().toUpperCase().contains("RESTRUCTURADO");
-            g46.setEstadoOperacion(reestructurado ? "E" : "N");
+            // Novaciones (G de la Super): «E» reestructurada (producto RESTRUCTURADO, como hasta ahora); «V» novación ejecutada
+            // (NovacionEjecutada: PRSTESNV = 1, PRSTPROR no nulo y concedida); «N» todo lo demás. «F» (refinanciada) no se usa:
+            // el SAA no tiene refinanciaciones. El nombre del producto NO decide si es novación.
+            g46.setEstadoOperacion(reestructurado ? "E" : com.saa.ejb.rpr.util.NovacionEjecutada.esEjecutada(prestamo) ? "V" : "N");
             g46.setSituacionOperacion("N");
             g46.setPeriodicidadPago("ME");
             g46.setFrecuenciaRevision("365");
