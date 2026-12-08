@@ -372,6 +372,10 @@ public class AporteServiceImpl implements AporteService {
         if (valor <= 0.0) {
             throw new IncomeException(ERR_VALOR_INVALIDO + ": el valor del aporte debe ser mayor a cero");
         }
+        // Defensa en profundidad (validar de CBCR ya lo rechaza antes): sin devengo y con período son una cosa o la otra.
+        if (Boolean.TRUE.equals(solicitud.getSinDevengo()) && solicitud.getPeriodoDevengo() != null) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": un aporte sin devengo no lleva período de devengo");
+        }
 
         LocalDate fecha = solicitud.getFechaTransaccion() != null
             ? solicitud.getFechaTransaccion() : LocalDate.now();
@@ -402,8 +406,11 @@ public class AporteServiceImpl implements AporteService {
         aporte.setEstado((long) EstadoCuotaPrestamo.PAGADA);
         aporte.setIdAsoprep(null);
         aporte.setFechaTransaccion(fechaHora);
-        aporte.setPeriodoDevengo(solicitud.getPeriodoDevengo() != null
-            ? solicitud.getPeriodoDevengo().withDayOfMonth(1) : fecha.withDayOfMonth(1));
+        // Destino elegible del excedente (cobros CBCR): con sinDevengo = true el aporte queda SIN período (APRTPRDV NULL).
+        // Sin el flag, idéntico a siempre: el período pedido o, si no viene, el mes de la fecha.
+        aporte.setPeriodoDevengo(Boolean.TRUE.equals(solicitud.getSinDevengo()) ? null
+            : (solicitud.getPeriodoDevengo() != null
+                ? solicitud.getPeriodoDevengo().withDayOfMonth(1) : fecha.withDayOfMonth(1)));
         aporte.setTipoMovimiento((long) CrdTipoMovimientoAporte.AJUSTE_MANUAL);
         aporte.setGlosa(glosa);
         aporte.setUsuarioRegistro(solicitud.getUsuario());
@@ -466,6 +473,10 @@ public class AporteServiceImpl implements AporteService {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": el aporte " + idAporte
                 + " ya es una fila de reverso (valor negativo); no se puede reversar de nuevo");
         }
+        // N-6 (c): un aporte ya reversado (marcado APRTIDST = 0) no se reversa dos veces.
+        if (original.getEstado() != null && original.getEstado() == 0L) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": el aporte " + idAporte + " ya fue reversado");
+        }
         // C17: si el aporte original es de un mes cerrado para cartera, su contabilidad también tiene que estar
         // cerrada, y el reverso va al primer período abierto (la fecha que devuelve validarAnulacionCartera).
         // C45 (auditoría §2.6): antes el reverso se fechaba SIEMPRE hoy; al re-procesar un mes pasado caía en el mes
@@ -503,7 +514,9 @@ public class AporteServiceImpl implements AporteService {
                 + " devolución, el cruce o el pago que lo consumió.");
         }
 
-        String glosa = truncarPorBytes("REVERSO APORTE " + idAporte + " - " + motivo.trim(), MAX_BYTES_GLOSA);
+        // N-6 (c): la glosa lleva la marca de AporteVigenteSql («reverso APRT <id>») para que el par original + contra salga de las lecturas de aportes vigentes (G42, CPRM, C53),
+        // igual que el par que deja el reproceso de carga Petro. Va al principio para sobrevivir al recorte de bytes.
+        String glosa = truncarPorBytes("REVERSO APORTE " + idAporte + " (" + com.saa.ejb.crd.daoImpl.AporteVigenteSql.MARCA_GLOSA_CONTRA + idAporte + ") - " + motivo.trim(), MAX_BYTES_GLOSA);
         LocalDateTime ahora = LocalDateTime.now();
 
         Aporte reverso = new Aporte();
@@ -537,6 +550,10 @@ public class AporteServiceImpl implements AporteService {
         pagoReverso.setEstado(1L);
         pagoReverso.setPagoPrestamo(null);
         pagoAporteDaoService.save(pagoReverso, null);
+
+        // N-6 (c): el original queda marcado «reversado» (APRTIDST = 0), como el par del reproceso Petro; antes quedaba vivo con su contra aparte y el C53 lo veia sin asiento.
+        original.setEstado(0L);
+        aporteDaoService.save(original, original.getCodigo());
 
         System.out.println("  ↩️ Aporte " + idAporte + " reversado con APRT " + reverso.getCodigo()
             + " (valor -$" + valorOriginal + ")");

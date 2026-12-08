@@ -1,0 +1,5 @@
+# Enciende saa.crd.pagareAntesDeDesembolso (sql/447): Tesoreria no paga la orden de desembolso de un prestamo sin la firma del pagare registrada en Credito.
+# Requisito: el script crd/sql/447 ya corrido y el EAR desplegado. Ejecutar: jboss-cli.bat --connect --file=config/cli/pagare-antes-de-desembolso-encender.cli
+# Control: /system-property=saa.crd.pagareAntesDeDesembolso:read-resource  (esperado value=true). Solo esta propiedad: no listar todas.
+/system-property=saa.crd.pagareAntesDeDesembolso:add(value=true)
+/system-property=saa.crd.pagareAntesDeDesembolso:read-resource

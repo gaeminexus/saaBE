@@ -274,6 +274,12 @@ public interface CrdLineaAsiento {
 
 	// ── Cuadre ──────────────────────────────────────────────────────────────
 
+	/** Plantilla 21: cuenta por cobrar a los herederos del partícipe fallecido (el faltante que el desgravamen y la cuenta individual no cubren). Sin cuenta hasta que la dé el contador (semilla 434). */
+	public static final int CUENTA_POR_COBRAR_HEREDEROS = 89;
+
+	/** Plantilla 21: gasto por castigo de la cuenta por cobrar a los herederos (decisión escrita). Sin cuenta hasta que la dé el contador (semilla 434). */
+	public static final int GASTO_CASTIGO_CUENTA_POR_COBRAR_HEREDEROS = 92;
+
 	/**
 	 * Línea contra la que se ajusta la diferencia de centavos por redondeo, como hace RHH.
 	 * En la apertura y el neteo es la línea de préstamos; en el devengo, la de ingreso
@@ -295,8 +301,11 @@ public interface CrdLineaAsiento {
 
 	/**
 	 * Devolución al partícipe del sobrante de un descuento Petro/ARCH (B8, DSSB destino 3), plantilla 21. Pasivo
-	 * «socios por pagar», hoy {@code 2.3.90.90.10}. La puente contraria es el aux1 3 (dinero entrado por aportes) o el
-	 * aux1 4 (por préstamos). Semilla en {@code crd/sql/357}.
+	 * «devolución por cobro en exceso a partícipes», hoy {@code 2.3.01.15.04} (D-151; antes apuntaba a
+	 * {@code 2.3.90.90.10}). La puente contraria es el aux1 3 (dinero entrado por aportes) o el aux1 4 (por préstamos).
+	 * Semilla en {@code crd/sql/357}; repuntada a la cuenta actual por D-151. La usan el destino del sobrante (DSSB 3) y la
+	 * devolución de D18 (descuento indebido y pago de más). Las líneas 62 y 63 que D18 sembró en {@code crd/sql/423} (nunca
+	 * corrido) se retiraron: ambas marcas devuelven por la 61.
 	 */
 	public static final int DEVOLUCION_DESCUENTO_PARTICIPE = 61;
 
@@ -324,4 +333,22 @@ public interface CrdLineaAsiento {
 		}
 	}
 
+
+	/**
+	 * E04 (P3-e1): el mapa UNICO tipo de aporte -> linea de la plantilla 21 para el CRUCE contra un prestamo (acuerdos, precancelaciones y abonos con aportes): el de
+	 * {@link #aux1ParaTipoAporte(Long)} (Petro: 11, 9, 2, 23, 22, 21, 12 -> 56, 24 -> 57) mas los patronales 13 -> {@link #APORTES_PATRONALES_JUBILACION} y
+	 * 14 -> {@link #APORTES_PATRONALES_CESANTIA}. {@code null} si el tipo no tiene linea. Lo usa el cruce con {@code saa.aportes.cruceMapaUnico}.
+	 */
+	public static Integer aux1ParaTipoAporteCruce(Long idTipoAporte) {
+		if (idTipoAporte == null) {
+			return null;
+		}
+		switch (idTipoAporte.intValue()) {
+		case 13: return APORTES_PATRONALES_JUBILACION;
+		case 14: return APORTES_PATRONALES_CESANTIA;
+		default: return aux1ParaTipoAporte(idTipoAporte);
+		}
+	}
+
 }
+

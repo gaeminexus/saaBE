@@ -318,7 +318,12 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                         : detectarDiferencias(doc, valorSinImpuestos, iva, importeTotal,
                                 fechaAutorizacion, fechaEmision);
 
-                if (diferencias.isEmpty()) {
+                if (doc.getEstadoDocumento() != null && doc.getEstadoDocumento() == EstadoDocumentoCxp.NO_ACEPTADO) {
+                    // Lote #21: el fondo ya decidio no hacerse cargo: una nueva carga no cambia su estado ni genera novedad.
+                    duplicados++;
+                    resultadoLinea = (long) ResultadoCargaTxt.DUPLICADO;
+                    observacionLinea = "Documento marcado como no aceptado por el fondo: sin cambios.";
+                } else if (diferencias.isEmpty()) {
                     duplicados++;
                     resultadoLinea = (long) ResultadoCargaTxt.DUPLICADO;
                     observacionLinea = "Documento ya existía sin diferencias.";
@@ -432,6 +437,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         // ── Validar que el XML corresponde al documento esperado ──
         List<Map<String, Object>> errores = validarXmlContraDocumento(contenidoXml, doc);
@@ -595,6 +601,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         // Usuario real que dispara el registro: es el que queda en el asiento y en las aplicaciones.
         // Se resuelve ANTES de cambiar nada: sin idUsuario válido no se registra (nunca "SISTEMA").
@@ -684,6 +691,8 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 doc.setObservacion("Sustento tributario (codSustento) sin resolver: "
                         + resultadoBD.get("advertenciaSustentoTributario"));
             }
+            // P3-e2 G04: el aviso de los valores de terceros se CONCATENA, sin pisar el del sustento.
+            doc.setObservacion(observacionConAvisoTerceros(doc.getObservacion(), resultadoBD.get("advertenciaValoresTerceros")));
             documentoCxpDaoService.save(doc, doc.getId());
 
             // ── Generar asiento contable (CXP) ────────────────────────────────
@@ -703,6 +712,9 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             // que el contenedor hace después de que el método retorna. Lo que el
             // usuario tiene que ver es `e`, no un fallo del marcado.
             try {
+                // N-8 (b): un rechazo por centro de costo NO deja el documento en ERROR: se revierte todo y el documento sigue XML_CARGADO,
+                // para que el usuario lo reintente eligiendo el centro.
+                if (!com.saa.ejb.cnt.util.CentroCostoException.esDe(e))
                 marcadoErrorDocumentoService.marcarError(idDocumentoCxp,
                         "Error al registrar en BD: " + e.getMessage());
             } catch (Throwable t) {
@@ -900,6 +912,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         // Usuario real que dispara el registro: es el que queda en el asiento y en las aplicaciones.
         // Se resuelve ANTES de cambiar nada: sin idUsuario válido no se registra (nunca "SISTEMA").
@@ -972,6 +985,8 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 doc.setObservacion("Sustento tributario (codSustento) sin resolver: "
                         + resultado.get("advertenciaSustentoTributario"));
             }
+            // P3-e2 G04: el aviso de los valores de terceros se CONCATENA (despues del borrado de la observacion previa), sin pisar el del sustento.
+            doc.setObservacion(observacionConAvisoTerceros(doc.getObservacion(), resultado.get("advertenciaValoresTerceros")));
             documentoCxpDaoService.save(doc, doc.getId());
 
             // ── Generar asiento contable (CXP) ────────────────────────────────
@@ -991,6 +1006,9 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             // que el contenedor hace después de que el método retorna. Lo que el
             // usuario tiene que ver es `e`, no un fallo del marcado.
             try {
+                // N-8 (b): un rechazo por centro de costo NO deja el documento en ERROR: se revierte todo y el documento sigue XML_CARGADO,
+                // para que el usuario lo reintente eligiendo el centro.
+                if (!com.saa.ejb.cnt.util.CentroCostoException.esDe(e))
                 marcadoErrorDocumentoService.marcarError(idDocumentoCxp,
                         "Error al registrar en BD: " + e.getMessage());
             } catch (Throwable t) {
@@ -1023,6 +1041,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         if (doc.getEstadoDocumento() == null || doc.getEstadoDocumento() != ESTADO_XML_CARGADO)
             throw new Exception("El documento debe tener estado XML_CARGADO (2). Estado actual: "
@@ -1061,6 +1080,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         if (doc.getEstadoDocumento() == null || doc.getEstadoDocumento() != ESTADO_XML_CARGADO)
             throw new Exception("El documento debe tener estado XML_CARGADO (2). Estado actual: "
@@ -1316,6 +1336,97 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         resultado.put("estadoDocumento", doc.getEstadoDocumento());
         resultado.put("asiento", asiento != null ? asiento.getNumeroAlterno() : null);
         resultado.put("mensaje", "Documento recontabilizado correctamente.");
+        return resultado;
+    }
+
+    /** Lote #21: ningun camino de registro acepta un documento «No aceptado»: hay que revertir la marca primero. */
+    private void exigirNoNoAceptado(DocumentoCxp doc) {
+        if (doc != null && doc.getEstadoDocumento() != null && doc.getEstadoDocumento() == EstadoDocumentoCxp.NO_ACEPTADO) {
+            throw new com.saa.basico.util.IncomeException("NO_ACEPTADO: el documento " + doc.getId() + " esta marcado como no aceptado por el fondo"
+                    + (doc.getMotivoNoAceptado() != null ? " (" + doc.getMotivoNoAceptado() + ")" : "") + ". Revierta la marca antes de procesarlo.");
+        }
+    }
+
+    @Override
+    public Map<String, Object> noAceptarDocumentos(List<Long> ids, String motivo, Long idUsuario) throws Throwable {
+        // U-3: lo primero, el usuario existe; sin usuario valido no se hace nada.
+        nombreUsuarioObligatorio(idUsuario);
+        System.out.println("=== noAceptarDocumentos ids=" + ids + " idUsuario=" + idUsuario);
+        if (ids == null || ids.isEmpty()) {
+            throw new com.saa.basico.util.IncomeException("Indique al menos un documento.");
+        }
+        String motivoValido;
+        try {
+            motivoValido = com.saa.ejb.cxp.service.ReglaDocumentoNoAceptado.motivoValido(motivo);
+        } catch (IllegalArgumentException e) {
+            throw new com.saa.basico.util.IncomeException(e.getMessage());
+        }
+        Usuario usuario = em.find(Usuario.class, idUsuario);
+        List<Long> marcados = new ArrayList<Long>();
+        List<Map<String, Object>> omitidos = new ArrayList<Map<String, Object>>();
+        for (Long id : ids) {
+            String razon = null;
+            DocumentoCxp doc = null;
+            try {
+                doc = documentoCxpDaoService.selectById(id, NombreEntidadesCompra.DOCUMENTO_CXP);
+            } catch (jakarta.persistence.NoResultException e) {
+                razon = "Documento no encontrado.";
+            }
+            if (doc != null) {
+                Long estado = doc.getEstadoDocumento();
+                if (!com.saa.ejb.cxp.service.ReglaDocumentoNoAceptado.puedeNoAceptarse(estado)) {
+                    razon = estado != null && estado == EstadoDocumentoCxp.NO_ACEPTADO ? "Ya esta marcado como no aceptado."
+                            : "Solo se puede marcar un documento no registrado (estados 1, 2, 4, 5 y 6); este esta en el estado " + estado + ".";
+                } else if (doc.getIdDocumentoBD() != null && tieneRegistroVigente(id)) {
+                    razon = "Tiene un registro vigente en las tablas destino: no se puede marcar como no aceptado.";
+                } else {
+                    doc.setEstadoAnteriorNoAceptado(estado);
+                    doc.setEstadoDocumento(EstadoDocumentoCxp.NO_ACEPTADO);
+                    doc.setMotivoNoAceptado(motivoValido);
+                    doc.setFechaNoAceptado(LocalDateTime.now());
+                    doc.setUsuarioNoAceptado(usuario);
+                    doc.setFechaReversionNoAceptado(null);
+                    doc.setUsuarioReversionNoAceptado(null);
+                    documentoCxpDaoService.save(doc, doc.getId());
+                    marcados.add(id);
+                }
+            }
+            if (razon != null) {
+                Map<String, Object> o = new HashMap<String, Object>();
+                o.put("idDocumentoCxp", id);
+                o.put("motivo", razon);
+                omitidos.add(o);
+            }
+        }
+        Map<String, Object> resultado = new HashMap<String, Object>();
+        resultado.put("exito", !marcados.isEmpty());
+        resultado.put("marcados", marcados);
+        resultado.put("omitidos", omitidos);
+        resultado.put("mensaje", marcados.size() + " documento(s) marcado(s) como no aceptado(s)" + (omitidos.isEmpty() ? "." : "; " + omitidos.size() + " omitido(s)."));
+        return resultado;
+    }
+
+    @Override
+    public Map<String, Object> revertirNoAceptado(Long idDocumentoCxp, Long idUsuario) throws Throwable {
+        nombreUsuarioObligatorio(idUsuario);
+        System.out.println("=== revertirNoAceptado idDocumentoCxp=" + idDocumentoCxp + " idUsuario=" + idUsuario);
+        DocumentoCxp doc = documentoCxpDaoService.selectById(idDocumentoCxp, NombreEntidadesCompra.DOCUMENTO_CXP);
+        if (doc == null) {
+            throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        }
+        if (doc.getEstadoDocumento() == null || doc.getEstadoDocumento() != EstadoDocumentoCxp.NO_ACEPTADO) {
+            throw new com.saa.basico.util.IncomeException("El documento no esta marcado como no aceptado (estado " + doc.getEstadoDocumento() + ").");
+        }
+        long vuelveA = com.saa.ejb.cxp.service.ReglaDocumentoNoAceptado.estadoAlRevertir(doc.getEstadoAnteriorNoAceptado());
+        doc.setEstadoDocumento(vuelveA);
+        doc.setFechaReversionNoAceptado(LocalDateTime.now());
+        doc.setUsuarioReversionNoAceptado(em.find(Usuario.class, idUsuario));
+        documentoCxpDaoService.save(doc, doc.getId());
+        Map<String, Object> resultado = new HashMap<String, Object>();
+        resultado.put("exito", true);
+        resultado.put("idDocumentoCxp", idDocumentoCxp);
+        resultado.put("estadoDocumento", vuelveA);
+        resultado.put("mensaje", "Se revirtio la marca «No aceptada»: el documento vuelve al estado " + vuelveA + ".");
         return resultado;
     }
 
@@ -1601,6 +1712,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         Empresa empresa = em.find(Empresa.class, idEmpresa);
 
@@ -2027,7 +2139,11 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         // GrupoProductoPago y calcula el HABER como la suma de los DEBE,
         // de modo que el asiento sigue cuadrando solo).
         String observacionTerceros = null;
-        List<Object[]> valoresTerceros = leerValoresTerceros(xmlDoc);
+        List<String> avisosTerceros = new ArrayList<>();
+        List<Object[]> valoresTerceros = leerValoresTerceros(xmlDoc, avisosTerceros);
+        if (!valoresTerceros.isEmpty() && productosDetalle.isEmpty()) {
+            avisosTerceros.add(avisoTercerosSinDetalle(valoresTerceros.size()));
+        }
         if (!valoresTerceros.isEmpty() && !productosDetalle.isEmpty()) {
 
             Long idProductoBase = productosDetalle.get(0).getId();
@@ -2124,6 +2240,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         r.put("productosPendientes", new ArrayList<>());
         r.put("pendienteClasificacion", false);
         if (observacionTerceros != null) r.put("valoresTerceros", observacionTerceros);
+        if (!avisosTerceros.isEmpty()) r.put("advertenciaValoresTerceros", String.join(" ", avisosTerceros));
         anotarAvisoSustento(r, com.saa.ejb.cxp.service.SustentoTributarioService.FACTURA, factura.getId());
         if (sustentoPendiente) {
             r.put("sustentoTributarioPendiente", true);
@@ -2274,6 +2391,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         System.out.println("marcarReembolso idDocumentoCxp=" + idDocumentoCxp + " esReembolso=" + esReembolso);
         DocumentoCxp doc = documentoCxpDaoService.selectById(idDocumentoCxp, NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null) throw new com.saa.basico.util.IncomeException("DocumentoCxp no encontrado: " + idDocumentoCxp);
+        exigirNoNoAceptado(doc);
 
         Map<String, Object> resultado = new java.util.HashMap<>();
 
@@ -3907,6 +4025,10 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
 
         System.out.println("Revirtiendo tipo=" + tipo + " idDoc=" + idDocBD);
 
+        // ── Filas que sobreviven y apuntan al documento ────────────────────────
+        // Va ANTES de cualquier escritura: lo que no se puede borrar se dice con un mensaje y no con un ORA-02292.
+        validarSinHistorialQueImpideBorrar(tipo, idDocBD);
+
         // ── Eliminar las aplicaciones de pago que generó este documento ────────
         // Se hace ANTES de borrar el documento para no chocar con las FK. El
         // servicio marca la aplicación como reversada (para que el trigger
@@ -3928,6 +4050,15 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                         + " pago(s) o abono(s) aplicados. Reverse primero esos pagos "
                         + "(retenciones, notas, anticipos o transferencias) antes de revertir "
                         + "el documento.");
+            }
+
+            // Las reversadas siguen en PGS.APLP apuntando a la factura (son historial, pueden tener su asiento de
+            // reverso): no se borran, así que la factura tampoco se puede borrar. Aquí ya no queda ninguna activa.
+            java.util.List<com.saa.model.cxp.AplicacionPagoCxp> reversadas =
+                    aplicacionPagoCxpService.consultarPorFactura(idDocBD, false);
+            if (reversadas != null && !reversadas.isEmpty()) {
+                throw errorAplicacionesReversadas("la factura de compra",
+                        reversadas.stream().map(a -> a.getTipoDocPago()).collect(java.util.stream.Collectors.toList()));
             }
 
             // ── Las dos FK que faltaban, y que se tratan distinto a propósito ──────
@@ -3960,10 +4091,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 throw new com.saa.basico.util.IncomeException(
                         "No se puede revertir: la factura tiene " + pagos.size() + " pago(s) programado(s) "
                         + "asociado(s) [" + ids + "]. Anular un pago no borra su registro, así que la "
-                        + "factura no se puede eliminar. Según lo que necesite hacer: para dejar la "
-                        + "factura anulada use la ANULACIÓN del documento; para rehacer el asiento con "
-                        + "las cuentas corregidas use ANULAR CONTABILIDAD y luego RECONTABILIZAR. "
-                        + "La reversión sólo aplica a documentos sin movimiento.");
+                        + "factura no se puede eliminar. " + SALIDAS_SIN_REVERSION);
             }
 
             int desvinculados = em.createQuery(
@@ -4016,6 +4144,102 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 break;
             default:
                 throw new Exception("Tipo de tabla destino no reconocido para reversión: " + tipo);
+        }
+    }
+
+    /** Qué hacer cuando un documento ya no se puede eliminar porque algo sigue apuntando a él. */
+    private static final String SALIDAS_SIN_REVERSION = "Según lo que necesite hacer: para dejar el documento anulado "
+            + "use la ANULACIÓN del documento; para rehacer el asiento con las cuentas corregidas use ANULAR "
+            + "CONTABILIDAD y luego RECONTABILIZAR. La reversión sólo aplica a documentos sin movimiento.";
+
+    /**
+     * Rechaza la reversión cuando quedan filas que la reversión no borra y que apuntan al documento. La factura de
+     * compra tiene sus propias guardas en {@link #revertirRegistrosBD}. En notas y retenciones las aplicaciones
+     * ACTIVAS sí las elimina la reversión; las demás quedan.
+     */
+    private void validarSinHistorialQueImpideBorrar(String tipo, Long idDocBD) throws Throwable {
+        switch (tipo) {
+            case "NOTA_CREDITO_COMPRA": {
+                rechazarSiHayReversadas("la nota de crédito", "AplicacionPagoCxp", "notaCredito", idDocBD);
+                long lineas = ((Number) em.createQuery(
+                        "select count(d) from DetalleDevolucionAnticipo d where d.notaCredito.id = :id")
+                        .setParameter("id", idDocBD).getSingleResult()).longValue();
+                if (lineas > 0) {
+                    throw new com.saa.basico.util.IncomeException("No se puede revertir: la nota de crédito consta en "
+                            + lineas + " línea(s) de devolución de anticipos, así que no se puede eliminar. "
+                            + SALIDAS_SIN_REVERSION);
+                }
+                break;
+            }
+            case "NOTA_DEBITO_COMPRA":
+                rechazarSiHayReversadas("la nota de débito", "AplicacionPagoCxp", "notaDebito", idDocBD);
+                break;
+            case "RETENCION_COMPRA":
+                rechazarSiHayReversadas("la retención", "AplicacionPagoCxc", "retencion", idDocBD);
+                break;
+            case "RETENCION_COMPRA_V2":
+                rechazarSiHayReversadas("la retención", "AplicacionPagoCxc", "retencionV2", idDocBD);
+                break;
+            case "LIQUIDACION_COMPRA_COMPRA": {
+                // La reversión no elimina aplicaciones de una liquidación: cualquiera, activa o no, bloquea.
+                java.util.List<com.saa.model.cxp.AplicacionPagoCxp> aplicaciones =
+                        aplicacionPagoCxpService.consultarPorLiquidacion(idDocBD, true);
+                if (aplicaciones != null && !aplicaciones.isEmpty()) {
+                    throw new com.saa.basico.util.IncomeException("La liquidación de compra tiene " + aplicaciones.size()
+                            + " pago(s) o abono(s) aplicados. Reverse primero esos pagos antes de revertir el documento.");
+                }
+                aplicaciones = aplicacionPagoCxpService.consultarPorLiquidacion(idDocBD, false);
+                if (aplicaciones != null && !aplicaciones.isEmpty()) {
+                    throw errorAplicacionesReversadas("la liquidación de compra",
+                            aplicaciones.stream().map(a -> a.getTipoDocPago()).collect(java.util.stream.Collectors.toList()));
+                }
+                long pagos = ((Number) em.createQuery(
+                        "select count(p) from PagoProgramado p where p.liquidacionCompra.id = :id")
+                        .setParameter("id", idDocBD).getSingleResult()).longValue();
+                if (pagos > 0) {
+                    throw new com.saa.basico.util.IncomeException("No se puede revertir: la liquidación de compra tiene "
+                            + pagos + " pago(s) programado(s) asociado(s). Anular un pago no borra su registro, así que "
+                            + "la liquidación no se puede eliminar. " + SALIDAS_SIN_REVERSION);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    private void rechazarSiHayReversadas(String documento, String entidad, String campo, Long idDocBD) throws Throwable {
+        java.util.List<?> tipos = em.createQuery("select a.tipoDocPago from " + entidad + " a where a." + campo
+                + ".id = :id and (a.estado is null or a.estado <> " + com.saa.rubros.EstadoAplicacionPago.ACTIVO + ")")
+                .setParameter("id", idDocBD).getResultList();
+        if (tipos != null && !tipos.isEmpty()) {
+            throw errorAplicacionesReversadas(documento,
+                    tipos.stream().map(t -> (Long) t).collect(java.util.stream.Collectors.toList()));
+        }
+    }
+
+    /** Mensaje con cuántas aplicaciones reversadas hay y de qué tipo (rubro TipoDocPagoAplicacion). */
+    private com.saa.basico.util.IncomeException errorAplicacionesReversadas(String documento, java.util.List<Long> tipos) {
+        java.util.Map<String, Integer> porTipo = new java.util.LinkedHashMap<>();
+        for (Long tipo : tipos) {
+            porTipo.merge(nombreTipoAplicacion(tipo), 1, Integer::sum);
+        }
+        String detalle = porTipo.entrySet().stream().map(e -> e.getValue() + " de " + e.getKey())
+                .collect(java.util.stream.Collectors.joining(", "));
+        return new com.saa.basico.util.IncomeException("No se puede revertir: " + documento + " tiene " + tipos.size()
+                + " aplicación(es) reversada(s) (" + detalle + "). Reversar una aplicación no borra su registro, así que "
+                + documento + " no se puede eliminar. " + SALIDAS_SIN_REVERSION);
+    }
+
+    private static String nombreTipoAplicacion(Long tipo) {
+        switch (tipo != null ? tipo.intValue() : 0) {
+            case com.saa.rubros.TipoDocPagoAplicacion.COBRO_DIRECTO: return "pago o cobro directo";
+            case com.saa.rubros.TipoDocPagoAplicacion.NOTA_CREDITO:  return "nota de crédito";
+            case com.saa.rubros.TipoDocPagoAplicacion.RETENCION:     return "retención";
+            case com.saa.rubros.TipoDocPagoAplicacion.ANTICIPO:      return "anticipo";
+            case com.saa.rubros.TipoDocPagoAplicacion.NOTA_DEBITO:   return "nota de débito";
+            case com.saa.rubros.TipoDocPagoAplicacion.CAJA_CHICA:    return "caja chica";
+            default:                                                 return "tipo no identificado";
         }
     }
 
@@ -4145,7 +4369,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                     + "WHERE e.empresa.codigo = :idEmpresa "
                     + "AND e.periodoContable.codigo = :idPeriodo "
                     + "AND e.tipoComprobante IN :tipos "
-                    + "AND e.estadoDocumento <> 6 "  // excluir solo REVERTIDO
+                    + "AND e.estadoDocumento NOT IN (6, 8) "  // excluir REVERTIDO y NO_ACEPTADO (lote #21)
                     + "ORDER BY e.id DESC")
                     .setParameter("idEmpresa", idEmpresa)
                     .setParameter("idPeriodo", periodo.getCodigo())
@@ -4714,9 +4938,11 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
      * otro es el TOTAL de los anteriores — sumarlo duplicaria el valor.
      *
      * @param xmlDoc : Documento XML del comprobante
+     * @param avisos : (P3-e2 G04) recibe un texto por cada caso en que un valor de terceros se pierde SIN excepcion: el catch, o un campo
+     *                 BOMBERO/BASURA que trae texto y se lee como 0 (p. ej. «$ 2,41» o «1.234,56»). Puede ser nulo.
      * @return       : Lista de [nombre, valor] con valor &gt; 0; vacia si no aplica
      */
-    private List<Object[]> leerValoresTerceros(Document xmlDoc) {
+    private List<Object[]> leerValoresTerceros(Document xmlDoc, List<String> avisos) {
         List<Object[]> valores = new ArrayList<>();
         try {
             NodeList campos = xmlDoc.getElementsByTagName("campoAdicional");
@@ -4736,11 +4962,18 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                     double valor = parseDouble(texto != null ? texto.trim() : null);
                     if (valor > 0) {
                         valores.add(new Object[]{ nombre.trim(), valor });
+                    } else if (avisos != null && texto != null && texto.matches("(?s).*[1-9].*")) {
+                        // Trae un numero distinto de cero pero no se pudo leer (formato con «$», separador de miles...): se perderia sin ruido.
+                        avisos.add("El campo adicional «" + nombre.trim() + "» trae «" + texto.trim() + "» y se leyo como 0: ese valor de terceros no se registro."
+                                + " Corrija el formato (numero con punto decimal, sin «$» ni separador de miles).");
                     }
                 }
             }
         } catch (Exception e) {
             System.err.println("⚠ leerValoresTerceros: " + e.getMessage());
+            if (avisos != null) {
+                avisos.add("No se pudieron leer los valores de terceros (bomberos, basura) de la planilla: " + e.getMessage());
+            }
         }
         return valores;
     }
@@ -4839,6 +5072,27 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         NodeList nl = xmlDoc.getElementsByTagName("retencion");
         if (nl != null && nl.getLength() > 0) return nl;
         return xmlDoc.getElementsByTagName("impuesto");
+    }
+
+    /** P3-e2 G04: el aviso cuando hay valores de terceros pero la factura no tiene detalle de productos donde colgarlos. */
+    static String avisoTercerosSinDetalle(int cantidad) {
+        return "La planilla trae " + cantidad + " valor(es) de terceros pero la factura no tiene detalle de productos: no se registraron.";
+    }
+
+    /** DCXPOBSR mide 2000 BYTES. */
+    static final int LIMITE_OBSERVACION_DCXP = 2000;
+
+    /**
+     * P3-e2 G04: agrega a la observacion del documento el aviso de los valores de terceros, sin pisar lo que ya tenia (p. ej. el aviso del sustento),
+     * separado por « | » y truncado por BYTES UTF-8 a 2000. Sin aviso devuelve la observacion tal cual.
+     */
+    static String observacionConAvisoTerceros(String actual, Object aviso) {
+        if (aviso == null || aviso.toString().isBlank()) {
+            return actual;
+        }
+        String nuevo = "Valores de terceros: " + aviso.toString().trim();
+        String completo = (actual == null || actual.isBlank()) ? nuevo : actual + " | " + nuevo;
+        return com.saa.ejb.rpr.util.TextoBytes.truncarBytes(completo, LIMITE_OBSERVACION_DCXP);
     }
 
     private double parseDouble(String val) {

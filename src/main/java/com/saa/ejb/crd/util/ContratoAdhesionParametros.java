@@ -213,25 +213,12 @@ public final class ContratoAdhesionParametros {
 
     /** ENTD.ENTDFCNC es un texto libre: se aceptan yyyy-MM-dd (con o sin hora) y dd/MM/yyyy; si no se entiende, en blanco. */
     static String[] fechaNacimiento(String texto) {
-        String[] vacio = { "", "", "" };
-        if (texto == null || texto.trim().length() < 8) {
-            return vacio;
+        // L-4: el parser vive en ObligatoriosFichaParticipe.parsearFecha (misma logica, compartida).
+        LocalDate d = ObligatoriosFichaParticipe.parsearFecha(texto);
+        if (d == null) {
+            return new String[] { "", "", "" };
         }
-        String t = texto.trim();
-        try {
-            LocalDate d;
-            if (t.matches("^\\d{4}-\\d{2}-\\d{2}.*")) {
-                d = LocalDate.parse(t.substring(0, 10));
-            } else if (t.matches("^\\d{1,2}/\\d{1,2}/\\d{4}.*")) {
-                String[] x = t.substring(0, t.indexOf(' ') > 0 ? t.indexOf(' ') : t.length()).split("/");
-                d = LocalDate.of(Integer.parseInt(x[2]), Integer.parseInt(x[1]), Integer.parseInt(x[0]));
-            } else {
-                return vacio;
-            }
-            return new String[] { String.valueOf(d.getDayOfMonth()), String.valueOf(d.getMonthValue()), String.valueOf(d.getYear()) };
-        } catch (RuntimeException ex) {
-            return vacio;
-        }
+        return new String[] { String.valueOf(d.getDayOfMonth()), String.valueOf(d.getMonthValue()), String.valueOf(d.getYear()) };
     }
 
     /**

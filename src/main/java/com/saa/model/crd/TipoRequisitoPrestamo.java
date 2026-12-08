@@ -54,6 +54,18 @@ public class TipoRequisitoPrestamo implements Serializable {
     @Column(name = "TPRQESTD")
     private Long estado;
 
+    /**
+     * Código alterno de la regla de otorgamiento (TPRQCDAL, script 438). El código busca cada regla por este valor, nunca por el nombre.
+     */
+    @Basic
+    @Column(name = "TPRQCDAL", length = 60)
+    private String codigoAlterno;
+
+    /** Marca «va a comite» (TPRQVACM, script 442): 1 = un requisito cumplido de este tipo manda la solicitud al comite (saa.crd.comitePorMarca). */
+    @Basic
+    @Column(name = "TPRQVACM")
+    private Long vaAComite = 0L;
+
     // ============================================================
     // Getters y Setters
     // ============================================================
@@ -89,5 +101,20 @@ public class TipoRequisitoPrestamo implements Serializable {
     public void setEstado(Long estado) {
         this.estado = estado;
     }
-}
 
+    public String getCodigoAlterno() {
+        return codigoAlterno;
+    }
+
+    public void setCodigoAlterno(String codigoAlterno) {
+        this.codigoAlterno = codigoAlterno;
+    }
+
+    public Long getVaAComite() {
+        return vaAComite;
+    }
+
+    public void setVaAComite(Long vaAComite) {
+        this.vaAComite = vaAComite;
+    }
+}

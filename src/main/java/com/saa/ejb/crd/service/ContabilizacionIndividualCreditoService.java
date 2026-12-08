@@ -173,12 +173,13 @@ public interface ContabilizacionIndividualCreditoService {
             LocalDate fechaCorte, String prefijoDescripcion, String usuario) throws Throwable;
 
     /**
-     * C33 (reclasificacion de la re-imputacion): las MISMAS lineas de Haber que {@link #haberDesdePagos} (banda de capital, interes, mora, seguros, por plantilla
-     * y tipo de prestamo) pero SIN efectos: no separa la mora no devengada ni escribe movimientos de provision. Sirve para comparar el reparto de dos conjuntos de pagos.
-     * Pagos de UN solo tipo de prestamo por llamada (el interes y la mora se resuelven por el primer pago).
+     * N-3 (reclasificacion de la re-imputacion): las MISMAS lineas de Haber que {@link #haberDesdePagos} (banda de capital, interes, mora, seguros, por plantilla y tipo de
+     * prestamo) pero SIN efectos: no llama a la separacion de mora no devengada ni escribe movimientos de provision (MVIC). La mora que va a ingreso (5.1.02.xx) la da el llamador en
+     * {@code moraAIngreso}; el resto de la mora va a 1.4.02.xx. Se llama con UN pago por vez (el corte de banda es la fecha del pago) y el pago puede estar anulado: aqui no se
+     * descartan los anulados, porque la reclasificacion compara justamente los anulados contra sus copias.
      */
     List<DetalleAsiento> haberReclasificacion(List<PagoPrestamo> pagos, Long idEmpresa, Long idPlantillaAplicacion,
-            LocalDate fechaCorte, String prefijoDescripcion) throws Throwable;
+            LocalDate fechaCorte, String prefijoDescripcion, double moraAIngreso) throws Throwable;
 
     /**
      * Suma el capital de un conjunto de {@code PagoPrestamo} (típicamente los de UN

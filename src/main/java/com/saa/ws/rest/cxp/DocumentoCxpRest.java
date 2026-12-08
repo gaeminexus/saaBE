@@ -13,6 +13,17 @@ public class DocumentoCxpRest {
 	
 	@EJB private DocumentoCxpDaoService documentoCxpDaoService;
 	@EJB private DocumentoCxpService documentoCxpService;
+	@EJB private com.saa.ejb.cxp.service.ProcesoCargaDocumentosService procesoCargaDocumentosService;
+	@EJB private com.saa.basico.ejb.UsuarioValidacionService usuarioValidacionService;
+
+	/** Lote #21: el usuario llega como texto (`usuario`, validado como en el resto de servicios) o como `idUsuario` numérico (SCP.USRO); funcionan los dos, el texto manda. */
+	private Long idUsuarioDe(java.util.Map<String, Object> params) throws Throwable {
+		if (params != null && params.get("usuario") != null && !params.get("usuario").toString().trim().isEmpty()) {
+			return usuarioValidacionService.idPorNombre(params.get("usuario").toString().trim());
+		}
+		return params != null && params.get("idUsuario") != null ? Long.valueOf(params.get("idUsuario").toString()) : null;
+	}
+
 	@Context private UriInfo context;
 	public DocumentoCxpRest() {}
 
@@ -121,6 +132,50 @@ public class DocumentoCxpRest {
 			DocumentoCxp elimina = new DocumentoCxp();
 			documentoCxpDaoService.remove(elimina, id);
 			return Response.status(Response.Status.NO_CONTENT).build();
+		} catch (Throwable e) {
+			return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+		}
+	}
+
+	/**
+	 * Lote #21 - POST /dcxp/noAceptar. Body: {@code { "ids": [1, 2], "motivo": "servicio no recibido", "usuario": "NOMBRE" }} (o "idUsuario": numérico). El fondo decide no hacerse cargo de las facturas: motivo obligatorio,
+	 * solo desde estados no registrados (1, 2, 4, 5, 6). 200 con {@code {exito, marcados, omitidos:[{idDocumentoCxp, motivo}], mensaje}}; 400 sin usuario valido; 409 motivo vacio o sin ids.
+	 */
+	@POST @Path("/noAceptar") @Consumes(MediaType.APPLICATION_JSON) @Produces(MediaType.APPLICATION_JSON)
+	public Response noAceptar(java.util.Map<String, Object> params) {
+		System.out.println("LLEGA AL SERVICIO noAceptar - DocumentoCxp");
+		try {
+			java.util.List<Long> ids = new java.util.ArrayList<Long>();
+			if (params != null && params.get("ids") instanceof java.util.List) {
+				for (Object o : (java.util.List<?>) params.get("ids")) {
+					if (o != null) {
+						ids.add(Long.valueOf(o.toString()));
+					}
+				}
+			}
+			String motivo = params != null && params.get("motivo") != null ? params.get("motivo").toString() : null;
+			Long idUsuario = idUsuarioDe(params);
+			return Response.status(Response.Status.OK).entity(procesoCargaDocumentosService.noAceptarDocumentos(ids, motivo, idUsuario)).type(MediaType.APPLICATION_JSON).build();
+		} catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+			return Response.status(Response.Status.BAD_REQUEST).entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+		} catch (com.saa.basico.util.IncomeException e) {
+			return Response.status(Response.Status.CONFLICT).entity(java.util.Collections.singletonMap("error", e.getMessage())).type(MediaType.APPLICATION_JSON).build();
+		} catch (Throwable e) {
+			return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+		}
+	}
+
+	/** Lote #21 - POST /dcxp/revertirNoAceptado/{id}. Body: {@code { "usuario": "NOMBRE" }} (o "idUsuario": numérico). Vuelve al estado anterior guardado; 409 si el documento no esta no-aceptado. */
+	@POST @Path("/revertirNoAceptado/{id}") @Consumes(MediaType.APPLICATION_JSON) @Produces(MediaType.APPLICATION_JSON)
+	public Response revertirNoAceptado(@PathParam("id") Long id, java.util.Map<String, Object> params) {
+		System.out.println("LLEGA AL SERVICIO revertirNoAceptado - DocumentoCxp " + id);
+		try {
+			Long idUsuario = idUsuarioDe(params);
+			return Response.status(Response.Status.OK).entity(procesoCargaDocumentosService.revertirNoAceptado(id, idUsuario)).type(MediaType.APPLICATION_JSON).build();
+		} catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+			return Response.status(Response.Status.BAD_REQUEST).entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+		} catch (com.saa.basico.util.IncomeException e) {
+			return Response.status(Response.Status.CONFLICT).entity(java.util.Collections.singletonMap("error", e.getMessage())).type(MediaType.APPLICATION_JSON).build();
 		} catch (Throwable e) {
 			return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
 		}

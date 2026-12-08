@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.saa.ejb.crd.service.dto.SaldosCuota;
 import com.saa.model.crd.DetallePrestamo;
 import com.saa.model.crd.PagoPrestamo;
 import com.saa.rubros.EstadoCuotaPrestamo;
@@ -69,6 +70,13 @@ public final class PrelacionCuotas {
      */
     public static final String PROPIEDAD_MORA_CAPITAL_PENDIENTE = "saa.cartera.moraSobreCapitalPendiente";
 
+    /**
+     * Vuelta atras (apagada por defecto): con {@code si} la cascada vuelve a medir el saldo de la cuota SOLO con los pagos
+     * hasta la fecha del cobro, como antes. Sin ella, lo aplicable se limita ademas por lo que falta con TODOS los pagos
+     * vigentes: un cobro con fecha anterior a otro ya registrado no vuelve a pagar cuotas saldadas ({@link #topar}).
+     */
+    public static final String PROPIEDAD_SALDO_SOLO_AL_CORTE = "saa.cartera.saldoSoloAlCorte";
+
     public static final LocalDate DESDE_POR_DEFECTO = LocalDate.of(2025, 6, 1);
 
     public static final String TIPO_PRECANCELACION = "PRECANCELACION";
@@ -117,6 +125,51 @@ public final class PrelacionCuotas {
     public static boolean reimputaAutomaticamente() {
         String v = System.getProperty(PROPIEDAD_REIMPUTAR);
         return v != null && ("si".equalsIgnoreCase(v.trim()) || "true".equalsIgnoreCase(v.trim()));
+    }
+
+    /** {@code true} solo con {@code saa.cartera.saldoSoloAlCorte=si}. */
+    public static boolean saldoSoloAlCorte() {
+        String v = System.getProperty(PROPIEDAD_SALDO_SOLO_AL_CORTE);
+        return v != null && ("si".equalsIgnoreCase(v.trim()) || "true".equalsIgnoreCase(v.trim()));
+    }
+
+    /**
+     * Lo aplicable a una cuota: por componente, el menor entre lo pendiente al corte y lo pendiente con todos los pagos
+     * vigentes (de cualquier fecha). Objeto nuevo; no cambia los de entrada.
+     */
+    public static SaldosCuota topar(SaldosCuota alCorte, SaldosCuota conTodos) {
+        SaldosCuota r = new SaldosCuota();
+        r.setSaldoSeguroIncendio(Math.min(alCorte.getSaldoSeguroIncendio(), conTodos.getSaldoSeguroIncendio()));
+        r.setSaldoDesgravamen(Math.min(alCorte.getSaldoDesgravamen(), conTodos.getSaldoDesgravamen()));
+        r.setSaldoMora(Math.min(alCorte.getSaldoMora(), conTodos.getSaldoMora()));
+        r.setSaldoInteresVencido(Math.min(alCorte.getSaldoInteresVencido(), conTodos.getSaldoInteresVencido()));
+        r.setSaldoInteres(Math.min(alCorte.getSaldoInteres(), conTodos.getSaldoInteres()));
+        r.setSaldoCapital(Math.min(alCorte.getSaldoCapital(), conTodos.getSaldoCapital()));
+        r.setTotalPendiente(Math.min(alCorte.getTotalPendiente(), conTodos.getTotalPendiente()));
+        return r;
+    }
+
+    /** La mayor fecha de pago de los pagos NO exentos, o {@code null}. */
+    public static LocalDate ultimaFechaNoExenta(List<PagoPrestamo> pagos) {
+        LocalDate ultima = null;
+        if (pagos != null) {
+            for (PagoPrestamo p : pagos) {
+                if (!esPagoExento(p) && p.getFecha() != null && (ultima == null || p.getFecha().toLocalDate().isAfter(ultima))) {
+                    ultima = p.getFecha().toLocalDate();
+                }
+            }
+        }
+        return ultima;
+    }
+
+    /** Aviso de un cobro con fecha anterior (por dia) al ultimo pago ya registrado, o {@code null} si no es retroactivo. */
+    public static String avisoPagoRetroactivo(LocalDate fechaPago, LocalDate ultimoPago) {
+        if (fechaPago == null || ultimoPago == null || !fechaPago.isBefore(ultimoPago)) {
+            return null;
+        }
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy");
+        return "Pago con fecha " + fechaPago.format(f) + " anterior al último pago registrado (" + ultimoPago.format(f)
+            + "): se aplicó solo a lo pendiente; revise el orden de los pagos.";
     }
 
     /** {@code true} solo con {@code saa.cartera.moraSobreCapitalPendiente=true}. */
@@ -433,6 +486,8 @@ public final class PrelacionCuotas {
     public static final class Rotura {
         public static final String PRELACION = "PRELACION";
         public static final String SOBREIMPUTADA = "SOBREIMPUTADA";
+        /** Pagos registrados fuera del orden de sus fechas (cobro retroactivo); solo la usa la re-imputacion por fecha. */
+        public static final String ORDEN_DE_FECHA = "ORDEN_DE_FECHA";
 
         /** {@link #PRELACION} o {@link #SOBREIMPUTADA}. */
         public final String tipo;
@@ -453,11 +508,36 @@ public final class PrelacionCuotas {
         }
 
         public String texto() {
+            if (ORDEN_DE_FECHA.equals(tipo)) {
+                return "desde la cuota #" + entero(numeroCuota) + " hay pagos con fecha posterior a uno registrado después";
+            }
             return PRELACION.equals(tipo)
                 ? "cuota #" + entero(numeroCuota) + " con capital + interés pendiente $" + formato(monto)
                     + " y la cuota #" + entero(numeroPosterior) + " (posterior) con pagos"
                 : "cuota #" + entero(numeroCuota) + " con capital o interés pagado de más $" + formato(monto);
         }
+    }
+
+    /**
+     * Desde donde re-aplicar en orden de fecha tras un cobro retroactivo: la primera cuota con capital o interes pagado por un
+     * pago NO exento con fecha (dia) posterior a {@code fechaRetroactiva}; {@code null} si no hay.
+     */
+    public static Rotura desordenDeFecha(List<DetallePrestamo> cuotasOrdenadas, Map<Long, List<PagoPrestamo>> pagosPorCuota,
+            LocalDate fechaRetroactiva) {
+        for (int i = 0; i < cuotasOrdenadas.size(); i++) {
+            DetallePrestamo c = cuotasOrdenadas.get(i);
+            List<PagoPrestamo> pagos = pagosPorCuota.get(c.getCodigo());
+            if (pagos == null) {
+                continue;
+            }
+            for (PagoPrestamo p : pagos) {
+                if (!esPagoExento(p) && p.getFecha() != null && p.getFecha().toLocalDate().isAfter(fechaRetroactiva)
+                        && nvl(p.getCapitalPagado()) + nvl(p.getInteresPagado()) > TOLERANCIA) {
+                    return new Rotura(Rotura.ORDEN_DE_FECHA, i, c.getNumeroCuota(), null, 0.0);
+                }
+            }
+        }
+        return null;
     }
 
     /** Capital + interés pagado por pagos NO exentos. */

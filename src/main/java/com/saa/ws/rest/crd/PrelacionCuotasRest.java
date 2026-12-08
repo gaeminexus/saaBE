@@ -105,26 +105,18 @@ public class PrelacionCuotasRest {
         }
     }
 
-    /**
-     * POST /rest/prelacioncuotas/reclasificar {fecha (día de la corrida), usuario, idEmpresa, simular}: asiento de reclasificación por componente de una corrida
-     * de re-imputación (uno por corrida). Simular primero. Pendiente de la decisión del contador antes de asentar; NO es idempotente: no repetir.
-     */
+    /** N-3: POST /prelacioncuotas/reversarReclasificacion?idPrestamo=&idEmpresa=&usuario=&motivo= — anula los asientos de reclasificacion de la re-imputacion de un prestamo. */
     @POST
-    @Path("/reclasificar")
-    @Consumes(MediaType.APPLICATION_JSON)
+    @Path("/reversarReclasificacion")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response reclasificar(SolicitudReimputacion solicitud) {
-        System.out.println("LLEGA AL SERVICIO RECLASIFICAR - PRELACION_CUOTAS - corrida: " + (solicitud != null ? solicitud.getFecha() : null));
+    public Response reversarReclasificacion(@QueryParam("idPrestamo") Long idPrestamo, @QueryParam("idEmpresa") Long idEmpresa,
+            @QueryParam("usuario") String usuario, @QueryParam("motivo") String motivo) {
+        System.out.println("LLEGA AL SERVICIO REVERSAR_RECLASIFICACION - PRELACION_CUOTAS - préstamo: " + idPrestamo);
         try {
-            if (solicitud == null || solicitud.getFecha() == null) {
-                throw new com.saa.basico.util.IncomeException("PARAMETRO_INVALIDO: fecha (día de la corrida) es obligatoria");
-            }
-            String usuario = solicitud.esSimulacion() ? solicitud.getUsuario()
-                : usuarioValidacionService.validar(solicitud.getUsuario());
-            return Response.ok(prelacionCuotasService.reclasificarCorrida(fecha(solicitud), fecha(solicitud), usuario,
-                solicitud.getIdEmpresa(), solicitud.esSimulacion()), MediaType.APPLICATION_JSON).build();
+            return Response.ok(prelacionCuotasService.reversarReclasificacion(idPrestamo, idEmpresa, usuarioValidacionService.validar(usuario), motivo),
+                MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return error("Error al reclasificar: ", e);
+            return error("Error al reversar la reclasificación: ", e);
         }
     }
 

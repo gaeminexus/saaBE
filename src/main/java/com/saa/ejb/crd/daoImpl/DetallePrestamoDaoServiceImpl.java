@@ -92,6 +92,17 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 
 	@SuppressWarnings("unchecked")
 	@Override
+	public List<DetallePrestamo> selectNoPagadasByPrestamo(Long codigoPrestamo) throws Throwable {
+		Query query = em.createQuery("SELECT d FROM DetallePrestamo d WHERE d.prestamo.codigo = :codigoPrestamo "
+			+ "AND (d.estado IS NULL OR d.estado NOT IN (:pagada, :cancelada)) ORDER BY d.numeroCuota");
+		query.setParameter("codigoPrestamo", codigoPrestamo);
+		query.setParameter("pagada", Long.valueOf(com.saa.rubros.EstadoCuotaPrestamo.PAGADA));
+		query.setParameter("cancelada", Long.valueOf(com.saa.rubros.EstadoCuotaPrestamo.CANCELADA_ANTICIPADA));
+		return query.getResultList();
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
 	public List<DetallePrestamo> selectByPrestamo(Long codigoPrestamo) throws Throwable {
 		System.out.println("Buscando todas las cuotas del préstamo: " + codigoPrestamo);
 		
@@ -293,7 +304,6 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 
 	@Override
 	public Long contarCuotasByPrestamo(Long codigoPrestamo) throws Throwable {
-		System.out.println("Contando cuotas del préstamo: " + codigoPrestamo);
 
 		String jpql = "SELECT COUNT(d) FROM DetallePrestamo d " +
 					 "WHERE d.prestamo.codigo = :codigoPrestamo";
@@ -302,13 +312,11 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 		query.setParameter("codigoPrestamo", codigoPrestamo);
 
 		Long total = (Long) query.getSingleResult();
-		System.out.println("Total de cuotas del préstamo " + codigoPrestamo + ": " + total);
 		return total;
 	}
 
 	@Override
 	public Long contarCuotasPendientesByPrestamo(Long codigoPrestamo) throws Throwable {
-		System.out.println("Contando cuotas pendientes del préstamo: " + codigoPrestamo);
 
 		// ✅ IMPORTANTE: incluir explícitamente las cuotas con estado NULL.
 		// En SQL, "NULL NOT IN (4, 7)" evalúa a NULL y la fila quedaría fuera del conteo,

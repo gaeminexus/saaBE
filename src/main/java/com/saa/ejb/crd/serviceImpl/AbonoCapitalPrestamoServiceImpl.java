@@ -302,6 +302,15 @@ public class AbonoCapitalPrestamoServiceImpl implements AbonoCapitalPrestamoServ
                 solicitud.getFechaAfectacion() != null ? solicitud.getFechaAfectacion() : fecha,
                 "abonos a capital");
 
+        // saa.cobros.anularSoloUltimo (apagada): un abono con fecha anterior a un pago vigente del prestamo (evento o carga de Petro) se rechaza.
+        if (com.saa.ejb.crd.service.ReglaAnularSoloUltimo.activa()) {
+            List<com.saa.ejb.crd.service.ReglaAnularSoloUltimo.PagoRef> posterioresPgpr = com.saa.ejb.crd.service.ReglaAnularSoloUltimo.posteriores(
+                PagoRefs.de(pagoPrestamoDaoService.selectVigentesByPrestamo(solicitud.getIdPrestamo())), fechaHora, Long.MAX_VALUE, null);
+            if (!posterioresPgpr.isEmpty()) {
+                throw new IncomeException(com.saa.ejb.crd.service.ReglaAnularSoloUltimo.mensajeAbono(posterioresPgpr.get(0)));
+            }
+        }
+
         double valor = redondear(solicitud.getValor() != null ? solicitud.getValor() : 0.0);
 
         // Abono con aportes (2026-10-12, AA1/AA4): con aportes, valor es el abono TOTAL

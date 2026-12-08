@@ -180,6 +180,42 @@ public class AcuerdoCondonacion implements Serializable {
     @JoinColumn(name = "EVPRCDGO", referencedColumnName = "EVPRCDGO")
     private EventoPrestamo eventoPrestamo;
 
+    // --- D15 (b): pago con los aportes del GARANTE (saa.acuerdo.vigentesYGarante) ---
+    /** CRD.GRPR del garante que paga con sus aportes; null = los aportes son del prestatario. */
+    @jakarta.persistence.Basic
+    @jakarta.persistence.Column(name = "ACCNIDGR")
+    private Long idGarante;
+
+    /** Entidad TITULAR de los aportes consumidos (el garante); null = el prestatario. */
+    @jakarta.persistence.Basic
+    @jakarta.persistence.Column(name = "ACCNTIAP")
+    private Long idEntidadTitularAportes;
+
+    /** Usuario que autoriza el uso de los aportes del garante. */
+    @jakarta.persistence.Basic
+    @jakarta.persistence.Column(name = "ACCNUSAT", length = 50)
+    private String usuarioAutorizaGarante;
+
+    @jakarta.persistence.Basic
+    @jakarta.persistence.Column(name = "ACCNFCAT")
+    private LocalDateTime fechaAutorizaGarante;
+
+    /** Ruta del documento de aceptacion del garante (archivo ya subido con POST file/upload/custom). */
+    @jakarta.persistence.Basic
+    @jakarta.persistence.Column(name = "ACCNRTGR", length = 500)
+    private String rutaDocumentoGarante;
+
+    public Long getIdGarante() { return idGarante; }
+    public void setIdGarante(Long idGarante) { this.idGarante = idGarante; }
+    public Long getIdEntidadTitularAportes() { return idEntidadTitularAportes; }
+    public void setIdEntidadTitularAportes(Long idEntidadTitularAportes) { this.idEntidadTitularAportes = idEntidadTitularAportes; }
+    public String getUsuarioAutorizaGarante() { return usuarioAutorizaGarante; }
+    public void setUsuarioAutorizaGarante(String usuarioAutorizaGarante) { this.usuarioAutorizaGarante = usuarioAutorizaGarante; }
+    public LocalDateTime getFechaAutorizaGarante() { return fechaAutorizaGarante; }
+    public void setFechaAutorizaGarante(LocalDateTime fechaAutorizaGarante) { this.fechaAutorizaGarante = fechaAutorizaGarante; }
+    public String getRutaDocumentoGarante() { return rutaDocumentoGarante; }
+    public void setRutaDocumentoGarante(String rutaDocumentoGarante) { this.rutaDocumentoGarante = rutaDocumentoGarante; }
+
     /** FK - Cobro en CRD.CBCR por la parte pagada. Se llena al registrar el cobro (paso 3, §5 del plan). */
     @ManyToOne
     @JoinColumn(name = "CBCRCDGO", referencedColumnName = "CBCRCDGO")

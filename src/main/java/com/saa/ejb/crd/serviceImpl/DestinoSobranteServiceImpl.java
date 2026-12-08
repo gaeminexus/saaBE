@@ -49,6 +49,9 @@ public class DestinoSobranteServiceImpl implements DestinoSobranteService {
     private TipoAporteDaoService tipoAporteDaoService;
 
     @EJB
+    private TipoAporteDelParticipeService tipoAporteDelParticipeService;
+
+    @EJB
     private UsuarioValidacionService usuarioValidacionService;
 
     @Override
@@ -157,6 +160,12 @@ public class DestinoSobranteServiceImpl implements DestinoSobranteService {
             tipoAporte = tipoAporteDaoService.selectById(idTipo, NombreEntidadesCredito.TIPO_APORTE);
             if (tipoAporte == null) {
                 throw new IncomeException("No existe el tipo de aporte " + idTipo + ".");
+            }
+            // P5 (saa.petro.destinoAntesDeCascada): el partícipe debe tener ese tipo (vigencia o aportes previos).
+            if (com.saa.ejb.crd.service.ReglaDestinoAntesDeCascada.activa()
+                    && !tipoAporteDelParticipeService.tiene(idEntidad, idTipo)) {
+                throw new IncomeException("El partícipe " + idEntidad + " no tiene aporte de " + tipoAporte.getNombre()
+                    + " (ni vigencia de ese tipo ni aportes previos): elija el tipo que el partícipe tiene.");
             }
             break;
         case com.saa.rubros.DestinoSobrante.DEVOLUCION:

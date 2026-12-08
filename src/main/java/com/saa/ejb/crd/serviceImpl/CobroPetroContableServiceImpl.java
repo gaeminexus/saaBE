@@ -111,6 +111,9 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
     private static final int AUX1_SEGURO_PRENDARIO = 43;
 
     @EJB
+    private com.saa.ejb.cnt.service.NovedadAutomaticaService novedadAutomaticaService;
+
+    @EJB
     private CargaArchivoService cargaArchivoService;
 
     /** Resuelve el último día del mes de carga — fecha de EFECTO de asientos y pagos de esta
@@ -217,7 +220,8 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
         totalTransferencias = redondear(totalTransferencias);
 
         double totalArchivo = redondear(nvl(carga.getTotalDescontado()));
-        double diferencia = redondear(totalArchivo - totalTransferencias);
+        // N-14: lo llevado a otros ingresos no es dinero por aplicar: se descuenta para el cuadre contra el archivo.
+        double diferencia = redondear(totalArchivo - com.saa.ejb.crd.service.ReglaExcedenteSinDueno.recibidoNeto(totalTransferencias, excedenteAOtrosIngresos(idCarga)));
         boolean confirmada = carga.getFechaAutorizacionContabilidad() != null;
 
         ResumenTransferenciasCarga resumen = new ResumenTransferenciasCarga();
@@ -338,6 +342,21 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
                     + "; reverse la confirmación antes de volver a confirmar.");
         }
 
+        // L-10: una carga con alerta de cuadre (CRARALCD, C46) no se confirma sin una excepcion con motivo (la de la fase 3 vale despues). El reproceso del cuadre
+        // (paraReproceso) no se bloquea: avisa y sigue, porque el cuadre aplica a mano.
+        String alertaCarga = carga.getAlertaCuadre();
+        if (com.saa.ejb.crd.service.ReglaAlertaCarga.tieneAlerta(alertaCarga) && !com.saa.ejb.crd.service.ReglaAlertaCarga.tieneExcepcion(alertaCarga)) {
+            if (Boolean.TRUE.equals(solicitud.getParaReproceso())) {
+                System.out.println("⚠️ L-10: carga " + idCarga + " con alerta de cuadre confirmada para reproceso sin excepcion: " + alertaCarga);
+            } else if (solicitud.getMotivoExcepcionAlerta() == null || solicitud.getMotivoExcepcionAlerta().trim().isEmpty()) {
+                throw new IncomeException(com.saa.ejb.crd.service.ReglaAlertaCarga.mensajeBloqueo(alertaCarga));
+            } else {
+                carga.setAlertaCuadre(com.saa.ejb.crd.service.ReglaAlertaCarga.conExcepcion(alertaCarga, LocalDateTime.now(), solicitud.getUsuario(),
+                        solicitud.getMotivoExcepcionAlerta()));
+                carga = cargaArchivoService.saveSingle(carga);
+            }
+        }
+
         // Validación 3: al menos una transferencia vigente.
         List<TransferenciaCargaPetro> vigentes =
                 transferenciaCargaPetroDaoService.selectVigentesByCarga(idCarga);
@@ -351,10 +370,24 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
         double totalTransferencias = transferenciaCargaPetroDaoService.sumaValorVigentesByCarga(idCarga);
         double totalArchivo = redondear(nvl(carga.getTotalDescontado()));
         double diferencia = redondear(totalArchivo - totalTransferencias);
+        // N-14 (D-218): con aprobacion explicita y motivo, el excedente de las transferencias sobre lo descontado (sin dueno) se lleva a 5.3.90.90 OTROS INGRESOS en el asiento transitorio.
+        double excedenteOtrosIngresos = 0.0;
         if (Math.abs(diferencia) > TOLERANCIA_CUADRE) {
-            throw new IncomeException("Las transferencias de la carga " + idCarga + " suman $"
-                    + totalTransferencias + " pero el archivo dice que se descontó $" + totalArchivo
-                    + " (diferencia $" + diferencia + "); revise las transferencias antes de confirmar.");
+            double sobrante = com.saa.ejb.crd.service.ReglaExcedenteSinDueno.excedente(totalTransferencias, totalArchivo);
+            if (Boolean.TRUE.equals(solicitud.getExcedenteAOtrosIngresos()) && sobrante > 0.0) {
+                if (solicitud.getMotivoExcedente() == null || solicitud.getMotivoExcedente().trim().isEmpty()) {
+                    throw new IncomeException("Para llevar el excedente de $" + sobrante + " a otros ingresos hace falta motivoExcedente.");
+                }
+                if (!configuracionContabilidadService.contabilidadActiva()) {
+                    throw new IncomeException("La contabilidad de CRD está desactivada: no se puede llevar el excedente a otros ingresos.");
+                }
+                excedenteOtrosIngresos = sobrante;
+            } else {
+                throw new IncomeException("Las transferencias de la carga " + idCarga + " suman $"
+                        + totalTransferencias + " pero el archivo dice que se descontó $" + totalArchivo
+                        + " (diferencia $" + diferencia + "); revise las transferencias antes de confirmar."
+                        + (diferencia < 0 ? " Si el sobrante no tiene dueño (D-218), repita con excedenteAOtrosIngresos = true y motivoExcedente." : ""));
+            }
         }
 
         // Validación 5: la carga está en un estado que admite la confirmación.
@@ -462,8 +495,26 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
         haber.setNombreCuenta(lineaTransitoria.getPlanCuenta().getNombre());
         haber.setDescripcion("Cobro Petro/ARCH carga " + idCarga + " - cuenta transitoria");
         haber.setValorDebe(0.0);
-        haber.setValorHaber(totalTransferencias);
+        haber.setValorHaber(redondear(totalTransferencias - excedenteOtrosIngresos));
         lineas.add(haber);
+        if (excedenteOtrosIngresos > 0.0) {
+            // N-14: la cuenta por plantilla (linea de otros ingresos de la plantilla 40, papel 2: 5.3.90.90); nunca un numero de cuenta en el codigo.
+            Long idPlantillaOtros = plantillaService.codigoByAlterno(com.saa.rubros.PlantillasContabilidad.REGULARIZACION_SALDOS, idEmpresa);
+            DetallePlantilla lineaOtros = idPlantillaOtros == null || idPlantillaOtros.longValue() == 0L ? null
+                    : detallePlantillaDaoService.selectByPlantillaYAuxiliares(idPlantillaOtros, com.saa.rubros.PlantillasContabilidad.OTROS_INGRESOS_DESTINO, 0);
+            if (lineaOtros == null || lineaOtros.getPlanCuenta() == null) {
+                throw new IncomeException("No se puede llevar el excedente a otros ingresos: la plantilla alterno " + com.saa.rubros.PlantillasContabilidad.REGULARIZACION_SALDOS
+                        + " no tiene la línea de otros ingresos (papel " + com.saa.rubros.PlantillasContabilidad.OTROS_INGRESOS_DESTINO + "). Correr docs/logica-negocio/cnt/sql/415.");
+            }
+            DetalleAsiento otros = new DetalleAsiento();
+            otros.setPlanCuenta(lineaOtros.getPlanCuenta());
+            otros.setNumeroCuenta(lineaOtros.getPlanCuenta().getCuentaContable());
+            otros.setNombreCuenta(lineaOtros.getPlanCuenta().getNombre());
+            otros.setDescripcion("Excedente de Petro sin dueño carga " + idCarga + " (D-218): " + solicitud.getMotivoExcedente().trim());
+            otros.setValorDebe(0.0);
+            otros.setValorHaber(excedenteOtrosIngresos);
+            lineas.add(otros);
+        }
 
         // 2026-09-02, aclaración del usuario: el asiento de transitorio TAMBIÉN va a fin de
         // mes de carga (los tres asientos de este archivo comparten el mismo criterio ahora),
@@ -503,6 +554,11 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
         registro.setValor(totalTransferencias);
         registro.setCantidad(Long.valueOf(lineas.size()));
         registro.setIdEstado(VIGENTE);
+        if (excedenteOtrosIngresos > 0.0) {
+            // Constancia en la carga (CRD.ANCP del transitorio): la marca la leen las validaciones de recibido = aplicado y el reverso la anula con el asiento.
+            registro.setObservacion(com.saa.ejb.crd.service.ReglaExcedenteSinDueno.constancia(excedenteOtrosIngresos, LocalDate.now(), solicitud.getUsuario(), solicitud.getMotivoExcedente()));
+            System.out.println("N-14: carga " + idCarga + " excedente " + excedenteOtrosIngresos + " a otros ingresos por " + solicitud.getUsuario() + ". Motivo: " + solicitud.getMotivoExcedente().trim());
+        }
         registro.setUsuarioRegistro(solicitud != null ? solicitud.getUsuario() : null);
         registro.setFechaRegistro(ahora);
         registro.setIpRegistro(solicitud != null ? solicitud.getIp() : null);
@@ -513,8 +569,49 @@ public class CobroPetroContableServiceImpl implements CobroPetroContableService 
         resultado.setFechaAsiento(fechaAsiento);
         resultado.setValorAsiento(totalTransferencias);
         resultado.setContabilidadActiva(Boolean.TRUE);
-        resultado.setMensaje("Recepción confirmada y asiento transitorio generado.");
+        resultado.setMensaje("Recepción confirmada y asiento transitorio generado."
+                + (excedenteOtrosIngresos > 0.0 ? " Excedente sin dueño de $" + excedenteOtrosIngresos + " llevado a otros ingresos (D-218); motivo: " + solicitud.getMotivoExcedente().trim() + "." : "")
+                + novedadDeExcedenteN14(excedenteOtrosIngresos, idCarga, idEmpresa, asiento.getCodigo(), fechaAsiento, solicitud));
         return resultado;
+    }
+
+    /** N-14 + C25-auto: la novedad C25 del excedente sin dueño (una por carga), si saa.novedades.c25Automatica esta encendida. Devuelve el texto para el mensaje; nunca lanza. */
+    private String novedadDeExcedenteN14(double excedente, Long idCarga, Long idEmpresa, Long idAsiento, LocalDate fechaAsiento, com.saa.ejb.crd.service.dto.SolicitudConfirmarRecepcion solicitud) {
+        try {
+            if (excedente <= 0.0 || !com.saa.ejb.cnt.service.ReglaNovedadAutomatica.activa()) {
+                return "";
+            }
+            com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica s = new com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica();
+            s.setIdEmpresa(idEmpresa);
+            s.setAnio(fechaAsiento.getYear());
+            s.setMes(fechaAsiento.getMonthValue());
+            s.setModulo("CREDITO");
+            s.setTipo("CONFIRMACION");
+            s.setArea("CONTABILIDAD");
+            s.setTitulo("Excedente sin dueño de la carga " + idCarga + " llevado a otros ingresos (D-218)");
+            s.setTexto("Excedente sin dueño de $" + excedente + " llevado a otros ingresos en la recepción de la carga " + idCarga + " (asiento " + idAsiento + "). Motivo: "
+                    + (solicitud != null && solicitud.getMotivoExcedente() != null ? solicitud.getMotivoExcedente().trim() : "") + ".");
+            s.setValor(excedente);
+            s.setPrefijoCodigo("N14");
+            s.setClaveIdempotencia("N14:carga:" + idCarga);
+            s.setReferenciaManual("asiento " + idAsiento + " (carga " + idCarga + ")");
+            s.setTipoReferencia("CARGA");
+            s.setReferencia(String.valueOf(idCarga));
+            s.setUsuario(solicitud != null ? solicitud.getUsuario() : null);
+            s.getAsientos().add(idAsiento);
+            s.getFuentes().add("Carga Petro " + idCarga);
+            com.saa.ejb.cnt.service.dto.ResultadoNovedadAutomatica r = novedadAutomaticaService.crear(s);
+            return r != null && !r.isDesactivada() && r.getMensaje() != null && !r.getMensaje().isEmpty() ? " N-14: " + r.getMensaje() : "";
+        } catch (Throwable e) {
+            System.out.println("N-14 + C25-auto: la novedad no se pidió (la confirmación sigue): " + e);
+            return "";
+        }
+    }
+
+    @Override
+    public double excedenteAOtrosIngresos(Long idCarga) throws Throwable {
+        AsientoCargaPetro r = asientoCargaPetroDaoService.selectVigenteByCargaYSubProceso(idCarga, SubProcesoCobroPetro.TRANSITORIO);
+        return r == null ? 0.0 : com.saa.ejb.crd.service.ReglaExcedenteSinDueno.leer(r.getObservacion());
     }
 
     @Override

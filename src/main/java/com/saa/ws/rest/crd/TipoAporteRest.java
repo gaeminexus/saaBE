@@ -69,6 +69,7 @@ public class TipoAporteRest {
     public Response put(TipoAporte registro) {
         System.out.println("LLEGA AL SERVICIO PUT TipoAporte");
         try {
+            conservarEstado(registro);
             TipoAporte resultado = tipoAporteService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
@@ -82,6 +83,7 @@ public class TipoAporteRest {
     public Response post(TipoAporte registro) {
         System.out.println("LLEGA AL SERVICIO POST TipoAporte");
         try {
+            conservarEstado(registro);
             TipoAporte resultado = tipoAporteService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
@@ -123,4 +125,15 @@ public class TipoAporteRest {
         }
     }
 
+
+    /** saa.crd.estadoSoloPorAcciones (apagada): con el tipo de aporte ya existente, el estado del cuerpo se ignora. */
+    private void conservarEstado(TipoAporte registro) throws Throwable {
+        if (registro == null || registro.getCodigo() == null || !com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
+            return;
+        }
+        TipoAporte guardado = tipoAporteDaoService.find(new TipoAporte(), registro.getCodigo());
+        boolean existe = guardado != null;
+        registro.setEstado(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "TPAP", registro.getCodigo(), "estado", registro.getEstado(),
+            existe ? guardado.getEstado() : null));
+    }
 }

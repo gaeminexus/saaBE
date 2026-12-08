@@ -102,6 +102,20 @@ public interface OrigenPagoExterno {
 	public static final String CRD_DEVOLUCION_DESCUENTO = "CRD_DEVOLUCION_DESCUENTO";
 
 	/**
+	 * D18 (P5): devolución al partícipe de un descuento indebido o pago de más que el usuario marcó en una fila de la carga
+	 * Petro/ARCH. {@code idOrigen} = {@code PXCACDGO}, un código real de CRD.PXCA. Es OTRO origen y no
+	 * {@link #CRD_DEVOLUCION_DESCUENTO} porque CXP no admite dos órdenes vivas del mismo (origen, idOrigen) y un DSSBCDGO y
+	 * un PXCACDGO pueden coincidir numéricamente. 24 caracteres (cabe en PGTRIDOR).
+	 */
+	public static final String CRD_DEVOL_DESCUENTO_FILA = "CRD_DEVOL_DESCUENTO_FILA";
+
+	/**
+	 * Devolución al partícipe del excedente de un cobro CBCR (destino elegible del excedente, línea DEVOLUCION de
+	 * {@code CRD.DCBC}). {@code idOrigen} = {@code DCBCCDGO}. 20 caracteres (cabe en PGTRORGN, VARCHAR2(30)).
+	 */
+	public static final String CRD_DEVOLUCION_COBRO = "CRD_DEVOLUCION_COBRO";
+
+	/**
 	 * Pago de una planilla del IESS (rol normal, prestamos quirografarios, prestamos
 	 * hipotecarios o fondos de reserva), originado en RHH.PLIS. PGTRIDOR lleva el
 	 * RHH.PLIS.PLISCDGO correspondiente. Nace CONFIRMADO por debito automatico: el IESS ya
@@ -135,5 +149,8 @@ public interface OrigenPagoExterno {
 	 * al confirmar cada uno (N3) en vez de uno consolidado desde RRHH.</p>
 	 */
 	public static final String RHH_NOMINA_EMPLEADO = "RHH_NOMINA_EMPLEADO";
+
+	/** Pago del finiquito (RHH.LQDC) por la bandeja de Tesoreria. PGTRIDOR lleva LQDCCDGO. */
+	public static final String RHH_FINIQUITO = "RHH_FINIQUITO";
 
 }

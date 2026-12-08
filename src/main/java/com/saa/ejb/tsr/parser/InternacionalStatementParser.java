@@ -52,7 +52,7 @@ public class InternacionalStatementParser extends AbstractExcelStatementParser {
         DetalleExtractoBancario d = new DetalleExtractoBancario();
         d.setFechaTransaccion(parseFechaISO(fechaTexto));
         d.setCodigoMovimiento(getCellString(row, COL_CODIGO_MOVIMIENTO));
-        d.setDescripcion(getCellString(row, COL_DESCRIPCION));
+        d.setDescripcion(descripcionDeExtracto(getCellString(row, COL_DESCRIPCION)));
         d.setReferencia(getCellString(row, COL_REFERENCIA));
         d.setDebito(getCellMontoUS(row, COL_DEBITO));
         d.setCredito(getCellMontoUS(row, COL_CREDITO));

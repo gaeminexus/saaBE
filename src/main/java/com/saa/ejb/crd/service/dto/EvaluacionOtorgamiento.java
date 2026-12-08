@@ -35,6 +35,17 @@ public class EvaluacionOtorgamiento {
     /** Uno por regla incumplida, con los números. Vacía si todo cumple. */
     private List<String> mensajes = new ArrayList<>();
 
+    /** Fracción de la remuneración que cuenta como capacidad: 0,50 o, con saa.crd.reglasOtorgamiento y la regla PORCENTAJE_ENDEUDAMIENTO activa, la de la tabla. */
+    private Double porcentajeCapacidad;
+    /** Resultado de cada regla activa de CRD.TPRQ (vacío con saa.crd.reglasOtorgamiento apagada). Las incumplidas también están en {@code mensajes}. */
+    private List<ResultadoRegla> reglas = new ArrayList<>();
+    /** Avisos que no bloquean (p. ej. una regla que no se pudo medir por falta de un dato). */
+    private List<String> avisos = new ArrayList<>();
+    /** {@code true} si la capacidad no alcanza Y la cuota pasa del tope de la excepción (EXCEPCION_CAPACIDAD): ni el Comité la salva. */
+    private Boolean excedeTopeExcepcion = Boolean.FALSE;
+    /** ACTIVO / JUBILADO / otra, con saa.crd.reglasOtorgamiento encendida; {@code null} si está apagada. */
+    private String condicion;
+
     public Long getIdEntidad() { return idEntidad; }
     public void setIdEntidad(Long idEntidad) { this.idEntidad = idEntidad; }
     public Long getIdPrestamo() { return idPrestamo; }
@@ -67,4 +78,14 @@ public class EvaluacionOtorgamiento {
     public void setCupoOk(Boolean cupoOk) { this.cupoOk = cupoOk; }
     public List<String> getMensajes() { return mensajes; }
     public void setMensajes(List<String> mensajes) { this.mensajes = mensajes; }
+    public Double getPorcentajeCapacidad() { return porcentajeCapacidad; }
+    public void setPorcentajeCapacidad(Double porcentajeCapacidad) { this.porcentajeCapacidad = porcentajeCapacidad; }
+    public List<ResultadoRegla> getReglas() { return reglas; }
+    public void setReglas(List<ResultadoRegla> reglas) { this.reglas = reglas; }
+    public List<String> getAvisos() { return avisos; }
+    public void setAvisos(List<String> avisos) { this.avisos = avisos; }
+    public Boolean getExcedeTopeExcepcion() { return excedeTopeExcepcion; }
+    public void setExcedeTopeExcepcion(Boolean excedeTopeExcepcion) { this.excedeTopeExcepcion = excedeTopeExcepcion; }
+    public String getCondicion() { return condicion; }
+    public void setCondicion(String condicion) { this.condicion = condicion; }
 }

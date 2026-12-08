@@ -36,6 +36,20 @@ public class SolicitudRegistroAporte {
     private LocalDate periodoDevengo;
 
     /**
+     * Destino elegible del excedente (cobros CBCR): {@code true} deja {@code APRTPRDV} en NULL (aporte sin devengo). Incompatible con
+     * {@code periodoDevengo}. Nulo o {@code false} = comportamiento de siempre (sin período, el mes de la fecha).
+     */
+    private Boolean sinDevengo;
+
+    public Boolean getSinDevengo() {
+        return sinDevengo;
+    }
+
+    public void setSinDevengo(Boolean sinDevengo) {
+        this.sinDevengo = sinDevengo;
+    }
+
+    /**
      * Empresa contable (SCP.PJRQ) sobre la que se genera el asiento. Obligatorio.
      *
      * Lo manda el frontend desde la empresa de la sesión. Cuando la llamada viene de

@@ -286,4 +286,11 @@ public class NotaCreditoCompra implements Serializable {
         public void setFechaAnulacion(java.time.LocalDateTime fechaAnulacion) { this.fechaAnulacion = fechaAnulacion; }
         public String getUsuarioAnulacion() { return usuarioAnulacion; }
         public void setUsuarioAnulacion(String usuarioAnulacion) { this.usuarioAnulacion = usuarioAnulacion; }
+
+    /** Centro de costo del documento (NTCCCNCS), CNT.CNCS: lo escoge el usuario en la cabecera. Solo se llena con saa.cxp.sustentoPorCentroCosto o saa.cxp.ivaPorCentroCosto encendidas (sql/440). */
+    @Basic @Column(name = "NTCCCNCS")
+    private Long idCentroCosto;
+
+    public Long getIdCentroCosto() { return idCentroCosto; }
+    public void setIdCentroCosto(Long idCentroCosto) { this.idCentroCosto = idCentroCosto; }
 }

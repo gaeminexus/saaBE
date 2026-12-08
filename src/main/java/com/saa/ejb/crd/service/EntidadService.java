@@ -31,6 +31,20 @@ public interface EntidadService extends EntityService<Entidad>{
 	 * @param numeroIdentificacion : Número de identificación (cédula/RUC)
 	 * @return : Entidad encontrada o null
 	 */
+	/**
+	 * L-4 — Guardado de la FICHA del partícipe ({@code POST/PUT /entd}): recorta el número de identificación, valida su forma
+	 * (cédula, RUC o pasaporte), la unicidad frente a otras entidades y, si no es persona jurídica, los datos personales
+	 * obligatorios (fecha de nacimiento, género, estado civil, estado); después llama a {@link #saveSingle(Entidad, String)}.
+	 * No lo usan los procesos internos (jubilación): para esos sigue {@code saveSingle}.
+	 *
+	 * @param entidad : Entidad a guardar
+	 * @param usuario : Usuario que hace el cambio
+	 * @return : Entidad guardada
+	 * @throws com.saa.ejb.crd.util.DatosObligatoriosParticipeException : faltan datos o la identificación no vale / ya existe (400)
+	 * @throws Throwable : Excepcion
+	 */
+	Entidad saveFicha(Entidad entidad, String usuario) throws Throwable;
+
 	Entidad selectByNumeroIdentificacion(String numeroIdentificacion) throws Throwable;
 
 	/**
@@ -93,5 +107,22 @@ public interface EntidadService extends EntityService<Entidad>{
 	 * @throws Throwable : Excepcion
 	 */
 	Entidad saveSingle(Entidad entidad, String usuario) throws Throwable;
+
+
+	/**
+	 * Estados a los que se puede pasar un partícipe A MANO: los de la propiedad {@code saa.crd.estadosParticipeManuales}
+	 * (códigos alternos de CRD.ESPR) con su nombre. Cada elemento: {@code codigo}, {@code nombre}.
+	 */
+	java.util.List<java.util.Map<String, Object>> estadosManuales() throws Throwable;
+
+	/**
+	 * Cambio manual de estado (la única vía; el PUT genérico de ENTD ya no cambia el estado con
+	 * {@code saa.crd.estadoSoloPorAcciones} encendida). Solo hacia un estado de la lista de {@link #estadosManuales()} y no
+	 * desde uno con salida propia (2, 3, 5). Deja la bitácora en CRD.CMNT (motivo, usuario, fecha y de qué estado a cuál).
+	 *
+	 * @throws com.saa.basico.util.IncomeException {@code ESTADO_NO_MANUAL} (409), {@code PARAMETRO_INVALIDO} (400, falta el
+	 *         motivo)
+	 */
+	Entidad cambiarEstadoManual(Long idEntidad, Long idEstado, String motivo, String usuario) throws Throwable;
 
 }

@@ -31,6 +31,9 @@ public class RequisitosPrestamoRest {
     @EJB
     private RequisitosPrestamoService requisitosPrestamoService;
 
+    @EJB
+    private com.saa.ejb.crd.service.SolicitudPrestamoService solicitudPrestamoService;
+
     @Context
     private UriInfo context;
 
@@ -69,9 +72,16 @@ public class RequisitosPrestamoRest {
     public Response put(RequisitosPrestamo registro) {
         System.out.println("LLEGA AL SERVICIO PUT - RQPR");
         try {
+            if (registro != null && registro.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(registro.getIdSolicitud());
+            }
             RequisitosPrestamo resultado = requisitosPrestamoService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al actualizar requisito de préstamo: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
@@ -82,9 +92,16 @@ public class RequisitosPrestamoRest {
     public Response post(RequisitosPrestamo registro) {
         System.out.println("LLEGA AL SERVICIO POST - RQPR");
         try {
+            if (registro != null && registro.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(registro.getIdSolicitud());
+            }
             RequisitosPrestamo resultado = requisitosPrestamoService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al crear requisito de préstamo: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
@@ -115,10 +132,18 @@ public class RequisitosPrestamoRest {
     public Response delete(@PathParam("id") Long id) {
         System.out.println("LLEGA AL SERVICIO DELETE - RQPR");
         try {
+            RequisitosPrestamo previa = requisitosPrestamoDaoService.find(new RequisitosPrestamo(), id);
+            if (previa != null && previa.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(previa.getIdSolicitud());
+            }
             RequisitosPrestamo elimina = new RequisitosPrestamo();
             requisitosPrestamoDaoService.remove(elimina, id);
             return Response.status(Response.Status.NO_CONTENT).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al eliminar requisito de préstamo: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }

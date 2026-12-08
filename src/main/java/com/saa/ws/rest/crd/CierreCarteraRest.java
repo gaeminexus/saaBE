@@ -45,6 +45,12 @@ public class CierreCarteraRest {
      * @param solicitud { idEmpresa, anio, mes, usuario, ip, observacion }
      * @return 200 con el CierreCartera calculado; 500 si falta parametrización
      */
+    /** Un rechazo de negocio del cierre (IncomeException con codigo en mayusculas, p. ej. CUOTAS_7_SIN_FECHA: ...) es 400 con el texto; lo inesperado sigue siendo 500. */
+    private static Response.Status estadoDeError(Throwable e) {
+        boolean negocio = e instanceof com.saa.basico.util.IncomeException && e.getMessage() != null && e.getMessage().matches("(?s)^[A-Z][A-Z0-9_]{2,}:.*");
+        return negocio ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR;
+    }
+
     @POST
     @Path("/previsualizar")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -59,7 +65,7 @@ public class CierreCarteraRest {
                     .type(MediaType.APPLICATION_JSON)
                     .build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+            return Response.status(estadoDeError(e))
                     .entity("Error al previsualizar el cierre de cartera: " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
@@ -93,7 +99,7 @@ public class CierreCarteraRest {
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+            return Response.status(estadoDeError(e))
                     .entity("Error al ejecutar el cierre de cartera: " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
@@ -155,8 +161,14 @@ public class CierreCarteraRest {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.IncomeException eMayorizado) {
+            // R1130e-b: periodo mayorizado al reabrir la cartera -> 409 con el mensaje; lo demas queda como estaba.
+            if (!com.saa.ejb.crd.service.ReglaReabrirExigeDesmayorizado.esDeEstaRegla(eMayorizado.getMessage())) {
+                return Response.status(estadoDeError(eMayorizado)).entity("Error al reversar el cierre de cartera: " + eMayorizado.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            }
+            return Response.status(Response.Status.CONFLICT).entity(eMayorizado.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+            return Response.status(estadoDeError(e))
                     .entity("Error al reversar el cierre de cartera: " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON)
                     .build();
@@ -188,6 +200,12 @@ public class CierreCarteraRest {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.IncomeException eMayorizado) {
+            // R1130e-b: periodo mayorizado al reabrir la cartera -> 409 con el mensaje; lo demas queda como estaba.
+            if (!com.saa.ejb.crd.service.ReglaReabrirExigeDesmayorizado.esDeEstaRegla(eMayorizado.getMessage())) {
+                return Response.status(Response.Status.BAD_REQUEST).entity("Error al reabrir la cartera: " + eMayorizado.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            }
+            return Response.status(Response.Status.CONFLICT).entity(eMayorizado.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return Response.status(e instanceof com.saa.basico.util.IncomeException
                             ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR)

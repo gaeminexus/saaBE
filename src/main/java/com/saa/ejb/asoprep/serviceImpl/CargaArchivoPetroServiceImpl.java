@@ -26,6 +26,7 @@ import com.saa.ejb.crd.service.DetalleCargaArchivoService;
 import com.saa.ejb.crd.service.MotorPagoPrestamoService;
 import com.saa.ejb.crd.service.ParticipeXCargaArchivoService;
 import com.saa.ejb.crd.service.PrelacionCuotas;
+import com.saa.ejb.crd.service.ReglaDestinoAntesDeCascada;
 import com.saa.ejb.crd.service.dto.ContextoPago;
 import com.saa.ejb.crd.service.dto.DiferenciaParticipeDistribucionBanda;
 import com.saa.ejb.crd.service.dto.ResultadoAplicacionPago;
@@ -251,6 +252,12 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
      * la fase 3 (no al salir) y nunca se lee fuera de ella; la clase es {@code @Stateful}.
      */
     private Set<Long> prestamosConMoraRecalculadaCargaActual = new HashSet<>();
+
+    /**
+     * Avance en memoria de la aplicacion en curso (GET asgn/avanceAplicacionPetro/{idCarga}); se abre al ENTRAR a la aplicacion y se cierra (TERMINADO o ERROR) en el finally.
+     * Campo de instancia por la misma razon que los de arriba (bean {@code @Stateful}); nulo fuera de una aplicacion.
+     */
+    private com.saa.ejb.asoprep.service.AvanceAplicacionPetro avanceActual;
 
     /**
      * B6-b (2026-11-01): usuario que pulsa «Procesar» en la ejecucion en curso de {@link #aplicarPagosArchivoPetro}.
@@ -523,7 +530,8 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
      * @return cuántas entidades desprendió (0 si no hizo falta)
      */
     private int aliviarContextoReproceso() {
-        if (!modoReproceso) {
+        // Aplicacion normal: solo con saa.petro.vaciarContextoPorParticipe (apagada por defecto). Los campos de este bean no guardan entidades (lo verifica ContextoPorParticipePruebas).
+        if (!modoReproceso && !com.saa.ejb.asoprep.service.ReglaVaciarContextoPorParticipe.activa()) {
             return 0;
         }
         int desprendidas = contextoPersistenciaService.volcarYDesprenderSiExcede(
@@ -999,17 +1007,29 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
     
     /**
      * Lee el contenido completo del archivo
-     * Usa ISO-8859-1 para leer correctamente caracteres especiales como ñ, á, é, í, ó, ú
+     * Detecta la codificacion (BOM UTF-8, UTF-8 estricto o ISO-8859-1 como siempre): ver {@link #decodificarBytes(byte[])}.
      */
     private String leerContenidoArchivo(InputStream inputStream) throws Exception {
         StringBuilder contenido = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.ISO_8859_1))) {
+        String texto = decodificarBytes(inputStream.readAllBytes());
+        try (BufferedReader reader = new BufferedReader(new java.io.StringReader(texto))) {
             String linea;
             while ((linea = reader.readLine()) != null) {
                 contenido.append(linea).append("\n");
             }
         }
         return contenido.toString();
+    }
+
+    /**
+     * Tildes (2026-11-28): el UNICO paso de bytes a texto de los archivos de Petro, usado por {@link #leerContenidoArchivo} y
+     * {@link #leerFilasTextoArch}. BOM UTF-8 -> UTF-8; si no, UTF-8 estricto; si falla, ISO-8859-1 como hasta hoy (un archivo de los de
+     * siempre se lee identico; un UTF-8 ya no graba «Ã‘» en vez de Ñ). Deja en el log la codificacion usada.
+     */
+    private String decodificarBytes(byte[] bytes) {
+        DecodificadorTextoPetro.Resultado r = DecodificadorTextoPetro.decodificar(bytes);
+        System.out.println("Archivo Petro: codificacion detectada " + r.getCodificacion() + " (" + (bytes != null ? bytes.length : 0) + " bytes)");
+        return r.getTexto();
     }
     
     /**
@@ -1365,10 +1385,7 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 
     /** CSV/TXT: separador ';' (o ',' y luego tabulador si la primera linea con datos no trae ';'). */
     private List<String[]> leerFilasTextoArch(byte[] archivo) {
-        String texto = new String(archivo, StandardCharsets.UTF_8);
-        if (texto.indexOf('�') >= 0) {
-            texto = new String(archivo, StandardCharsets.ISO_8859_1);
-        }
+        String texto = decodificarBytes(archivo);
         if (texto.startsWith("﻿")) {
             texto = texto.substring(1);
         }
@@ -1927,15 +1944,51 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 	@Override
 	@TransactionAttribute(TransactionAttributeType.REQUIRED)
 	public String aplicarPagosArchivoPetro(Long codigoCargaArchivo, String usuario) throws Throwable {
+		return aplicarPagosArchivoPetro(codigoCargaArchivo, usuario, null);
+	}
+
+	@Override
+	public String aplicarPagosArchivoPetro(Long codigoCargaArchivo, String usuario, String motivoExcepcionAlerta) throws Throwable {
 		// B6-b: LO PRIMERO, antes de tocar nada: el usuario que pulsa «Procesar» tiene que existir. Si no, no se
 		// procesa y no queda nada a medias (UsuarioInvalidoException -> 400 en el REST).
 		String usuarioValido = usuarioValidacionService.validar(usuario);
+		// Doble arranque: si ya hay un avance EN_CURSO de esta carga, lanza IncomeException (el REST responde 409) antes de tocar nada.
+		com.saa.ejb.asoprep.service.AvanceAplicacionPetro avance = com.saa.ejb.asoprep.service.RegistroAvanceAplicacionPetro.iniciar(codigoCargaArchivo, usuarioValido);
+		avanceActual = avance;
 		usuarioProcesoCargaActual = usuarioValido;
 		try {
-			return aplicarPagosArchivoPetroNucleo(codigoCargaArchivo);
+			// L-10: una carga con alerta de cuadre (CRARALCD, C46) no se aplica sin una excepcion con motivo; la de la confirmacion de la recepcion ya vale.
+			exigeExcepcionAlertaCuadre(codigoCargaArchivo, usuarioValido, motivoExcepcionAlerta);
+			String resumen = aplicarPagosArchivoPetroNucleo(codigoCargaArchivo);
+			avance.terminar(resumen);
+			return resumen;
+		} catch (Throwable e) {
+			avance.error(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+			throw e;
 		} finally {
+			// Si no llego a TERMINADO ni a ERROR (p. ej. aborto por tiempo de transaccion), queda en ERROR.
+			avance.abortarSiNoTerminado("la aplicación terminó sin completarse (posible aborto por tiempo de transacción)");
+			avanceActual = null;
 			usuarioProcesoCargaActual = null;
 		}
+	}
+
+	/**
+	 * L-10: si la carga tiene alerta de cuadre y aun no tiene excepcion registrada, exige {@code motivoExcepcionAlerta} no vacio (rechaza con CARGA_CON_ALERTA_CUADRE) y lo
+	 * registra al final de la alerta con la fecha y el usuario. Sin alerta, o con la excepcion ya registrada: no hace nada. Solo para la aplicacion normal (no el reproceso).
+	 */
+	private void exigeExcepcionAlertaCuadre(Long codigoCargaArchivo, String usuario, String motivoExcepcionAlerta) throws Throwable {
+		CargaArchivo carga = cargaArchivoService.selectById(codigoCargaArchivo);
+		String alerta = carga != null ? carga.getAlertaCuadre() : null;
+		if (!com.saa.ejb.crd.service.ReglaAlertaCarga.tieneAlerta(alerta) || com.saa.ejb.crd.service.ReglaAlertaCarga.tieneExcepcion(alerta)) {
+			return;
+		}
+		if (motivoExcepcionAlerta == null || motivoExcepcionAlerta.trim().isEmpty()) {
+			throw new IncomeException(com.saa.ejb.crd.service.ReglaAlertaCarga.mensajeBloqueo(alerta));
+		}
+		carga.setAlertaCuadre(com.saa.ejb.crd.service.ReglaAlertaCarga.conExcepcion(alerta, LocalDateTime.now(), usuario, motivoExcepcionAlerta));
+		cargaArchivoService.saveSingle(carga);
+		System.out.println("⚠️ L-10: carga " + codigoCargaArchivo + " con alerta de cuadre aplicada con excepcion de " + usuario + ": " + motivoExcepcionAlerta.trim());
 	}
 
 	/**
@@ -1943,7 +1996,63 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 	 * {@link #usuarioProcesoCargaActual}) y el modo reproceso (sin usuario de proceso: conserva su comportamiento).
 	 */
 	private String aplicarPagosArchivoPetroNucleo(Long codigoCargaArchivo) throws Throwable {
+		// Memoria de vida corta (corrida de cierre por empresa/mes) para los reversos por cobro tardio: se abre al ENTRAR y se cierra al SALIR, en el hilo de la llamada.
+		com.saa.ejb.crd.service.MemoCobroTardio.abrir();
+		com.saa.ejb.asoprep.service.LoteCargaPetro.abrir();
+		// Camino normal: el avance ya lo abrio aplicarPagosArchivoPetro. Modo reproceso (llama directo al nucleo): se abre aqui y se cierra aqui.
+		com.saa.ejb.asoprep.service.AvanceAplicacionPetro propio = null;
+		if (avanceActual == null) {
+			propio = com.saa.ejb.asoprep.service.RegistroAvanceAplicacionPetro.iniciar(codigoCargaArchivo,
+				usuarioProcesoCargaActual != null ? usuarioProcesoCargaActual : usuarioReproceso);
+			avanceActual = propio;
+		}
+		try {
+			String resumen = aplicarPagosArchivoPetroNucleoInterno(codigoCargaArchivo);
+			if (propio != null) {
+				propio.terminar(resumen);
+			}
+			return resumen;
+		} catch (Throwable e) {
+			if (propio != null) {
+				propio.error(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+			}
+			throw e;
+		} finally {
+			if (propio != null) {
+				propio.abortarSiNoTerminado("la aplicación terminó sin completarse (posible aborto por tiempo de transacción)");
+				avanceActual = null;
+			}
+			com.saa.ejb.crd.service.MemoCobroTardio.cerrar();
+			com.saa.ejb.asoprep.service.LoteCargaPetro.cerrar();
+		}
+	}
+
+	private String aplicarPagosArchivoPetroNucleoInterno(Long codigoCargaArchivo) throws Throwable {
 		System.out.println("=== INICIANDO APLICACIÓN DE PAGOS - Carga: " + codigoCargaArchivo + " ===");
+		final com.saa.ejb.asoprep.service.AvanceAplicacionPetro av = avanceActual;
+		if (av != null) {
+			av.definirPasos(modoReproceso
+				? new String[][] {
+					{"VALIDACION_CARGA", "Validar la carga (estado, orden, confirmación y mes abierto)"},
+					{"REPROCESO_PREPARACION", "Preparar las operaciones vigentes al corte (reproceso)"},
+					{"VALIDACION_DESTINO", "Validar que todo valor descontado tenga destino"},
+					{"VALIDACION_TOPE", "Validar tope de afectación manual"},
+					{"PREPARACION_PRODUCTOS", "Cargar los productos y datos de la carga"},
+					{"VALIDACION_RECIBIDO_APLICADO", "Validar que lo recibido sea igual a lo aplicado"},
+					{"ASIENTO_REPARTO", "Asiento de reparto"},
+					{"ASIENTO_APLICACION", "Asiento de aplicación"},
+					{"CIERRE_CARGA", "Marcar la carga como procesada"}}
+				: new String[][] {
+					{"VALIDACION_CARGA", "Validar la carga (estado, orden, confirmación y mes abierto)"},
+					{"VALIDACION_DESTINO", "Validar que todo valor descontado tenga destino"},
+					{"VALIDACION_TOPE", "Validar tope de afectación manual"},
+					{"PREPARACION_PRODUCTOS", "Cargar los productos y datos de la carga"},
+					{"VALIDACION_RECIBIDO_APLICADO", "Validar que lo recibido sea igual a lo aplicado"},
+					{"ASIENTO_REPARTO", "Asiento de reparto"},
+					{"ASIENTO_APLICACION", "Asiento de aplicación"},
+					{"CIERRE_CARGA", "Marcar la carga como procesada"}});
+			av.iniciar("VALIDACION_CARGA");
+		}
 
 		// Reset AL ENTRAR, no al salir — ver el javadoc de los campos.
 		advertenciasVigenciaCargaActual.clear();
@@ -2032,6 +2141,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// estaba al corte. Misma transacción: si algo de abajo lanza, esto revierte con todo.
 			// ==========================================
 			if (modoReproceso) {
+				if (av != null) {
+					av.iniciar("REPROCESO_PREPARACION");
+				}
 				long inicioFase = inicioFaseReproceso("preparar operaciones vigentes al corte");
 				prepararOperacionesVigentesAlCorteReproceso(cargaArchivo);
 				// Borde de fase (§11 Rendimiento): lo preparado ya está en la base; las
@@ -2048,6 +2160,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// entidades, préstamos y cuotas; no escribe nada), así que corre con el auto-flush
 			// suspendido después de volcar todo: ninguna consulta puede ver algo distinto.
 			// ==========================================
+			if (av != null) {
+				av.iniciar("VALIDACION_DESTINO");
+			}
 			if (modoReproceso) {
 				long inicioFase = inicioFaseReproceso("validarValoresConDestino");
 				org.hibernate.FlushMode modoAnterior = contextoPersistenciaService.suspenderAutoFlush();
@@ -2059,6 +2174,8 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 				finFaseReproceso("validarValoresConDestino", inicioFase, null);
 			} else {
 				validarValoresConDestino(cargaArchivo);
+				// Lo que la fase 3 registraria como «no se aplico / requiere distribucion manual» y que validarRecibidoIgualAplicado tumbaria al final, se rechaza AHORA.
+				validarCasosSinDestinoEnLaFase(cargaArchivo);
 			}
 			// ==========================================
 
@@ -2069,6 +2186,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// partícipes antes de aplicar el primer pago.
 			// MODO REPROCESO (§11 Rendimiento): solo lectura, igual que la anterior.
 			// ==========================================
+			if (av != null) {
+				av.iniciar("VALIDACION_TOPE");
+			}
 			if (modoReproceso) {
 				long inicioFase = inicioFaseReproceso("validarTopeAfectacionManualPorParticipe");
 				org.hibernate.FlushMode modoAnterior = contextoPersistenciaService.suspenderAutoFlush();
@@ -2130,6 +2250,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 
 			// 2. ✅ OPTIMIZACIÓN: Obtener SOLO los detalles de esta carga específica
 			// En lugar de traer TODOS los detalles de TODAS las cargas con selectAll()
+			if (av != null) {
+				av.iniciar("PREPARACION_PRODUCTOS");
+			}
 			List<DetalleCargaArchivo> detallesCarga = detalleCargaArchivoDaoService.selectByCargaArchivo(codigoCargaArchivo);
 
 			// Memoización de productoDaoService.selectAllByCodigoPetro (2026-09-02), acotada al
@@ -2159,6 +2282,28 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 					cargaArchivo.getFilial().getCodigo());
 			}
 
+			// Los pasos de producto se publican apenas se conocen (la lista ya cargada), con el total de partícipes del detalle; el total real se fija al cargar la lista de cada producto.
+			final java.util.Map<Long, String> pasoDeDetalle = new java.util.HashMap<>();
+			if (av != null && detallesCarga != null) {
+				List<String[]> productosAvance = new ArrayList<>();
+				java.util.Set<String> usados = new java.util.HashSet<>();
+				for (DetalleCargaArchivo d : detallesCarga) {
+					String cod = d.getCodigoPetroProducto() != null ? d.getCodigoPetroProducto().trim().toUpperCase() : "SIN_CODIGO";
+					String codigoPaso = "PRODUCTO_" + cod;
+					int n = 2;
+					while (!usados.add(codigoPaso)) {
+						codigoPaso = "PRODUCTO_" + cod + "_" + (n++);
+					}
+					pasoDeDetalle.put(d.getCodigo(), codigoPaso);
+					productosAvance.add(new String[] {codigoPaso, "Producto " + cod,
+						d.getTotalParticipes() != null ? String.valueOf(d.getTotalParticipes().intValue()) : null});
+				}
+				av.publicarPasosDespuesDe("PREPARACION_PRODUCTOS", productosAvance);
+			}
+
+			// Datos de la carga que no cambian durante la aplicacion, en lote (en vez de una consulta por participe). Solo aceleran: una clave ausente cae a la consulta de siempre.
+			cargarLoteCargaPetro(cargaArchivo, detallesCarga);
+
 			int totalProcesados = 0;
 			int totalExitosos = 0;
 			int totalErrores = 0;
@@ -2183,6 +2328,11 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 					participeXCargaArchivoDaoService.selectByDetalleCargaArchivo(detalle.getCodigo());
 				
 				System.out.println("  Total partícipes en este producto: " + (participesDetalle != null ? participesDetalle.size() : 0));
+				final String pasoProducto = pasoDeDetalle.get(detalle.getCodigo());
+				if (av != null && pasoProducto != null) {
+					av.iniciar(pasoProducto);
+					av.fijarTotal(pasoProducto, participesDetalle != null ? participesDetalle.size() : 0);
+				}
 				
 				// 4. Procesar cada partícipe
 				for (ParticipeXCargaArchivo participe : participesDetalle) {
@@ -2195,6 +2345,10 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 							                   " - Novedad: " + participe.getNovedadesCarga() +
 							                   " - Monto: $" + participe.getTotalDescontado());
 							totalOmitidos++;
+							if (av != null && pasoProducto != null) {
+								av.participe(pasoProducto, participe.getCodigoPetro() + " / " + codigoProducto);
+								av.novedades(novedadesGeneradasCargaActual.size());
+							}
 							continue;
 						}
 
@@ -2222,6 +2376,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 								int aportesCreados = aplicarAporteAH(participe, cargaArchivo, esperadoEnLoteAportes,
 								entidadesCubiertasAportes);
 								totalAportesGenerados += aportesCreados;
+								if (av != null) {
+									av.aportesCreados(aportesCreados);
+								}
 								if (aportesCreados > 0) {
 									totalExitosos++;
 								} else if (advertenciasVigenciaCargaActual.size()
@@ -2240,11 +2397,17 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 								// es el caso normal, así que no toca ningún contador.
 								if (procesarSeguroIncendioHuerfano(participe, cargaArchivo, productosCache)) {
 									totalExitosos++;
+									if (av != null) {
+										av.pagoCreado();
+									}
 								}
 							} else {
 								// OTROS PRODUCTOS: Aplicar pagos a préstamos
 								aplicarPagoParticipe(participe, codigoProducto, cargaArchivo, productosCache);
 								totalExitosos++;
+								if (av != null) {
+									av.pagoCreado();
+								}
 							}
 						} catch (Throwable e) {
 							throw new RuntimeException("TODO O NADA: falló el procesamiento del partícipe "
@@ -2259,6 +2422,10 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 						// participesDetalle (solo se leen) y productosCache, que no se desprenden o
 						// no se modifican. Fuera del modo reproceso no hace nada.
 						desprendidasFase3 += aliviarContextoReproceso();
+						if (av != null && pasoProducto != null) {
+							av.participe(pasoProducto, participe.getCodigoPetro() + " / " + codigoProducto);
+							av.novedades(novedadesGeneradasCargaActual.size());
+						}
 				}
 			}
 			if (modoReproceso) {
@@ -2344,6 +2511,9 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// lanza ANTES de generar ningún asiento: la transacción revierte sola y no queda un
 			// asiento equivocado que después haya que deshacer restaurando la base.
 			// ==========================================
+			if (av != null) {
+				av.iniciar("VALIDACION_RECIBIDO_APLICADO");
+			}
 			long inicioInvariante = modoReproceso ? inicioFaseReproceso("validarRecibidoIgualAplicado") : 0L;
 			validarRecibidoIgualAplicado(cargaArchivo);
 			if (modoReproceso) {
@@ -2360,14 +2530,23 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			// sin cambio, sigue grabando «SISTEMA» (ahora explícito, antes era el relleno de cnt).
 			// B8-r: en reproceso, el usuario de la regla del periodo (REPROCESO hasta 2026-08; desde 2026-09 el usuarioCarga).
 			String usuarioAsientos = usuarioDeLaCarga(cargaArchivo);
+			if (av != null) {
+				av.iniciar("ASIENTO_REPARTO");
+			}
 			cobroPetroContableService.contabilizarReparto(codigoCargaArchivo, usuarioAsientos);
 			// 2b. APLICACION: D 2.3.02.05/2.3.02.10 -> H cuentas reales, plantilla 21 + bandas.
+			if (av != null) {
+				av.iniciar("ASIENTO_APLICACION");
+			}
 			cobroPetroContableService.contabilizarAplicacion(codigoCargaArchivo, usuarioAsientos);
 			if (modoReproceso) {
 				finFaseReproceso("asientos REPARTO y APLICACION", inicioAsientos, null);
 			}
 
 			// Actualizar estado de CargaArchivo a 3 (PROCESADO)
+			if (av != null) {
+				av.iniciar("CIERRE_CARGA");
+			}
 			cargaArchivo.setEstado(3L);
 			cargaArchivoService.saveSingle(cargaArchivo);
 			System.out.println("✅ CargaArchivo actualizado a estado PROCESADO (3)");
@@ -3042,6 +3221,187 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 		throw new IncomeException(mensaje.toString());
 	}
 
+	/**
+	 * Entidades del rol Petro: del lote de la carga si el rol tiene exactamente UNA entidad (se relee por id: siempre el estado actual), y si no, la consulta de siempre.
+	 */
+	private List<Entidad> entidadesPorCodigoPetro(Long codigoPetro) throws Throwable {
+		com.saa.ejb.asoprep.service.LoteCargaPetro lote = com.saa.ejb.asoprep.service.LoteCargaPetro.actual();
+		Long id = lote != null ? lote.entidadDeRol(codigoPetro) : null;
+		if (id != null) {
+			Entidad e = entidadDaoService.find(new Entidad(), id);
+			if (e != null) {
+				List<Entidad> una = new ArrayList<>();
+				una.add(e);
+				return una;
+			}
+		}
+		return entidadDaoService.selectByCodigoPetro(codigoPetro);
+	}
+
+	/**
+	 * Pre-validacion (misma regla que la fase 3, evaluada ANTES de aplicar nada): casos en que la fase registraria la novedad «no se aplico ... requiere distribucion manual»
+	 * y seguiria, sabiendo que {@link #validarRecibidoIgualAplicado} tumbara la carga al final. Se lista el conjunto COMPLETO y se rechaza la aplicacion. Solo carga normal: en
+	 * reproceso el HS se aplica como seguro de la cuota (D-023).
+	 *
+	 * <p>Caso 1 (HS sin seguro en la cuota): fila PH/PP a la que le corresponde el HS del participe ({@link #hsDeLaFila}, la misma decision de la fase), sin afectacion manual (AVPC),
+	 * cuya cuota a pagar ({@link #buscarCuotaAPagar}, la MISMA busqueda de la fase) tiene {@code valorSeguroIncendio = 0}, y sin destino del sobrante vigente. Caso 2 (ARCH): la linea
+	 * trae un prestamo que ya no esta entre los activos de la entidad, tambien sin AVPC ni destino del sobrante.</p>
+	 *
+	 * <p>Garantia y limite: decide con la misma cuota que la fase mientras ninguna fila anterior del MISMO prestamo la haya pagado antes (el HS va con la primera fila del producto, que es la
+	 * primera que se procesa). {@code buscarCuotaAPagar} puede marcar cuotas de saldo insignificante como PAGADA, igual que lo haria la fase; si esta validacion rechaza, la transaccion
+	 * revierte esa marca con todo lo demas.</p>
+	 */
+	private void validarCasosSinDestinoEnLaFase(CargaArchivo cargaArchivo) throws Throwable {
+		System.out.println("=== VALIDANDO CASOS QUE LA FASE DE PAGOS NO PODRIA APLICAR (HS sin seguro en la cuota, linea ARCH sin prestamo activo) ===");
+		List<DetalleCargaArchivo> detallesCarga = detalleCargaArchivoDaoService.selectByCargaArchivo(cargaArchivo.getCodigo());
+		if (detallesCarga == null) {
+			return;
+		}
+		Map<String, List<Producto>> productosCache = new HashMap<>();
+		List<String> casos = new ArrayList<>();
+		for (DetalleCargaArchivo detalle : detallesCarga) {
+			String codigoProducto = detalle.getCodigoPetroProducto();
+			boolean esPhPp = CODIGO_PRODUCTO_PH.equalsIgnoreCase(codigoProducto) || CODIGO_PRODUCTO_PP.equalsIgnoreCase(codigoProducto);
+			if (codigoProducto == null || CODIGO_PRODUCTO_APORTES.equalsIgnoreCase(codigoProducto) || CODIGO_PRODUCTO_HS.equalsIgnoreCase(codigoProducto)) {
+				continue;
+			}
+			List<ParticipeXCargaArchivo> participes = participeXCargaArchivoDaoService.selectByDetalleCargaArchivo(detalle.getCodigo());
+			if (participes == null) {
+				continue;
+			}
+			for (ParticipeXCargaArchivo participe : participes) {
+				boolean esLineaArch = participe.getPrestamo() != null && participe.getPrestamo().getCodigo() != null;
+				double hsFila = esPhPp ? hsDeLaFila(participe, codigoProducto, cargaArchivo) : 0.0;
+				if (hsFila <= 0.01 && !esLineaArch) {
+					continue;
+				}
+				if (nullSafe(participe.getTotalDescontado()) <= 0.01 && hsFila <= 0.01) {
+					continue;
+				}
+				// La fase aplica SOLO las afectaciones manuales (AVPC) si las hay: esta fila tiene destino.
+				if (tieneAfectacionesManuales(participe)) {
+					continue;
+				}
+				List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+				if (entidades == null || entidades.isEmpty()) {
+					continue; // la fase lo omite: lo cubre validarValoresConDestino con las novedades de la fase 2
+				}
+				List<Producto> productos = resolverProductosPorCodigo(codigoProducto, productosCache);
+				if (productos == null || productos.isEmpty()) {
+					continue;
+				}
+				List<Prestamo> prestamos = new ArrayList<>();
+				for (Producto producto : productos) {
+					List<Prestamo> delProducto = prestamoDaoService.selectByEntidadYProductoActivosById(entidades.get(0).getCodigo(), producto.getCodigo());
+					if (delProducto != null) {
+						prestamos.addAll(delProducto);
+					}
+				}
+				if (prestamos.isEmpty()) {
+					continue;
+				}
+				if (esLineaArch) {
+					final Long idPrestamoLinea = participe.getPrestamo().getCodigo();
+					boolean activo = false;
+					for (Prestamo candidato : prestamos) {
+						if (idPrestamoLinea.equals(candidato.getCodigo())) {
+							activo = true;
+						}
+					}
+					if (!activo) {
+						if (com.saa.ejb.asoprep.service.ReglaCasoSinDestinoEnFase.lineaArchSinPrestamoActivo(true, false, false, tieneDestinoSobrante(cargaArchivo, participe))) {
+							casos.add("Rol " + participe.getCodigoPetro() + " " + participe.getNombre() + " (" + codigoProducto + "): el préstamo " + idPrestamoLinea
+								+ " de la línea ARCH ya no está activo; $" + String.format("%,.2f", nullSafe(participe.getTotalDescontado())) + " requieren distribución manual (AVPC)");
+						}
+						continue;
+					}
+					final Long idLinea = idPrestamoLinea;
+					prestamos.removeIf(p -> !idLinea.equals(p.getCodigo()));
+				}
+				if (hsFila <= 0.01) {
+					continue;
+				}
+				DetallePrestamo cuota = buscarCuotaAPagar(prestamos, cargaArchivo);
+				if (cuota == null || !com.saa.ejb.asoprep.service.ReglaCasoSinDestinoEnFase.hsSinSeguroEnCuota(hsFila, false, true, nullSafe(cuota.getValorSeguroIncendio()),
+						tieneDestinoSobrante(cargaArchivo, participe))) {
+					continue;
+				}
+				casos.add("Rol " + participe.getCodigoPetro() + " " + participe.getNombre() + " (" + codigoProducto + "): HS de $" + String.format("%,.2f", hsFila)
+					+ " descontado por Petro, pero la cuota #" + cuota.getNumeroCuota() + " del préstamo "
+					+ (cuota.getPrestamo() != null ? cuota.getPrestamo().getCodigo() : null) + " no tiene seguro de incendio; requiere distribución manual (AVPC)");
+			}
+		}
+		if (casos.isEmpty()) {
+			System.out.println("✅ Ningún caso sin destino en la fase de pagos");
+			return;
+		}
+		String mensaje = com.saa.ejb.asoprep.service.ReglaCasoSinDestinoEnFase.mensaje(casos);
+		System.err.println(mensaje);
+		throw new IncomeException(mensaje);
+	}
+
+	/** Si alguna novedad del participe tiene afectaciones manuales (AVPC): la fase las aplica EXCLUSIVAMENTE (mismo criterio que {@link #verificarYAplicarAfectacionesManualesTotales}, solo lectura). */
+	private boolean tieneAfectacionesManuales(ParticipeXCargaArchivo participe) throws Throwable {
+		List<NovedadParticipeCarga> novedades = novedadParticipeCargaDaoService.selectByParticipe(participe.getCodigo());
+		if (novedades == null) {
+			return false;
+		}
+		for (NovedadParticipeCarga novedad : novedades) {
+			List<AfectacionValoresParticipeCarga> afectaciones = afectacionValoresParticipeCargaDaoService.selectByNovedad(novedad.getCodigo());
+			if (afectaciones != null && !afectaciones.isEmpty()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Llena el {@link com.saa.ejb.asoprep.service.LoteCargaPetro} de este hilo con lo que no cambia mientras se aplican los pagos: las entidades por rol Petro (solo roles con una entidad), el
+	 * historial de sueldo activo de las entidades de AH y los participes con afectaciones manuales (AVPC). Lo que SI cambia (cuotas, PGPR, estado de los prestamos, aportes) NO se trae.
+	 * Un fallo de estas consultas se propaga (todo o nada: un error de base no se disimula); una CLAVE ausente en el lote, en cambio, nunca decide: cae a la consulta de siempre.
+	 */
+	private void cargarLoteCargaPetro(CargaArchivo cargaArchivo, List<DetalleCargaArchivo> detallesCarga) throws Throwable {
+		com.saa.ejb.asoprep.service.LoteCargaPetro lote = com.saa.ejb.asoprep.service.LoteCargaPetro.actual();
+		if (lote == null || detallesCarga == null) {
+			return;
+		}
+		{
+			java.util.Set<Long> roles = new java.util.LinkedHashSet<>();
+			java.util.Set<Long> rolesAportes = new java.util.LinkedHashSet<>();
+			for (DetalleCargaArchivo detalle : detallesCarga) {
+				List<ParticipeXCargaArchivo> participes = participeXCargaArchivoDaoService.selectByDetalleCargaArchivo(detalle.getCodigo());
+				if (participes == null) {
+					continue;
+				}
+				boolean esAportes = CODIGO_PRODUCTO_APORTES.equalsIgnoreCase(detalle.getCodigoPetroProducto());
+				for (ParticipeXCargaArchivo p : participes) {
+					if (p.getCodigoPetro() != null) {
+						roles.add(p.getCodigoPetro());
+						if (esAportes) {
+							rolesAportes.add(p.getCodigoPetro());
+						}
+					}
+				}
+			}
+			List<Entidad> entidades = entidadDaoService.selectByCodigosPetro(new ArrayList<>(roles));
+			List<Long[]> pares = new ArrayList<>();
+			for (Entidad e : entidades) {
+				pares.add(new Long[] {e.getRolPetroComercial(), e.getCodigo()});
+			}
+			lote.cargarEntidades(pares);
+			// historial activo: solo de las entidades de AH que tienen UNA entidad por rol (las demas caen a la consulta de siempre)
+			List<Long> idsAportes = new ArrayList<>();
+			for (Long rol : rolesAportes) {
+				Long id = lote.entidadDeRol(rol);
+				if (id != null) {
+					idsAportes.add(id);
+				}
+			}
+			lote.cargarHistoriales(idsAportes, historialSueldoDaoService.selectActivosPorEntidades(idsAportes));
+			lote.cargarParticipesConAfectaciones(afectacionValoresParticipeCargaDaoService.selectParticipesConAfectacionPorCarga(cargaArchivo.getCodigo()));
+		}
+	}
+
 	@Override
 	public List<Map<String, Object>> obtenerValoresSinDestino(Long codigoCargaArchivo) throws Throwable {
 		System.out.println("Consultando valores sin destino de la carga: " + codigoCargaArchivo);
@@ -3344,6 +3704,8 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 			+ idCarga + ") ===");
 
 		double recibido = transferenciaCargaPetroDaoService.sumaValorVigentesByCarga(idCarga);
+		// N-14 (D-218): el excedente sin dueño que la confirmacion llevo a otros ingresos no es dinero por aplicar.
+		recibido = com.saa.ejb.crd.service.ReglaExcedenteSinDueno.recibidoNeto(recibido, cobroPetroContableService.excedenteAOtrosIngresos(idCarga));
 		String notaReproceso = "";
 		if (modoReproceso && montoSinParticipeCargaActual > 0.0) {
 			// MODO REPROCESO (C4): lo descontado a roles Petro sin partícipe en el SAA no se
@@ -4882,7 +5244,7 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 		System.out.println("   No se encontraron afectaciones manuales - Continuando con proceso normal");
 		
 		// ✅ OPTIMIZACIÓN: Buscar entidad UNA SOLA VEZ
-		List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+		List<Entidad> entidades = entidadesPorCodigoPetro(participe.getCodigoPetro());
 		if (entidades == null || entidades.isEmpty()) {
 			System.out.println("⚠️ PROCESAMIENTO OMITIDO - No se encontró entidad con código Petro: " + participe.getCodigoPetro());
 			if (modoReproceso) {
@@ -5173,8 +5535,6 @@ private boolean procesarSeguroIncendioHuerfano(ParticipeXCargaArchivo participeH
 	ParticipeXCargaArchivo filaPP = participeXCargaArchivoDaoService.selectByCodigoPetroYProductoEnCarga(
 		participeHS.getCodigoPetro(), CODIGO_PRODUCTO_PP, cargaArchivo.getCodigo());
 	if (filaPH != null || filaPP != null) {
-		System.out.println("  HS NO huérfano - Partícipe " + participeHS.getCodigoPetro()
-			+ " tiene fila PH/PP en esta carga; su HS ya viaja sumado a ese monto.");
 		return false;
 	}
 
@@ -5197,7 +5557,7 @@ private boolean procesarSeguroIncendioHuerfano(ParticipeXCargaArchivo participeH
 	System.out.println("  ⚠️ HS HUÉRFANO - Partícipe " + participeHS.getCodigoPetro() + " ("
 		+ participeHS.getNombre() + ") - Monto: $" + montoHS + " - Sin fila PH/PP en esta carga");
 
-	List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participeHS.getCodigoPetro());
+	List<Entidad> entidades = entidadesPorCodigoPetro(participeHS.getCodigoPetro());
 	if (entidades == null || entidades.isEmpty()) {
 		if (modoReproceso) {
 			// MODO REPROCESO (C4): HS huérfano de un rol sin partícipe — misma constancia y
@@ -5487,11 +5847,82 @@ private void aplicarPagoNormalConMotor(Prestamo prestamo, double monto, CargaArc
 	if (sufijoObservacion != null && !sufijoObservacion.isEmpty()) {
 		ctx.setObservacion(ctx.getObservacion() + sufijoObservacion);
 	}
-	ResultadoAplicacionPago resultado = motorPagoPrestamoService.aplicarPago(prestamo.getCodigo(), monto, ctx);
-	System.out.println("    ✅ Pago aplicado vía motor - Recibido: $" + resultado.getValorRecibido() +
-	                   " - Aplicado: $" + resultado.getValorAplicado() +
-	                   " - Cuotas afectadas: " + resultado.getCuotasAfectadas().size());
-	manejarExcedenteNoAplicado(resultado, prestamo, cargaArchivo, participe);
+	// P5 (saa.petro.destinoAntesDeCascada, apagada): con un destino activo de devolución (3) o aporte (2), al motor va solo
+	// lo exigible al corte; lo que sobre pasa por el destino. Apagada, o con destino 1 / sin destino: todo al motor, como antes.
+	double alDestino = 0.0;
+	int tipoDestinoAntes = 0;
+	if (ReglaDestinoAntesDeCascada.activa() && !modoReproceso && !aplicandoDestinoSobrante && participe != null) {
+		com.saa.model.crd.DestinoSobrante destinoActivo = destinoSobranteActivoDe(participe, cargaArchivo);
+		tipoDestinoAntes = destinoActivo != null && destinoActivo.getTipoDestino() != null
+			? destinoActivo.getTipoDestino().intValue() : 0;
+		if (ReglaDestinoAntesDeCascada.actuaAntesDeLaCascada(tipoDestinoAntes)) {
+			double exigible = exigibleAlCorte(prestamo, cargaArchivo);
+			alDestino = ReglaDestinoAntesDeCascada.sobranteSobreExigible(monto, exigible);
+			if (alDestino > 0.0) {
+				System.out.println("    P5: préstamo " + prestamo.getCodigo() + " - recibido $" + monto + ", exigible al corte $"
+					+ exigible + ": $" + alDestino + " van al destino del sobrante (tipo " + tipoDestinoAntes + ") antes de la cascada");
+				monto = Math.round((monto - alDestino) * 100.0) / 100.0;
+			}
+		}
+	}
+	if (monto > 0.01 || alDestino <= 0.0) {
+		ResultadoAplicacionPago resultado = motorPagoPrestamoService.aplicarPago(prestamo.getCodigo(), monto, ctx);
+		System.out.println("    ✅ Pago aplicado vía motor - Recibido: $" + resultado.getValorRecibido() +
+		                   " - Aplicado: $" + resultado.getValorAplicado() +
+		                   " - Cuotas afectadas: " + resultado.getCuotasAfectadas().size());
+		manejarExcedenteNoAplicado(resultado, prestamo, cargaArchivo, participe);
+	}
+	if (alDestino > 0.0) {
+		double conDestino = aplicarDestinoSobrante(participe, cargaArchivo, alDestino,
+			"exceso sobre lo exigible al corte (préstamo " + prestamo.getCodigo() + ")");
+		novedadSiDestinoSinEfecto(participe, tipoDestinoAntes, alDestino, conDestino, prestamo.getCodigo(),
+			"exceso sobre lo exigible, préstamo " + prestamo.getCodigo());
+	}
+}
+
+/** P5: el destino del sobrante activo de la carga para el partícipe, o {@code null}. */
+private com.saa.model.crd.DestinoSobrante destinoSobranteActivoDe(ParticipeXCargaArchivo participe, CargaArchivo cargaArchivo)
+		throws Throwable {
+	List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+	if (entidades == null || entidades.isEmpty()) {
+		return null;
+	}
+	return destinoSobranteDaoService.selectActivoByCargaYEntidad(cargaArchivo.getCodigo(), entidades.get(0).getCodigo());
+}
+
+/**
+ * P5: lo exigible de un préstamo al corte de la carga = saldo real (calcularSaldosRealesCuota, mismo corte que el motor) de
+ * sus cuotas con vencimiento hasta el último día del mes de afectación.
+ */
+private double exigibleAlCorte(Prestamo prestamo, CargaArchivo cargaArchivo) throws Throwable {
+	final java.time.LocalDateTime corte = corteSaldosCarga(cargaArchivo);
+	List<DetallePrestamo> candidatas = detallePrestamoDaoService.selectCuotasConSaldoPosibleOrdenadas(
+		prestamo.getCodigo(), PrelacionCuotas.desde(), corte);
+	double exigible = 0.0;
+	if (candidatas != null) {
+		for (DetallePrestamo cuota : candidatas) {
+			if (ReglaDestinoAntesDeCascada.exigibleAlCorte(cuota.getFechaVencimiento(), corte)) {
+				exigible += Math.max(0.0, calcularSaldosRealesCuota(cuota, cargaArchivo, corte).totalPendiente);
+			}
+		}
+	}
+	return Math.round(exigible * 100.0) / 100.0;
+}
+
+/**
+ * P5: si el destino elegido (devolución o aporte) no aplicó todo lo que le tocaba, novedad bloqueante «destino elegido sin
+ * efecto» con lo que faltó. Nunca en silencio. No hace nada con la propiedad apagada.
+ */
+private void novedadSiDestinoSinEfecto(ParticipeXCargaArchivo participe, int tipoDestino, double debia, double aplicado,
+		Long codigoPrestamo, String contexto) {
+	if (!ReglaDestinoAntesDeCascada.activa() || debia - aplicado <= 0.01) {
+		return;
+	}
+	String descripcion = ReglaDestinoAntesDeCascada.mensajeSinEfecto(tipoDestino, debia, aplicado, contexto);
+	System.err.println("⛔ NOVEDAD BLOQUEANTE: " + descripcion + " Rol " + participe.getCodigoPetro());
+	registrarFilaSinPagoReproceso(participe, null, debia - aplicado, "destino elegido sin efecto");
+	registrarNovedadDeAplicacion(participe, ASPNovedadesCargaArchivo.MONTO_INCONSISTENTE, descripcion,
+		null, codigoPrestamo, aplicado, Double.valueOf(debia));
 }
 
 /**
@@ -5678,7 +6109,7 @@ private double aplicarDestinoSobrante(ParticipeXCargaArchivo participe, CargaArc
 	if (modoReproceso || aplicandoDestinoSobrante || participe == null || monto <= 0.01) {
 		return 0.0;
 	}
-	List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+	List<Entidad> entidades = entidadesPorCodigoPetro(participe.getCodigoPetro());
 	if (entidades == null || entidades.isEmpty()) {
 		return 0.0;
 	}
@@ -5742,6 +6173,20 @@ private double aplicarSobranteAAporte(com.saa.model.crd.DestinoSobrante destino,
 		boolean entroPorAportes) throws Throwable {
 	if (destino.getTipoAporte() == null || destino.getTipoAporte().getCodigo() == null) {
 		throw new IncomeException("El destino del sobrante " + destino.getCodigo() + " es «aporte» pero no tiene tipo de aporte.");
+	}
+	if (ReglaDestinoAntesDeCascada.activa()) {
+		// P5: una sola fila APRT EXCEDENTE_PETRO, sin devengo, con la marca del producto de entrada (AH si no se sabe): el
+		// asiento de aplicación acredita la línea del tipo y debita la puente de origen (3 si entró por AH, 4 si por préstamo).
+		double montoUnico = Math.round(monto * 100.0) / 100.0;
+		Aporte unico = crearNuevoAporte(entidad, destino.getTipoAporte().getCodigo(),
+			nombreTipoAporteDevengo(destino.getTipoAporte().getCodigo()), montoUnico, null, cargaArchivo,
+			com.saa.rubros.CrdTipoMovimientoAporte.EXCEDENTE_PETRO);
+		unico.setGlosa(truncarTexto(com.saa.rubros.EntradaExcedentePetro.marca(
+			productoEntrada != null ? productoEntrada : com.saa.rubros.EntradaExcedentePetro.PRODUCTO_APORTES) + " "
+			+ unico.getGlosa() + " - DSSB " + destino.getCodigo(), 2000));
+		aporteDaoService.save(unico, unico.getCodigo());
+		crearRegistroPagoAporte(unico, montoUnico, cargaArchivo, participe);
+		return montoUnico;
 	}
 	final double[] colocado = { 0.0 };
 	// Mismo criterio que aplicarAfectacionAAporte: si el dinero entró por una fila de préstamo, el aporte conserva el
@@ -5820,7 +6265,7 @@ private boolean tieneDestinoSobrante(CargaArchivo cargaArchivo, ParticipeXCargaA
 	if (modoReproceso) {
 		return false;
 	}
-	List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+	List<Entidad> entidades = entidadesPorCodigoPetro(participe.getCodigoPetro());
 	if (entidades == null || entidades.isEmpty()) {
 		return false;
 	}
@@ -6127,6 +6572,11 @@ private boolean verificarYAplicarAfectacionesManualesTotales(
 	// propagar de este método es un fallo real dentro del bucle de aplicación (ver el try
 	// puntual más abajo).
 	//
+	// Lote de la aplicación: si la carga ya sabe que este partícipe no tiene NINGUNA afectación manual, el resultado de siempre es «no hay AVPC» (ver LoteCargaPetro).
+	com.saa.ejb.asoprep.service.LoteCargaPetro loteAvpc = com.saa.ejb.asoprep.service.LoteCargaPetro.actual();
+	if (loteAvpc != null && loteAvpc.sinAfectaciones(participe.getCodigo())) {
+		return false;
+	}
 	// 1. Buscar las novedades del partícipe
 	List<NovedadParticipeCarga> novedades =
 		novedadParticipeCargaDaoService.selectByParticipe(participe.getCodigo());
@@ -7256,7 +7706,7 @@ private int aplicarAporteAH(ParticipeXCargaArchivo participe, CargaArchivo carga
 
 	// Buscar la entidad. Sin entidad = no se sabe a quién pertenece el dinero: nada que
 	// decidir en pantalla, aborta toda la carga (decisión del usuario, 2026-08-31).
-	List<Entidad> entidades = entidadDaoService.selectByCodigoPetro(participe.getCodigoPetro());
+	List<Entidad> entidades = entidadesPorCodigoPetro(participe.getCodigoPetro());
 	double montoDescontadoSinEntidad = nullSafe(participe.getTotalDescontado());
 	if ((entidades == null || entidades.isEmpty()) && modoReproceso) {
 		// MODO REPROCESO (C4): el rol Petro no está en el SAA (medido en la carga 352: 14
@@ -7310,7 +7760,6 @@ private int aplicarAporteAH(ParticipeXCargaArchivo participe, CargaArchivo carga
 	// con AVPC las ignoraba y repartia por devengo, y la carga abortaba en recibido != aplicado.
 	// Misma semantica que en las filas de prestamo: si la fila tiene AVPC se aplican SOLO ellas
 	// y no corre el devengo. Se devuelve 1 (> 0) para que el llamador la cuente como exito.
-	System.out.println("🔍 Verificando existencia de registros AfectacionValoresParticipeCarga (AH)...");
 	boolean aplicadoManual = verificarYAplicarAfectacionesManualesTotales(participe, CODIGO_PRODUCTO_APORTES, cargaArchivo);
 	if (aplicadoManual) {
 		System.out.println("✅ Se aplicaron afectaciones manuales - AH finalizado para el partícipe "
@@ -7318,13 +7767,13 @@ private int aplicarAporteAH(ParticipeXCargaArchivo participe, CargaArchivo carga
 		System.out.println("========================================");
 		return 1;
 	}
-	System.out.println("   No se encontraron afectaciones manuales - Continuando con el reparto por devengo");
 
-	System.out.println("📥 Monto total recibido: $" + montoRecibido);
 
 	// ✅ Buscar valores esperados en HistorialSueldo con estado 99
-	com.saa.model.crd.HistorialSueldo historialActivo =
-		historialSueldoDaoService.selectByEntidadYEstadoActivo(entidad.getCodigo());
+	com.saa.ejb.asoprep.service.LoteCargaPetro loteHist = com.saa.ejb.asoprep.service.LoteCargaPetro.actual();
+	com.saa.model.crd.HistorialSueldo historialActivo = loteHist != null && loteHist.tieneHistorial(entidad.getCodigo())
+		? loteHist.historial(entidad.getCodigo())
+		: historialSueldoDaoService.selectByEntidadYEstadoActivo(entidad.getCodigo());
 
 	if (historialActivo == null) {
 		// Se sabe quién es (hay Entidad), falta decidir la cuenta: NOVEDAD, no aborta —
@@ -7349,18 +7798,11 @@ private int aplicarAporteAH(ParticipeXCargaArchivo participe, CargaArchivo carga
 	double montoEsperadoCesantia = nullSafe(historialActivo.getMontoCesantia());
 	double montoEsperadoTotal = montoEsperadoJubilacion + montoEsperadoCesantia;
 
-	System.out.println("💰 Valores esperados (HistorialSueldo):");
-	System.out.println("   - Jubilación: $" + montoEsperadoJubilacion);
-	System.out.println("   - Cesantía: $" + montoEsperadoCesantia);
-	System.out.println("   - TOTAL: $" + montoEsperadoTotal);
 
 	// ✅ VALIDAR QUE AL MENOS UNO DE LOS APORTES TENGA VALOR
 	boolean tieneJubilacion = montoEsperadoJubilacion > 0.0;
 	boolean tieneCesantia = montoEsperadoCesantia > 0.0;
 
-	System.out.println("🔍 Análisis de aportes activos:");
-	System.out.println("   - Tiene Jubilación: " + tieneJubilacion);
-	System.out.println("   - Tiene Cesantía: " + tieneCesantia);
 
 	if (!tieneJubilacion && !tieneCesantia) {
 		// Mismo criterio que arriba: se sabe quién es, falta decidir la cuenta -> NOVEDAD.
@@ -7544,7 +7986,21 @@ private int distribuirAportePorDevengo(Entidad entidad, double montoRecibido,
 	int aportesCreados = 0;
 	mes = inicio;
 	guard = 0;
-	while (disponible > 0.01 && guard < TOPE_MESES_DEVENGO) {
+	// P5 (saa.petro.destinoAntesDeCascada, apagada): con destino activo de devolución (3) o aporte (2) el devengo AUTOMÁTICO
+	// del archivo no anticipa meses posteriores al de la carga: el exceso va al destino. La afectación manual y el propio
+	// destino (tiposAporte distinto de ORDEN_TIPOS_APORTE) no cambian.
+	int tipoDestinoSinAnticipo = 0;
+	if (ReglaDestinoAntesDeCascada.activa() && !modoReproceso && !aplicandoDestinoSobrante
+			&& tiposAporte == ORDEN_TIPOS_APORTE && participe != null) {
+		com.saa.model.crd.DestinoSobrante destinoActivo = destinoSobranteActivoDe(participe, cargaArchivo);
+		int tipoActivo = destinoActivo != null && destinoActivo.getTipoDestino() != null
+			? destinoActivo.getTipoDestino().intValue() : 0;
+		if (ReglaDestinoAntesDeCascada.actuaAntesDeLaCascada(tipoActivo)) {
+			tipoDestinoSinAnticipo = tipoActivo;
+		}
+	}
+	final boolean sinAnticipo = tipoDestinoSinAnticipo != 0;
+	while (disponible > 0.01 && guard < TOPE_MESES_DEVENGO && (!sinAnticipo || !mes.isAfter(mesCarga))) {
 		guard++;
 		for (Long idTipo : tiposAporte) {
 			if (disponible <= 0.01) {
@@ -7573,6 +8029,15 @@ private int distribuirAportePorDevengo(Entidad entidad, double montoRecibido,
 			}
 		}
 		mes = mes.plusMonths(1);
+	}
+
+	if (sinAnticipo && disponible > 0.01) {
+		double debia = Math.round(disponible * 100.0) / 100.0;
+		double conDestino = aplicarDestinoSobrante(participe, cargaArchivo, debia,
+			"exceso sobre lo devengado hasta el mes de la carga (" + mesCarga + ")");
+		novedadSiDestinoSinEfecto(participe, tipoDestinoSinAnticipo, debia, conDestino, null,
+			"exceso del aporte sobre lo devengado hasta " + mesCarga);
+		return aportesCreados;
 	}
 
 	if (guard >= TOPE_MESES_DEVENGO && disponible > 0.01) {

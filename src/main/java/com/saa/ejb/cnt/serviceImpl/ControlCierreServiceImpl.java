@@ -87,8 +87,35 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         controles.addAll(saldoContrarioCuentaService.controlesCierre(idEmpresa, anio, mes));
         // C53: aportes del mes sin asiento ni cobro, y 2.1 contable contra los aportes vigentes del modulo (ERROR).
         controles.addAll(controlAportesService.controlesCierre(idEmpresa, anio, mes));
+        // N-13: estados financieros (/esfo) = B17, flujo de efectivo (indirecto = directo = grupo 11) y CPRM/CCPM = B17 = G42/G48. Solo lectura, cada uno en su REQUIRES_NEW.
+        controles.add(controlSemaforoCompletoService.controlEstadosVsB17(idEmpresa, corte));
+        controles.add(controlSemaforoCompletoService.controlFlujoVsB17(idEmpresa, corte));
+        controles.addAll(controlSemaforoCompletoService.controlesInformesVsB17YG(idEmpresa, corte));
+        // N-13b: cuenta de jubilados (por plantilla 42) = CJBM = G44. ADVERTENCIA por defecto; ERROR con saa.semaforo.cjbmNivelError=true.
+        controles.add(controlSemaforoCompletoService.controlJubiladosVsG44(idEmpresa, corte));
+        // Lote 54: la cuenta de jubilados contra el modulo completo (aportes tipo 23 vigentes, sin filtrar por estado). ERROR si difieren; lo toma el candado.
+        controles.add(controlSemaforoCompletoService.controlJubiladosCuentaVsModulo(idEmpresa, corte));
+        // Lote #21: facturas del TXT del periodo sin registrar (informativo: ADVERTENCIA o OK, nunca ERROR; las «No aceptada» no entran).
+        controles.add(controlSemaforoCompletoService.controlFacturasTxtNoRegistradas(idEmpresa, corte));
+        // N-7 (equipo 2): PGPC devengados sin su debito de fondo (aporte tipo 23). ERROR si hay alguno; si no se puede medir, ADVERTENCIA.
+        controles.add(controlPgpcSinDebitoFondo(idEmpresa, anio, mes));
         return controles;
     }
+
+    /** N-13 - estados financieros, flujo y CPRM/CCPM contra el B17 y las G (controles ESFO_VS_B17, FLUJO_VS_B17, CPRM_VS_B17_G42, CCPM_VS_B17_G48). */
+    @EJB
+    private com.saa.ejb.cnt.service.ControlSemaforoCompletoService controlSemaforoCompletoService;
+
+    /** N-7 (equipo 2) - pensiones: PGPC sin debito de fondo (control PGPC_SIN_DEBITO_FONDO). */
+    @EJB
+    private com.saa.ejb.crd.service.ControlPensionFondoService controlPensionFondoService;
+
+    /** N-9 (equipo 2) - bancos contra la conciliacion cerrada del mes (detras de saa.bancos.semaforoContraConciliacion). */
+    @EJB
+    private com.saa.ejb.tsr.service.ControlBancosConciliacionService controlBancosConciliacionService;
+
+    /** Propiedad (apagada por defecto): el control BANCO_<cuenta> compara contra la conciliacion cerrada en vez del saldo bruto del extracto. */
+    static final String PROPIEDAD_BANCOS_CONTRA_CONCILIACION = "saa.bancos.semaforoContraConciliacion";
 
     /** C48 — cuotas 7 sin fecha de pago (grupo CARTERA del semáforo). */
     @EJB
@@ -101,6 +128,14 @@ public class ControlCierreServiceImpl implements ControlCierreService {
     /** C53 - aportes sin asiento y 2.1 contra el modulo (controles APORTES_SIN_ASIENTO y APORTES_21_VS_MODULO). */
     @EJB
     private com.saa.ejb.crd.service.ControlAportesService controlAportesService;
+
+    /** L-8 - provision por tipo contra la G48 (control B17_1399_VS_G48_TIPO). */
+    @EJB
+    private com.saa.ejb.crd.service.ControlProvisionCarteraService controlProvisionCarteraService;
+
+    /** L-7 - integridad del archivo B17 (control B17_OFICIAL). */
+    @EJB
+    private com.saa.ejb.cnt.service.IntegridadB17Service integridadB17Service;
 
     /** C50 - las G40-G51 atadas a la corrida de cartera vigente (control G_DESACTUALIZADAS). */
     @EJB
@@ -386,6 +421,10 @@ public class ControlCierreServiceImpl implements ControlCierreService {
 
     private void controlesBancos(List<ControlCierre> controles, Long idEmpresa, Long anio, Long mes, LocalDate corte,
             LocalDate corteSig) {
+        // N-9 (equipo 2): con la propiedad encendida, el criterio es la conciliacion CERRADA del mes (un cheque en transito ya no da ERROR eterno). Apagada, como siempre.
+        if (Boolean.getBoolean(PROPIEDAD_BANCOS_CONTRA_CONCILIACION) && controlesBancosConciliacion(controles, idEmpresa, anio, mes, corte)) {
+            return;
+        }
         // Cuentas bancarias reales (C12: TSR.BNCO.BNCOREAL = 1) activas, con su cuenta contable. El extracto
         // vigente (EXBCESTD = 1) del período del mes con la fecha "hasta" más reciente; a igualdad, el último cargado.
         Query q = em.createNativeQuery(
@@ -436,6 +475,78 @@ public class ControlCierreServiceImpl implements ControlCierreService {
             }
             controles.add(c);
         }
+    }
+
+    /**
+     * N-9: un control BANCO_<cuenta> por cuenta bancaria real, con el resultado de {@code ControlBancosConciliacionService}: ERROR_DIFERENCIA = ERROR; SIN_CONCILIACION_CERRADA = ADVERTENCIA (para
+     * que el candado no bloquee un mes aun sin conciliar); OK = OK. Si el saldo mayorizado y el saldo por asientos difieren, el detalle lo dice (es un hallazgo). Devuelve {@code false} si
+     * el servicio no pudo medir (se cae al criterio de siempre).
+     */
+    private boolean controlesBancosConciliacion(List<ControlCierre> controles, Long idEmpresa, Long anio, Long mes, LocalDate corte) {
+        List<com.saa.model.tsr.ResultadoBancoConciliacion> filas;
+        try {
+            filas = controlBancosConciliacionService.evaluar(idEmpresa, anio, mes);
+        } catch (Throwable e) {
+            System.err.println("ControlCierre.controlesBancosConciliacion: " + e.getMessage());
+            return false;
+        }
+        if (filas == null || filas.isEmpty()) {
+            return false;
+        }
+        for (com.saa.model.tsr.ResultadoBancoConciliacion r : filas) {
+            String cuenta = r.getCuentaContable() != null ? r.getCuentaContable() : "?";
+            double contable = r.getSaldoContable() != null ? r.getSaldoContable() : 0D;
+            ControlCierre c = new ControlCierre("BANCOS", "BANCO_" + cuenta,
+                    "Banco " + cuenta + " (cuenta bancaria " + r.getIdCuentaBancaria() + "): saldo contable vs conciliación cerrada al " + corte);
+            c.setValor(redondea(contable));
+            String hallazgo = "";
+            if (r.getSaldoContableControl() != null && Math.abs(r.getSaldoContableControl() - contable) > TOLERANCIA) {
+                hallazgo = " Diferencia entre saldo mayorizado y saldo por asientos: " + fmt(contable - r.getSaldoContableControl())
+                        + " (mayorizado " + fmt(contable) + ", por asientos " + fmt(r.getSaldoContableControl()) + ").";
+            }
+            if (com.saa.model.tsr.ResultadoBancoConciliacion.OK.equals(r.getResultado())) {
+                c.setEsperado(redondea(r.getSaldoConciliado() != null ? r.getSaldoConciliado() : contable));
+                c.setDiferencia(0D);
+                c.setEstado(ControlCierre.OK);
+                c.setDetalle("Saldo contable " + fmt(contable) + " = saldo en libros de la conciliación cerrada " + r.getConciliacion() + "." + hallazgo);
+            } else if (com.saa.model.tsr.ResultadoBancoConciliacion.ERROR_DIFERENCIA.equals(r.getResultado())) {
+                double conciliado = r.getSaldoConciliado() != null ? r.getSaldoConciliado() : 0D;
+                c.setEsperado(redondea(conciliado));
+                c.setDiferencia(redondea(r.getDiferencia() != null ? r.getDiferencia() : contable - conciliado));
+                c.setEstado(ControlCierre.ERROR);
+                c.setDetalle("Saldo contable " + fmt(contable) + " distinto del saldo en libros de la conciliación cerrada " + r.getConciliacion() + " (" + fmt(conciliado)
+                        + "), diferencia " + fmt(r.getDiferencia() != null ? r.getDiferencia() : contable - conciliado) + "." + hallazgo);
+            } else {
+                c.setEstado(ControlCierre.ADVERTENCIA);
+                c.setDetalle("Sin conciliación cerrada del mes " + anio + "-" + dos(mes) + (r.getEstadoConciliacion() != null ? " (la más reciente está en estado " + r.getEstadoConciliacion() + ")" : "")
+                        + ". Saldo contable " + fmt(contable) + "." + hallazgo);
+            }
+            controles.add(c);
+        }
+        return true;
+    }
+
+    /** N-7: PGPC devengados sin su debito de fondo. ERROR si cantidad > 0; ADVERTENCIA «no se pudo medir» si el servicio falla. */
+    private ControlCierre controlPgpcSinDebitoFondo(Long idEmpresa, Long anio, Long mes) {
+        ControlCierre c = new ControlCierre("PENSIONES", "PGPC_SIN_DEBITO_FONDO", "Pensiones devengadas del mes sin su débito de fondo (aporte tipo 23)");
+        try {
+            com.saa.ejb.crd.service.dto.ResultadoControlPgpcFondo r = controlPensionFondoService.pgpcSinDebitoDeFondo(idEmpresa, anio, mes);
+            c.setValor(Double.valueOf(r.getValorTotal()));
+            c.setEsperado(0D);
+            c.setDiferencia(Double.valueOf(r.getValorTotal()));
+            if (r.getCantidad() > 0) {
+                c.setEstado(ControlCierre.ERROR);
+                c.setDetalle(r.getCantidad() + " PGPC devengado(s) en " + anio + "-" + dos(mes) + " sin débito de fondo, por " + fmt(r.getValorTotal()) + ". Ejemplos (PGPC): "
+                        + r.getEjemplos() + ". Ver N7-PENSIONES-REVERSO-DEVENGO-Y-CONTROL.md.");
+            } else {
+                c.setEstado(ControlCierre.OK);
+                c.setDetalle("Todo PGPC devengado de " + anio + "-" + dos(mes) + " tiene su débito de fondo.");
+            }
+        } catch (Throwable e) {
+            c.setEstado(ControlCierre.ADVERTENCIA);
+            c.setDetalle("No se pudo medir: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+        }
+        return c;
     }
 
     // =====================================================================
@@ -552,18 +663,9 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         // El plan de cuentas del SAA sigue el catálogo de la Superintendencia: la cuenta 21 del B17 es la 2.1,
         // la 13 es la raíz de la cartera y la 1399 son las cuentas de provisión de la plantilla 37 (verificado contra
         // el B17 de mayo 2025; hoy 1.3 y 1.3.99.xx, leídas del rubro 250 y de la plantilla, no escritas en el código).
-        // El B17 ya se genera en el motor de balances (C19b) y de él sale el control de saldos negativos (C39); los
-        // controles de integridad del archivo y B17 ↔ G todavía no lo leen: se comparan con la contabilidad directa.
-        ControlCierre oficial = new ControlCierre("B17_G", "B17_OFICIAL",
-                "B17 oficial: suma de control, padres = hijas, cuentas excluidas");
-        oficial.setEstado(ControlCierre.ADVERTENCIA);
-        oficial.setDetalle("Pendiente: la integridad del archivo B17 (líneas, suma de control, padres = suma de"
-                + " hijas, cuentas sin renglón) todavía no se valida sobre el B17 del motor de balances. Mientras"
-                + " tanto, los controles B17 ↔ G de abajo usan la contabilidad del SAA con las cuentas del catálogo"
-                + " (21 = " + textoParametro(CntParametroEstadoFinanciero.CUENTA_APORTES_PARTICIPES) + ", 13 = "
-                + textoParametro(CntParametroEstadoFinanciero.CUENTA_CARTERA_CREDITOS) + ", leídas del rubro "
-                + Rubros.CNT_PARAMETROS_ESTADOS_FINANCIEROS + ").");
-        controles.add(oficial);
+        // Hasta que el B17 se genere en el motor de balances (C19b), se compara con la contabilidad directa.
+        // L-7: integridad del archivo B17 que se presenta (/esrp/archivo): lineas, suma de control, padre = hijas, ecuacion y renglones en cero. ERROR si falla o no se genera.
+        controles.add(integridadB17Service.controlIntegridad(idEmpresa, corte));
         controles.add(controlSaldosNegativosB17(idEmpresa, corte));
 
         // C50: si la ultima ejecucion de las G esta desactualizada (corrida de cartera reversada o reemplazada, o asiento posterior),
@@ -608,18 +710,16 @@ public class ControlCierreServiceImpl implements ControlCierreService {
                 controles.add(c);
             } else {
                 // mismo criterio de prefijo que el literal anterior ("2.1." con punto): la cuenta y sus subcuentas
-                String prefijo21 = cuenta21.endsWith(".") ? cuenta21 : cuenta21 + ".";
-                double c21 = -saldoDeudor(idEmpresa, corteSig, prefijo21, null);
-                double g42 = suma(" SELECT SUM(NVL(CG42SAPP, 0) + NVL(CG42SAPE, 0) + NVL(CG42SAVL, 0) + NVL(CG42RNDM, 0)) "
-                        + " FROM RPR.CG42 WHERE CG42EJRD = :ejrd", ejrdG42);
-                ControlCierre c = new ControlCierre("B17_G", "B17_21_VS_G42",
-                        "Cuenta 21 (" + cuenta21 + ", cuentas individuales) = saldo total de la G42");
-                compara(c, c21, g42, "Saldo acreedor " + cuenta21 + " al " + corte + ": " + fmt(c21) + "; G42 (ejecución detalle "
-                        + ejrdG42 + ", saldos patronal + personal + voluntario + rendimiento): " + fmt(g42) + ".");
-                controles.add(c);
+                controles.add(controlCuenta21VsG42(idEmpresa, corte, corteSig, cuenta21, ejrdG42));
             }
         } else {
             controles.add(sinEstructura("B17_21_VS_G42", "G42", anio, mes));
+        }
+
+        // I15: operaciones de la G48 con saldo < 20 USD (ADVERTENCIA, nunca bloquea). Solo si hay G48 vigente; los return de arriba (G desactualizadas,
+        // G no generadas) quedan como estan.
+        if (ejrdG48 != null) {
+            controles.add(controlG48SaldoMenor20(ejrdG48));
         }
 
         String raizCartera = ejrdG48 != null
@@ -636,26 +736,130 @@ public class ControlCierreServiceImpl implements ControlCierreService {
                         idEmpresa));
                 return;
             }
-            double bruta = saldoDeudorExcluyendo(idEmpresa, corteSig, ParametroContableService.comoPrefijo(raizCartera),
-                    cuentasProvision);
-            double provision = -saldoDeudorCuentas(idEmpresa, corteSig, cuentasProvision);
-            Object[] g48 = fila(" SELECT SUM(NVL(CG48VPVN, 0) + NVL(CG48VLVN, 0)), SUM(NVL(CG48PRCN, 0)), COUNT(*) "
-                    + " FROM RPR.CG48 WHERE CG48EJRD = :ejrd", ejrdG48);
-            double gBruta = aDouble(g48[0]);
-            double gProv = aDouble(g48[1]);
-            ControlCierre c = new ControlCierre("B17_G", "B17_13_VS_G48",
-                    "Cartera bruta (13 − 1399 del B17 = " + raizCartera + " sin la provisión) = por vencer + vencido de la G48");
-            compara(c, bruta, gBruta, "Contabilidad " + raizCartera + " sin la provisión (" + cuentasProvision + ") al " + corte + ": " + fmt(bruta) + "; G48 (ejecución"
-                    + " detalle " + ejrdG48 + ", " + aLong(g48[2]) + " operaciones): " + fmt(gBruta) + ".");
-            controles.add(c);
-            ControlCierre p = new ControlCierre("B17_G", "B17_1399_VS_G48",
-                    "Provisión (−1399 del B17 = −" + cuentasProvision + ") = provisión constituida de la G48");
-            compara(p, provision, gProv, "Saldo acreedor " + cuentasProvision + " al " + corte + ": " + fmt(provision)
-                    + "; provisión constituida G48: " + fmt(gProv) + ". Con el ⑧ (modo al corte) deben coincidir (D-015).");
-            controles.add(p);
+            controles.addAll(controlesCarteraVsG48(idEmpresa, corte, corteSig, raizCartera, cuentasProvision, ejrdG48));
+            // L-8: y por tipo (cada cuenta de provision de la plantilla 37 contra la G48 de su tipo Q/P/H), ERROR si difiere.
+            controles.addAll(controlProvisionCarteraService.controlesCierre(idEmpresa, anio, mes, ejrdG48));
         } else {
             controles.add(sinEstructura("B17_13_VS_G48", "G48", anio, mes));
         }
+    }
+
+    /**
+     * Robustez: un control del B17 cuya consulta falla sale en ADVERTENCIA «no se pudo evaluar: motivo» y {@code controlar()} sigue con los demas (antes un
+     * fallo de cualquier consulta tumbaba el semaforo entero).
+     */
+    static ControlCierre noSePudoEvaluar(String codigo, String descripcion, Throwable e) {
+        ControlCierre c = new ControlCierre("B17_G", codigo, descripcion);
+        c.setEstado(ControlCierre.ADVERTENCIA);
+        String motivo = e.getMessage() != null ? e.getMessage().replace('\n', ' ').replace('\r', ' ').trim() : e.getClass().getSimpleName();
+        c.setDetalle("No se pudo evaluar: " + (motivo.length() > 300 ? motivo.substring(0, 300) : motivo));
+        System.err.println("ControlCierre." + codigo + ": no se pudo evaluar: " + motivo);
+        return c;
+    }
+
+    /** Control B17_21_VS_G42: cuenta 21 (aportes de los participes) contra el saldo total de la G42. Una consulta que falla deja ESTE control en ADVERTENCIA. */
+    ControlCierre controlCuenta21VsG42(Long idEmpresa, LocalDate corte, LocalDate corteSig, String cuenta21, Long ejrdG42) {
+        try {
+            String prefijo21 = cuenta21.endsWith(".") ? cuenta21 : cuenta21 + ".";
+            double c21 = -saldoDeudor(idEmpresa, corteSig, prefijo21, null);
+            double g42 = suma(" SELECT SUM(NVL(CG42SAPP, 0) + NVL(CG42SAPE, 0) + NVL(CG42SAVL, 0) + NVL(CG42RNDM, 0)) "
+                    + " FROM RPR.CG42 WHERE CG42EJRD = :ejrd", ejrdG42);
+            ControlCierre c = new ControlCierre("B17_G", "B17_21_VS_G42",
+                    "Cuenta 21 (" + cuenta21 + ", cuentas individuales) = saldo total de la G42");
+            compara(c, c21, g42, "Saldo acreedor " + cuenta21 + " al " + corte + ": " + fmt(c21) + "; G42 (ejecución detalle "
+                    + ejrdG42 + ", saldos patronal + personal + voluntario + rendimiento): " + fmt(g42) + ".");
+            return c;
+        } catch (Throwable e) {
+            return noSePudoEvaluar("B17_21_VS_G42", "Cuenta 21 (" + cuenta21 + ", cuentas individuales) = saldo total de la G42", e);
+        }
+    }
+
+    /**
+     * Controles B17_13_VS_G48 (cartera bruta) y B17_1399_VS_G48 (provision) contra la G48. Cada uno en su propio try: si la consulta de uno falla, ese
+     * sale en ADVERTENCIA y el otro se evalua igual.
+     */
+    List<ControlCierre> controlesCarteraVsG48(Long idEmpresa, LocalDate corte, LocalDate corteSig, String raizCartera,
+            List<String> cuentasProvision, Long ejrdG48) {
+        List<ControlCierre> r = new ArrayList<ControlCierre>();
+        String descBruta = "Cartera bruta (13 − 1399 del B17 = " + raizCartera + " sin la provisión) = por vencer + vencido de la G48";
+        try {
+            double bruta = saldoDeudorExcluyendo(idEmpresa, corteSig, ParametroContableService.comoPrefijo(raizCartera), cuentasProvision);
+            Object[] g48 = fila(" SELECT SUM(NVL(CG48VPVN, 0) + NVL(CG48VLVN, 0)), SUM(NVL(CG48PRCN, 0)), COUNT(*) "
+                    + " FROM RPR.CG48 WHERE CG48EJRD = :ejrd", ejrdG48);
+            double gBruta = aDouble(g48[0]);
+            ControlCierre c = new ControlCierre("B17_G", "B17_13_VS_G48", descBruta);
+            compara(c, bruta, gBruta, "Contabilidad " + raizCartera + " sin la provisión (" + cuentasProvision + ") al " + corte + ": " + fmt(bruta) + "; G48 (ejecución"
+                    + " detalle " + ejrdG48 + ", " + aLong(g48[2]) + " operaciones): " + fmt(gBruta) + ".");
+            r.add(c);
+        } catch (Throwable e) {
+            r.add(noSePudoEvaluar("B17_13_VS_G48", descBruta, e));
+        }
+        String descProv = "Provisión (−1399 del B17 = −" + cuentasProvision + ") = provisión constituida de la G48";
+        try {
+            double provision = -saldoDeudorCuentas(idEmpresa, corteSig, cuentasProvision);
+            Object[] g48 = fila(" SELECT SUM(NVL(CG48VPVN, 0) + NVL(CG48VLVN, 0)), SUM(NVL(CG48PRCN, 0)), COUNT(*) "
+                    + " FROM RPR.CG48 WHERE CG48EJRD = :ejrd", ejrdG48);
+            double gProv = aDouble(g48[1]);
+            ControlCierre p = new ControlCierre("B17_G", "B17_1399_VS_G48", descProv);
+            compara(p, provision, gProv, "Saldo acreedor " + cuentasProvision + " al " + corte + ": " + fmt(provision)
+                    + "; provisión constituida G48: " + fmt(gProv) + ". Con el ⑧ (modo al corte) deben coincidir (D-015).");
+            r.add(p);
+        } catch (Throwable e) {
+            r.add(noSePudoEvaluar("B17_1399_VS_G48", descProv, e));
+        }
+        return r;
+    }
+
+    /**
+     * I15: control G48_SALDO_MENOR_20 del grupo B17_G. Valor = operaciones de la G48 con saldo &lt; 20 USD (la condicion es la de la regla de la
+     * validacion: {@link com.saa.ejb.rpr.util.CondicionesG48#SALDO_MENOR_20}), esperado = 0. ADVERTENCIA si hay alguna, OK si no. Se lee por JDBC puro
+     * (como las reglas de la validacion): si la consulta falla sale ADVERTENCIA «no se pudo evaluar» y NO marca la transaccion como rollback-only.
+     */
+    private ControlCierre controlG48SaldoMenor20(Long ejrdG48) {
+        try {
+            final long[] total = new long[1];
+            final List<Object[]> ejemplos = new ArrayList<Object[]>();
+            em.unwrap(org.hibernate.Session.class).doWork(conexion -> {
+                try (java.sql.PreparedStatement ps = conexion.prepareStatement(com.saa.ejb.rpr.util.CondicionesG48.sqlConteoSaldoMenor20())) {
+                    ps.setLong(1, ejrdG48.longValue());
+                    try (java.sql.ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) total[0] = rs.getLong(1);
+                    }
+                }
+                if (total[0] > 0) {
+                    try (java.sql.PreparedStatement ps = conexion.prepareStatement(com.saa.ejb.rpr.util.CondicionesG48.sqlEjemplosSaldoMenor20())) {
+                        ps.setLong(1, ejrdG48.longValue());
+                        try (java.sql.ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) ejemplos.add(new Object[] { rs.getString(1), rs.getBigDecimal(2) });
+                        }
+                    }
+                }
+            });
+            return controlG48SaldoMenor20(total[0], ejemplos);
+        } catch (Throwable e) {
+            System.err.println("ControlCierre.controlG48SaldoMenor20: " + e.getMessage());
+            ControlCierre c = new ControlCierre("B17_G", "G48_SALDO_MENOR_20", "Operaciones de la G48 con saldo menor a 20 USD");
+            c.setEstado(ControlCierre.ADVERTENCIA);
+            c.setDetalle("No se pudo evaluar: " + e.getMessage());
+            return c;
+        }
+    }
+
+    /** Arma el control a partir del conteo y los ejemplos (visible para la prueba). */
+    static ControlCierre controlG48SaldoMenor20(long total, List<Object[]> ejemplos) {
+        ControlCierre c = new ControlCierre("B17_G", "G48_SALDO_MENOR_20", "Operaciones de la G48 con saldo menor a 20 USD");
+        c.setValor(Double.valueOf(total));
+        c.setEsperado(Double.valueOf(0));
+        c.setDiferencia(Double.valueOf(total));
+        String texto = com.saa.ejb.rpr.util.CondicionesG48.armaTexto(total, ejemplos);
+        if (texto == null) {
+            c.setEstado(ControlCierre.OK);
+            c.setDetalle("Ninguna operación de la G48 con saldo menor a 20 USD.");
+        } else {
+            c.setEstado(ControlCierre.ADVERTENCIA);
+            c.setDetalle(texto);
+        }
+        return c;
     }
 
     /** Cuentas de la provisión de cartera (plantilla 37, aux1 83); lista vacía si no están. */
@@ -713,16 +917,54 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         return r != null ? aLong(r) : null;
     }
 
-    private double suma(String sql, Long ejrd) {
+    double suma(String sql, Long ejrd) {
         Object[] f = fila(sql, ejrd);
         return aDouble(f[0]);
     }
 
-    private Object[] fila(String sql, Long ejrd) {
-        Query q = em.createNativeQuery(sql);
-        q.setParameter("ejrd", ejrd);
-        Object r = q.getSingleResult();
-        return r instanceof Object[] ? (Object[]) r : new Object[] { r };
+    /**
+     * La primera fila de una consulta con el parametro {@code :ejrd}, por JDBC puro. Antes era una consulta nativa de JPA: un fallo suyo marcaba la transaccion
+     * de {@code controlar()} como rollback-only aunque se atrapara. Por JDBC (como las reglas de la validacion de las G) un fallo no marca nada.
+     */
+    Object[] fila(String sql, Long ejrd) {
+        List<Object> parametros = new ArrayList<Object>();
+        parametros.add(ejrd);
+        return consultaFila(sql.replace(":ejrd", "?"), parametros);
+    }
+
+    /** Lee la primera fila (todas las columnas) de una consulta con marcas {@code ?}, por JDBC puro. Sin fila lanza (como getSingleResult). */
+    Object[] consultaFila(final String sql, final List<Object> parametros) {
+        final Object[][] resultado = new Object[1][];
+        em.unwrap(org.hibernate.Session.class).doWork(conexion -> {
+            try (java.sql.PreparedStatement ps = conexion.prepareStatement(sql)) {
+                int i = 1;
+                for (Object parametro : parametros) {
+                    ps.setObject(i++, parametro);
+                }
+                try (java.sql.ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        int n = rs.getMetaData().getColumnCount();
+                        Object[] f = new Object[n];
+                        for (int k = 0; k < n; k++) {
+                            f[k] = rs.getObject(k + 1);
+                        }
+                        resultado[0] = f;
+                    }
+                }
+            }
+        });
+        if (resultado[0] == null) {
+            throw new IllegalStateException("la consulta no devolvió ninguna fila");
+        }
+        return resultado[0];
+    }
+
+    private static String marcas(int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            sb.append(i == 0 ? "?" : ", ?");
+        }
+        return sb.toString();
     }
 
     // =====================================================================
@@ -730,46 +972,46 @@ public class ControlCierreServiceImpl implements ControlCierreService {
     // =====================================================================
 
     /** Saldo deudor de las cuentas que empiezan con {@code prefijo} (y no con {@code excluido}) al corte. */
-    private double saldoDeudor(Long idEmpresa, LocalDate corteSig, String prefijo, String excluido) {
-        Query q = em.createNativeQuery(
+    double saldoDeudor(Long idEmpresa, LocalDate corteSig, String prefijo, String excluido) {
+        List<Object> parametros = new ArrayList<Object>();
+        parametros.add(idEmpresa);
+        parametros.add(Date.valueOf(corteSig));
+        parametros.add(prefijo + "%");
+        if (excluido != null) {
+            parametros.add(excluido + "%");
+        }
+        return aDouble(consultaFila(
                 " SELECT SUM(NVL(d.DTASDBEE, 0)) - SUM(NVL(d.DTASHBRR, 0)) "
                 + " FROM CNT.DTAS d JOIN CNT.ASNT a ON a.ASNTCDGO = d.ASNTCDGO "
-                + " WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < :corteSig "
-                + " AND d.DTASCNTA LIKE :prefijo " + (excluido != null ? " AND d.DTASCNTA NOT LIKE :excluido " : ""));
-        q.setParameter("empresa", idEmpresa);
-        q.setParameter("corteSig", Date.valueOf(corteSig));
-        q.setParameter("prefijo", prefijo + "%");
-        if (excluido != null) {
-            q.setParameter("excluido", excluido + "%");
-        }
-        return aDouble(q.getSingleResult());
+                + " WHERE a.PJRQCDGO = ? AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < ? "
+                + " AND d.DTASCNTA LIKE ? " + (excluido != null ? " AND d.DTASCNTA NOT LIKE ? " : ""), parametros)[0]);
     }
 
     /** Saldo deudor de las cuentas del prefijo, excluyendo una lista de cuentas exactas (P4-B). */
-    private double saldoDeudorExcluyendo(Long idEmpresa, LocalDate corteSig, String prefijo, List<String> excluidas) {
-        Query q = em.createNativeQuery(
+    double saldoDeudorExcluyendo(Long idEmpresa, LocalDate corteSig, String prefijo, List<String> excluidas) {
+        List<Object> parametros = new ArrayList<Object>();
+        parametros.add(idEmpresa);
+        parametros.add(Date.valueOf(corteSig));
+        parametros.add(prefijo + "%");
+        parametros.addAll(excluidas);
+        return aDouble(consultaFila(
                 " SELECT SUM(NVL(d.DTASDBEE, 0)) - SUM(NVL(d.DTASHBRR, 0)) "
                 + " FROM CNT.DTAS d JOIN CNT.ASNT a ON a.ASNTCDGO = d.ASNTCDGO "
-                + " WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < :corteSig "
-                + " AND d.DTASCNTA LIKE :prefijo AND d.DTASCNTA NOT IN (:excluidas)");
-        q.setParameter("empresa", idEmpresa);
-        q.setParameter("corteSig", Date.valueOf(corteSig));
-        q.setParameter("prefijo", prefijo + "%");
-        q.setParameter("excluidas", excluidas);
-        return aDouble(q.getSingleResult());
+                + " WHERE a.PJRQCDGO = ? AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < ? "
+                + " AND d.DTASCNTA LIKE ? AND d.DTASCNTA NOT IN (" + marcas(excluidas.size()) + ")", parametros)[0]);
     }
 
     /** Saldo deudor de una lista de cuentas exactas (P4-B: las de la provisión). */
-    private double saldoDeudorCuentas(Long idEmpresa, LocalDate corteSig, List<String> cuentas) {
-        Query q = em.createNativeQuery(
+    double saldoDeudorCuentas(Long idEmpresa, LocalDate corteSig, List<String> cuentas) {
+        List<Object> parametros = new ArrayList<Object>();
+        parametros.add(idEmpresa);
+        parametros.add(Date.valueOf(corteSig));
+        parametros.addAll(cuentas);
+        return aDouble(consultaFila(
                 " SELECT SUM(NVL(d.DTASDBEE, 0)) - SUM(NVL(d.DTASHBRR, 0)) "
                 + " FROM CNT.DTAS d JOIN CNT.ASNT a ON a.ASNTCDGO = d.ASNTCDGO "
-                + " WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < :corteSig "
-                + " AND d.DTASCNTA IN (:cuentas)");
-        q.setParameter("empresa", idEmpresa);
-        q.setParameter("corteSig", Date.valueOf(corteSig));
-        q.setParameter("cuentas", cuentas);
-        return aDouble(q.getSingleResult());
+                + " WHERE a.PJRQCDGO = ? AND a.ASNTESTD IN (1, 3) AND a.ASNTFCHA < ? "
+                + " AND d.DTASCNTA IN (" + marcas(cuentas.size()) + ")", parametros)[0]);
     }
 
     private static void compara(ControlCierre c, double valor, double esperado, String detalle) {

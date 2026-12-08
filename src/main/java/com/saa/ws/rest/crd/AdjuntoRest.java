@@ -38,6 +38,9 @@ public class AdjuntoRest {
     @EJB
     private CuentaBancariaParticipeDaoService cuentaBancariaParticipeDaoService;
 
+    @EJB
+    private com.saa.ejb.crd.service.SolicitudPrestamoService solicitudPrestamoService;
+
     @Context
     private UriInfo context;
 
@@ -78,9 +81,16 @@ public class AdjuntoRest {
     public Response put(Adjunto registro) {
         System.out.println("LLEGA AL SERVICIO PUT - ADJUNTO");
         try {
+            if (registro != null && registro.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(registro.getIdSolicitud());
+            }
             Adjunto resultado = adjuntoService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al actualizar adjunto: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
@@ -91,9 +101,16 @@ public class AdjuntoRest {
     public Response post(Adjunto registro) {
         System.out.println("LLEGA AL SERVICIO POST - ADJUNTO");
         try {
+            if (registro != null && registro.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(registro.getIdSolicitud());
+            }
             Adjunto resultado = adjuntoService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al crear adjunto: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
@@ -132,6 +149,9 @@ public class AdjuntoRest {
         System.out.println("LLEGA AL SERVICIO DELETE - ADJUNTO");
         try {
             Adjunto existente = adjuntoDaoService.find(new Adjunto(), id);
+            if (existente != null && existente.getIdSolicitud() != null) {
+                solicitudPrestamoService.exigeEditable(existente.getIdSolicitud());
+            }
             if (existente != null
                     && existente.getEstado() != null && existente.getEstado() == Estado.ACTIVO
                     && existente.getTipoAdjunto() != null
@@ -153,6 +173,10 @@ public class AdjuntoRest {
             adjuntoDaoService.remove(elimina, id);
             return Response.status(Response.Status.NO_CONTENT).build();
         } catch (Throwable e) {
+            Response hija = RespuestaSolicitudHija.desde(e);
+            if (hija != null) {
+                return hija;
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al eliminar adjunto: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }

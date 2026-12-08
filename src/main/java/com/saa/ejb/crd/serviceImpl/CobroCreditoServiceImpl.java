@@ -85,6 +85,7 @@ import com.saa.model.tsr.CuentaBancaria;
 import com.saa.model.tsr.NombreEntidadesTesoreria;
 import com.saa.rubros.CrdEstadoAcuerdoCondonacion;
 import com.saa.rubros.CrdEstadoCargaArchivo;
+import com.saa.rubros.CrdDestinoExcedente;
 import com.saa.rubros.CrdEstadoCobro;
 import com.saa.rubros.CrdLineaAsiento;
 import com.saa.rubros.CrdTipoOperacionCobro;
@@ -111,6 +112,20 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
     /** U-2: todo proceso que graba valida el usuario PRIMERO (sin usuario válido no se hace nada). */
     @jakarta.ejb.EJB
     private com.saa.basico.ejb.UsuarioValidacionService usuarioValidacionService;
+
+    /** Destino elegible del excedente: predicado «el partícipe tiene ese tipo de aporte». */
+    @jakarta.ejb.EJB
+    private com.saa.ejb.crd.dao.AporteDaoService aporteDaoService;
+
+    /** Destino elegible del excedente: orden de pago de la devolución (Tesorería). */
+    @jakarta.ejb.EJB
+    private com.saa.ejb.cxp.service.PagoProgramadoService pagoProgramadoService;
+
+    @jakarta.ejb.EJB
+    private com.saa.ejb.cxp.dao.PagoProgramadoDaoService pagoProgramadoDaoService;
+
+    @jakarta.ejb.EJB
+    private com.saa.ejb.crd.service.ProductoPagoParametroService productoPagoParametroService;
 
     private static final double TOLERANCIA_CUADRE = 0.01;
 
@@ -297,6 +312,10 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             }
             linea.setPeriodoDevengo(lineaSolicitud.getPeriodoDevengo());
             linea.setObservacion(lineaSolicitud.getObservacion());
+            copiarDestinoExcedente(linea, lineaSolicitud);
+            if (lineaSolicitud.getValorPorCobrarHerederos() != null && lineaSolicitud.getValorPorCobrarHerederos() != 0.0) {
+                linea.setValorPorCobrar(redondear(lineaSolicitud.getValorPorCobrarHerederos()));
+            }
             if (lineaSolicitud.getIdAcuerdo() != null) {
                 linea.setAcuerdoCondonacion(acuerdoCondonacionDaoService.selectById(lineaSolicitud.getIdAcuerdo(),
                         NombreEntidadesCredito.ACUERDO_CONDONACION));
@@ -425,6 +444,8 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 ? correccion.getFechaAfectacion() : cobro.getFechaAfectacion();
         solicitudValidacion.setFechaAfectacion(fechaAfectacionEfectiva);
         solicitudValidacion.setObservacion(correccion.getObservacion());
+        solicitudValidacion.setOmitirControlDuplicado(correccion.getOmitirControlDuplicado());
+        solicitudValidacion.setMotivoOmision(correccion.getMotivoOmision());
         solicitudValidacion.setUsuario(usuario);
         solicitudValidacion.setDetalles(correccion.getDetalles());
         // referenciaOriginal = la que YA tiene guardada este cobro (recortada) — si la corrección
@@ -437,6 +458,8 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         // de más abajo (:372) lee de `correccion`, un objeto DISTINTO. Sin este propagado, la
         // referencia se guardaría sin recortar y divergiría del valor ya validado como único.
         correccion.setReferencia(solicitudValidacion.getReferencia());
+        // L-9: la constancia de una omision de cobro duplicado quedo en la observacion validada: es la que se guarda.
+        correccion.setObservacion(solicitudValidacion.getObservacion());
 
         // ¿Hace falta rehacer el asiento? Solo si cambia el monto o la cuenta bancaria — el
         // DEBE del asiento transitorio depende de las dos. Referencia/observación/respaldo no
@@ -499,6 +522,10 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             }
             linea.setPeriodoDevengo(lineaSolicitud.getPeriodoDevengo());
             linea.setObservacion(lineaSolicitud.getObservacion());
+            copiarDestinoExcedente(linea, lineaSolicitud);
+            if (lineaSolicitud.getValorPorCobrarHerederos() != null && lineaSolicitud.getValorPorCobrarHerederos() != 0.0) {
+                linea.setValorPorCobrar(redondear(lineaSolicitud.getValorPorCobrarHerederos()));
+            }
             linea = detalleCobroCreditoDaoService.save(linea, null);
 
             // Mismo guardado de aportes que registrarCobro (validar() ya los revisó arriba).
@@ -669,6 +696,9 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             throws Throwable {
         Long idCobro = cobro.getCodigo();
         List<DetalleCobroCredito> detalles = detalleCobroCreditoDaoService.selectByCobro(idCobro);
+        // Destino elegible del excedente: PRIMERO se valida (si la orden de pago de una devolución ya se pagó no se toca NADA), y recién
+        // después se reversa lo demás y se anulan las órdenes. Vale con la propiedad apagada: un cobro ya procesado se reversa igual.
+        List<Long> ordenesAAnular = validarOrdenesDeDevolucion(detalles, idCobro);
         for (DetalleCobroCredito linea : detalles) {
             if (linea.getPagoAporte() != null) {
                 Long idAporte = linea.getPagoAporte().getAporte() != null
@@ -717,6 +747,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                         + resultadoAnulacion.getIdEvento() + ")");
             }
         }
+        anularOrdenesDeDevolucion(ordenesAAnular, usuario, motivoLinea);
     }
 
     @Override
@@ -835,6 +866,264 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
 
     private double nvl(Double valor) {
         return valor != null ? valor : 0.0;
+    }
+
+    // =====================================================================
+    // Destino elegible del excedente (propiedad saa.cobros.destinoExcedente, apagada por defecto) —
+    // docs/logica-negocio/crd/P3-E2-DESTINO-EXCEDENTE-CBCR.md. La línea DEVOLUCION de un cobro no es de préstamo ni de aporte: no
+    // pasa por el motor, no cuenta para clasificar el cobro y se contabiliza aparte (H línea 61 + orden de pago en Tesorería).
+    // =====================================================================
+
+    static boolean esLineaDevolucion(DetalleRegistroCobroDTO linea) {
+        return linea != null && CrdDestinoExcedente.DEVOLUCION.equals(linea.getDestinoExcedente());
+    }
+
+    static boolean esDevolucion(DetalleCobroCredito linea) {
+        return linea != null && CrdDestinoExcedente.DEVOLUCION.equals(linea.getDestinoExcedente());
+    }
+
+    /** Cuántas líneas del registro NO son de devolución (las que cuentan para «una sola línea ⇒ PAGO_CUOTA»). */
+    static int contarSinDevolucion(List<DetalleRegistroCobroDTO> detalles) {
+        int n = 0;
+        for (DetalleRegistroCobroDTO linea : detalles) {
+            if (!esLineaDevolucion(linea)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    static List<DetalleCobroCredito> sinDevolucion(List<DetalleCobroCredito> lineas) {
+        List<DetalleCobroCredito> resultado = new ArrayList<>();
+        if (lineas != null) {
+            for (DetalleCobroCredito linea : lineas) {
+                if (!esDevolucion(linea)) {
+                    resultado.add(linea);
+                }
+            }
+        }
+        return resultado;
+    }
+
+    static List<DetalleCobroCredito> soloDevolucion(List<DetalleCobroCredito> lineas) {
+        List<DetalleCobroCredito> resultado = new ArrayList<>();
+        if (lineas != null) {
+            for (DetalleCobroCredito linea : lineas) {
+                if (esDevolucion(linea)) {
+                    resultado.add(linea);
+                }
+            }
+        }
+        return resultado;
+    }
+
+    private double sumaValores(List<DetalleCobroCredito> lineas) {
+        double suma = 0.0;
+        for (DetalleCobroCredito linea : lineas) {
+            suma += nvl(linea.getValor());
+        }
+        return suma;
+    }
+
+    /** Guarda en la línea los campos del destino elegible del excedente (nulos si la solicitud no los trae). */
+    private void copiarDestinoExcedente(DetalleCobroCredito linea, DetalleRegistroCobroDTO lineaSolicitud) {
+        linea.setDestinoExcedente(esLineaDevolucion(lineaSolicitud) ? CrdDestinoExcedente.DEVOLUCION : null);
+        linea.setSinDevengo(Boolean.TRUE.equals(lineaSolicitud.getSinDevengo()) ? Long.valueOf(1L) : null);
+    }
+
+    /**
+     * Forma de las líneas de destino del excedente y gate de la propiedad. Va ANTES del resto de {@code validar}: con la propiedad
+     * apagada, cualquier línea de devolución o de aporte sin devengo se rechaza con {@code DESTINO_EXCEDENTE_NO_HABILITADO}.
+     */
+    private void validarDestinoExcedente(List<DetalleRegistroCobroDTO> detalles) throws Throwable {
+        int devoluciones = 0;
+        int otras = 0;
+        boolean usaDestino = false;
+        for (DetalleRegistroCobroDTO linea : detalles) {
+            if (linea == null) {
+                continue;
+            }
+            String destino = linea.getDestinoExcedente();
+            if (destino != null && !destino.trim().isEmpty() && !CrdDestinoExcedente.DEVOLUCION.equals(destino)) {
+                throw new IncomeException("DESTINO_EXCEDENTE_DESCONOCIDO: Destino de excedente no reconocido: '" + destino + "'; el único destino admitido es "
+                        + CrdDestinoExcedente.DEVOLUCION + ".");
+            }
+            if (esLineaDevolucion(linea)) {
+                devoluciones++;
+            } else {
+                otras++;
+            }
+            if (Boolean.TRUE.equals(linea.getSinDevengo())) {
+                usaDestino = true;
+            }
+        }
+        if (devoluciones > 0) {
+            usaDestino = true;
+        }
+        if (usaDestino && !CrdDestinoExcedente.habilitado()) {
+            throw new IncomeException("DESTINO_EXCEDENTE_NO_HABILITADO: el destino elegible del excedente (devolución o aporte sin devengo) no está"
+                    + " habilitado.");
+        }
+        if (devoluciones > 1) {
+            throw new IncomeException("DEVOLUCION_DUPLICADA: El cobro admite como máximo una línea de devolución");
+        }
+        if (devoluciones == 1 && otras == 0) {
+            throw new IncomeException("COBRO_SOLO_DEVOLUCION: Un cobro no puede ser solo devolución: debe tener al menos otra línea (préstamo o aporte)");
+        }
+        for (DetalleRegistroCobroDTO linea : detalles) {
+            if (!esLineaDevolucion(linea)) {
+                continue;
+            }
+            if (linea.getIdPrestamo() != null || linea.getIdTipoAporte() != null || linea.getPeriodoDevengo() != null
+                    || linea.getIdAcuerdo() != null || linea.getModalidad() != null || Boolean.TRUE.equals(linea.getSinDevengo())
+                    || linea.getRegenerarTabla() != null || linea.getNumeroCuotaAbono() != null
+                    || (linea.getAportes() != null && !linea.getAportes().isEmpty())) {
+                throw new IncomeException("DEVOLUCION_CON_CAMPOS: La línea de devolución no lleva préstamo, tipo de aporte, período de devengo, acuerdo, modalidad,"
+                        + " aportes consumidos ni sinDevengo: es solo el valor que se devuelve");
+            }
+        }
+    }
+
+    /** Aporte sin devengo: solo cesantía (11) o jubilación (9), de un tipo que el partícipe tenga, y sin período de devengo. */
+    private void validarAporteSinDevengo(DetalleRegistroCobroDTO linea, TipoAporte tipoAporte, Entidad entidad) throws Throwable {
+        long idTipo = linea.getIdTipoAporte().longValue();
+        if (idTipo != TIPO_APORTE_CESANTIA && idTipo != TIPO_APORTE_JUBILACION) {
+            throw new IncomeException("SIN_DEVENGO_TIPO_NO_ADMITIDO: El aporte sin devengo solo admite los tipos " + TIPO_APORTE_CESANTIA + " (cesantía) y "
+                    + TIPO_APORTE_JUBILACION + " (jubilación); el tipo " + idTipo + " (" + tipoAporte.getNombre() + ") no se puede");
+        }
+        if (linea.getPeriodoDevengo() != null) {
+            throw new IncomeException("SIN_DEVENGO_CON_PERIODO: Una línea de aporte lleva período de devengo o sinDevengo, no las dos cosas");
+        }
+        if (!aporteDaoService.participeTieneTipoAporte(entidad.getCodigo(), Long.valueOf(idTipo))) {
+            throw new IncomeException("TIPO_APORTE_NO_DEL_PARTICIPE: El partícipe " + entidad.getCodigo() + " no tiene el tipo de aporte " + idTipo + " ("
+                    + tipoAporte.getNombre() + "); no se le puede registrar un aporte sin devengo de ese tipo");
+        }
+    }
+
+    /** Mensaje de «sobra plata del préstamo» (procesarCobro): solo ofrece lo que existe según la propiedad. */
+    static String mensajeSobrante(boolean destinoHabilitado, Long idCobro, double cobrado, double aplicado, double sobran) {
+        return "El cobro " + idCobro + " registra $" + cobrado + " sobre préstamos, pero solo se pudieron aplicar $" + aplicado
+                + ": sobran $" + sobran + " que el préstamo no puede absorber (ya está cancelado, o el valor excede la deuda). "
+                + (destinoHabilitado
+                    ? "Registre el excedente en el cobro como aporte sin devengo o como devolución, corrija el detalle y vuelva a procesarlo."
+                    : "Corrija el valor de la línea del préstamo y vuelva a procesarlo.");
+    }
+
+    /**
+     * Orden de pago (Tesorería) de cada devolución, después del definitivo y en la misma transacción. Nace POR_APROBAR (sin cuenta
+     * bancaria de origen): Tesorería la asigna al aprobar. {@code idOrigen} = DCBCCDGO. El producto ya se resolvió antes del asiento.
+     */
+    private void registrarOrdenesDeDevolucion(CobroCredito cobro, List<DetalleCobroCredito> lineas, Long idProductoPago,
+            String usuario) throws Throwable {
+        if (lineas == null || lineas.isEmpty()) {
+            return;
+        }
+        Long idEmpresa = derivarEmpresaCobro(cobro);
+        Long idUsuario = usuarioValidacionService.idPorNombre(usuario);
+        Entidad entidad = cobro.getEntidad();
+        for (DetalleCobroCredito linea : lineas) {
+            double valor = redondear(nvl(linea.getValor()));
+            String concepto = "Devolución del excedente del cobro " + cobro.getCodigo();
+            com.saa.ejb.cxp.service.dto.BeneficiarioOcasional beneficiario = new com.saa.ejb.cxp.service.dto.BeneficiarioOcasional();
+            beneficiario.setNombre(entidad.getRazonSocial());
+            beneficiario.setIdentificacion(entidad.getNumeroIdentificacion());
+            com.saa.ejb.cxp.service.dto.LineaContablePago lineaPago = new com.saa.ejb.cxp.service.dto.LineaContablePago();
+            lineaPago.setIdProductoPago(idProductoPago);
+            lineaPago.setValor(valor);
+            lineaPago.setConcepto(concepto);
+            List<com.saa.ejb.cxp.service.dto.LineaContablePago> desglose = new ArrayList<>();
+            desglose.add(lineaPago);
+            Map<String, Object> respuesta = pagoProgramadoService.registrarPagoDeOrigenExterno(
+                    com.saa.rubros.OrigenPagoExterno.CRD_DEVOLUCION_COBRO, linea.getCodigo(), idEmpresa, null, valor, null,
+                    beneficiario, desglose, concepto, idUsuario, false, null);
+            Object idPago = respuesta != null ? respuesta.get("pago") : null;
+            if (idPago == null) {
+                throw new IncomeException("Cuentas por Pagar no devolvió el número de la orden de la devolución del cobro "
+                        + cobro.getCodigo() + " (línea " + linea.getCodigo() + ").");
+            }
+            linea.setIdPagoProgramado(((Number) idPago).longValue());
+            detalleCobroCreditoDaoService.save(linea, linea.getCodigo());
+            System.out.println("CobroCreditoService.procesarCobro - cobro " + cobro.getCodigo() + ": devolución $" + valor
+                    + " -> orden de pago " + idPago + " (estado " + (respuesta != null ? respuesta.get("estado") : null) + ")");
+        }
+    }
+
+    /** Motivo por el que la orden de una devolución NO permite reversar el cobro (ya se pagó o está en un archivo del banco); {@code null} si sí. */
+    static String motivoOrdenDevolucionNoReversable(Long idCobro, Long idOrden, int estadoOrden) {
+        if (estadoOrden == com.saa.rubros.EstadoPagoProgramado.CONFIRMADO) {
+            return "DEVOLUCION_YA_PAGADA: La devolución del cobro " + idCobro + " ya se pagó (orden " + idOrden + "). Primero se reversa el pago en Tesorería.";
+        }
+        if (estadoOrden == com.saa.rubros.EstadoPagoProgramado.EN_ARCHIVO) {
+            return "DEVOLUCION_EN_ARCHIVO: La devolución del cobro " + idCobro + " está en un archivo enviado al banco (orden " + idOrden
+                    + "). Primero se procesa la respuesta del banco o se saca la orden del archivo en Tesorería.";
+        }
+        return null;
+    }
+
+    /** {@code true} si la orden ya está en un estado terminal (anulada o rechazada): no hay nada que anular. */
+    static boolean ordenCerrada(int estadoOrden) {
+        return estadoOrden == com.saa.rubros.EstadoPagoProgramado.ANULADO || estadoOrden == com.saa.rubros.EstadoPagoProgramado.RECHAZADO;
+    }
+
+    /**
+     * Valida (sin tocar nada) las órdenes de pago de las devoluciones del cobro y devuelve las que hay que anular. Lee el estado con
+     * {@code find} (null si no existe), nunca con un {@code getSingleResult} que lance.
+     */
+    private List<Long> validarOrdenesDeDevolucion(List<DetalleCobroCredito> detalles, Long idCobro) throws Throwable {
+        List<Long> aAnular = new ArrayList<>();
+        for (DetalleCobroCredito linea : detalles) {
+            if (!esDevolucion(linea) || linea.getIdPagoProgramado() == null) {
+                continue;
+            }
+            com.saa.model.cxp.PagoProgramado orden = pagoProgramadoDaoService.find(new com.saa.model.cxp.PagoProgramado(),
+                    linea.getIdPagoProgramado());
+            if (orden == null) {
+                continue;
+            }
+            int estado = orden.getEstado() != null ? orden.getEstado().intValue() : com.saa.rubros.EstadoPagoProgramado.POR_APROBAR;
+            String motivo = motivoOrdenDevolucionNoReversable(idCobro, orden.getId(), estado);
+            if (motivo != null) {
+                throw new IncomeException(motivo);
+            }
+            if (!ordenCerrada(estado)) {
+                aAnular.add(orden.getId());
+            }
+        }
+        return aAnular;
+    }
+
+    private void anularOrdenesDeDevolucion(List<Long> ordenes, String usuario, String motivoLinea) throws Throwable {
+        if (ordenes == null || ordenes.isEmpty()) {
+            return;
+        }
+        Long idUsuario = usuarioValidacionService.idPorNombre(usuario);
+        for (Long idOrden : ordenes) {
+            pagoProgramadoService.anularPago(idOrden, motivoLinea, idUsuario);
+            System.out.println("  ↩️ Orden de pago " + idOrden + " de la devolución anulada");
+        }
+    }
+
+    @Override
+    public List<Map<String, Object>> tiposAporteExcedente(Long idEntidad) throws Throwable {
+        System.out.println("CobroCreditoService.tiposAporteExcedente - entidad: " + idEntidad);
+        List<Map<String, Object>> resultado = new ArrayList<>();
+        if (idEntidad == null || !CrdDestinoExcedente.habilitado()) {
+            return resultado;
+        }
+        for (long idTipo : new long[] { TIPO_APORTE_CESANTIA, TIPO_APORTE_JUBILACION }) {
+            if (!aporteDaoService.participeTieneTipoAporte(idEntidad, Long.valueOf(idTipo))) {
+                continue;
+            }
+            TipoAporte tipo = tipoAporteDaoService.find(new TipoAporte(), Long.valueOf(idTipo));
+            if (tipo == null) {
+                continue;
+            }
+            Map<String, Object> fila = new LinkedHashMap<>();
+            fila.put("idTipoAporte", Long.valueOf(idTipo));
+            fila.put("nombre", tipo.getNombre());
+            resultado.add(fila);
+        }
+        return resultado;
     }
 
     @Override
@@ -1000,6 +1289,25 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         cobro.setObservacion(truncarPorLaIzquierda(observacionCobro, 2000));
     }
 
+    /**
+     * L-9: resuelve una coincidencia de cobro duplicado con referencia exenta. Sin omision: rechaza con el mensaje. Con omision y motivo: deja constancia con el marcador
+     * {@link #MARCA_OMISION_COBRO_DUPLICADO} en la observacion de la solicitud (que pasa a CBCROBSR al guardar el cobro, el mismo lugar de la omision c45-1 al procesar).
+     * Con omision sin motivo: OMISION_SIN_MOTIVO.
+     */
+    private void resuelveDuplicado(SolicitudRegistroCobro solicitud, String mensajeRechazo, String descripcionCoincidencia) {
+        switch (com.saa.ejb.crd.service.ReglaCobroDuplicado.decidir(true, solicitud.getOmitirControlDuplicado(), solicitud.getMotivoOmision())) {
+            case RECHAZA:
+                throw new IncomeException(mensajeRechazo);
+            case OMITE_SIN_MOTIVO:
+                throw new IncomeException("OMISION_SIN_MOTIVO: para registrar el cobro omitiendo el control de cobro duplicado hay que indicar el motivo de la omisión (motivoOmision).");
+            default:
+                String texto = com.saa.ejb.crd.service.ReglaCobroDuplicado.constancia(MARCA_OMISION_COBRO_DUPLICADO, descripcionCoincidencia, solicitud.getUsuario(), solicitud.getMotivoOmision());
+                String actual = solicitud.getObservacion() != null ? solicitud.getObservacion() : "";
+                solicitud.setObservacion(truncarPorLaIzquierda(actual + (actual.isEmpty() ? "" : "\n") + texto, 2000));
+                System.out.println("CobroCreditoService - " + texto);
+        }
+    }
+
     /** Recorta por la izquierda hasta que el texto quepa en {@code maxBytes} UTF-8 (CBCROBSR es VARCHAR2(2000) en bytes). */
     private static String truncarPorLaIzquierda(String texto, int maxBytes) {
         String actual = texto;
@@ -1091,6 +1399,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
     @Override
     public ResultadoProcesoCobro procesarCobro(Long idCobro, String usuario, boolean reproceso,
             boolean omitirControlDuplicado, String motivoOmision) throws Throwable {
+        List<String> avisosRetroactivos = new ArrayList<>();
         System.out.println("CobroCreditoService.procesarCobro - cobro: " + idCobro
                 + (reproceso ? " - MODO REPROCESO (D-019)" : "")
                 + (omitirControlDuplicado ? " - OMITE CONTROL DE COBRO DUPLICADO" : ""));
@@ -1127,9 +1436,41 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         // ver el javadoc de DistribucionBandaService#registrarDistribucionPorPagos.
         distribucionBandaService.eliminarDistribucion(DsbnOrigen.COBRO_INDIVIDUAL, idCobro);
 
-        List<DetalleCobroCredito> detalles = detalleCobroCreditoDaoService.selectByCobro(idCobro);
-        if (detalles == null || detalles.isEmpty()) {
+        List<DetalleCobroCredito> lineasDelCobro = detalleCobroCreditoDaoService.selectByCobro(idCobro);
+        if (lineasDelCobro == null || lineasDelCobro.isEmpty()) {
             throw new IncomeException("El cobro " + idCobro + " no tiene líneas de detalle");
+        }
+        // Destino elegible del excedente: la línea de devolución NO pasa por el motor ni por la clasificación del cobro. Todo lo que
+        // sigue (tipo de operación, motor, rechazos, reparto, definitivo) trabaja con `detalles`, que ya no la trae.
+        List<DetalleCobroCredito> detalles = sinDevolucion(lineasDelCobro);
+        List<DetalleCobroCredito> lineasDevolucion = soloDevolucion(lineasDelCobro);
+        if (detalles.isEmpty()) {
+            throw new IncomeException("COBRO_SOLO_DEVOLUCION: El cobro " + idCobro + " no tiene líneas aparte de la devolución: un cobro no puede ser solo devolución");
+        }
+        double devolucionTotal = redondear(sumaValores(lineasDevolucion));
+        DetallePlantilla lineaDevolucionPlantilla = null;
+        Long idProductoDevolucion = null;
+        if (!lineasDevolucion.isEmpty()) {
+            // Todo lo que puede fallar de la devolución se resuelve ANTES de escribir nada (el producto de pago, la línea 61).
+            if (!CrdDestinoExcedente.habilitado()) {
+                throw new IncomeException("DESTINO_EXCEDENTE_NO_HABILITADO: el cobro " + idCobro + " tiene una línea de devolución y la propiedad "
+                        + CrdDestinoExcedente.PROPIEDAD + " está apagada.");
+            }
+            if (!configuracionContabilidadService.contabilidadActiva()) {
+                throw new IncomeException("DEVOLUCION_REQUIERE_CONTABILIDAD: el cobro " + idCobro + " tiene una línea de devolución y la contabilidad de CRD"
+                        + " está desactivada; la devolución se asienta en el definitivo.");
+            }
+            Long idEmpresaDevolucion = derivarEmpresaCobro(cobro);
+            Long idPlantillaDevolucion = contabilizacionIndividualCreditoService.resolverPlantillaAplicacion(idEmpresaDevolucion);
+            lineaDevolucionPlantilla = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantillaDevolucion,
+                    CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE);
+            if (lineaDevolucionPlantilla == null || lineaDevolucionPlantilla.getPlanCuenta() == null) {
+                throw new IncomeException("LINEA_DEVOLUCION_NO_CONFIGURADA: La línea de devolución al partícipe (aux1=" + CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE
+                        + ") de la plantilla de aplicación no existe o no tiene cuenta; no se puede procesar la devolución del cobro " + idCobro + ".");
+            }
+            idProductoDevolucion = productoPagoParametroService.resolver(
+                    com.saa.rubros.CrdParametroContabilidad.PRODUCTO_PAGO_DEVOLUCION_DESCUENTO, lineaDevolucionPlantilla.getPlanCuenta(),
+                    "devolución al partícipe del excedente del cobro", "PRODUCTO_PAGO_DEVOLUCION_NO_RESUELTO");
         }
 
         String tipoOperacion = cobro.getTipoOperacion();
@@ -1255,12 +1596,14 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                     linea.getPrestamo().getCodigo(), cobro.getFecha());
             double valorActual = simulacion.getValorTotalPrecancelacion() != null
                     ? simulacion.getValorTotalPrecancelacion() : 0.0;
-            double valorEnviado = redondear(nvl(linea.getValor()) + totalAportesGuardado);
+            double porCobrarHerederos = redondear(nvl(linea.getValorPorCobrar()));
+            double valorEnviado = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.valorEnviado(nvl(linea.getValor()), totalAportesGuardado, porCobrarHerederos);
             double diferencia = Math.abs(valorActual - valorEnviado);
             String motivoRechazo = null;
             if (diferencia > TOLERANCIA_STALENESS_PRECANCELACION) {
                 motivoRechazo = "Rechazado automáticamente por el sistema: el depósito ($"
                         + linea.getValor() + ") más los aportes ($" + totalAportesGuardado
+                        + (porCobrarHerederos > 0.0 ? ") más la cuenta por cobrar a los herederos ($" + porCobrarHerederos : "")
                         + ") suman $" + valorEnviado + ", que ya no coincide con el valor de"
                         + " precancelación recalculado al procesar ($" + valorActual
                         + "); el préstamo cambió entre el registro y el proceso. Verifique y"
@@ -1304,6 +1647,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             solicitud.setIdPrestamo(linea.getPrestamo().getCodigo());
             solicitud.setValorEfectivo(linea.getValor());
             solicitud.setAportes(aportesParaPrecancelar.isEmpty() ? null : aportesParaPrecancelar);
+            solicitud.setValorPorCobrarHerederos(porCobrarHerederos > 0.0 ? porCobrarHerederos : null);
             solicitud.setUsuario(usuario);
             solicitud.setObservacion(observacionLinea(cobro, linea));
             solicitud.setFecha(cobro.getFecha());
@@ -1333,6 +1677,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             DetalleCobroCredito linea = detalles.get(0);
             ResultadoAplicacionPago resultado = procesoPagoPrestamoService.pagarCuota(
                     aSolicitudPagoCuota(cobro, linea, usuario));
+            anotarAvisoRetroactivo(avisosRetroactivos, resultado);
             enlazarEvento(linea, resultado.getIdEvento());
             clasificacionBandaPorPago.putAll(registrarDistribucionBandaEvento(idCobro, derivarEmpresaCobro(cobro),
                 resultado.getIdEvento(), usuario));
@@ -1352,6 +1697,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             // 'pagos', que se armó en el mismo orden que 'detalles'.
             List<ResultadoAplicacionPago> resultados = resultado.getResultados();
             for (int i = 0; i < detalles.size(); i++) {
+                anotarAvisoRetroactivo(avisosRetroactivos, resultados.get(i));
                 enlazarEvento(detalles.get(i), resultados.get(i).getIdEvento());
                 clasificacionBandaPorPago.putAll(registrarDistribucionBandaEvento(idCobro,
                     derivarEmpresaCobro(cobro), resultados.get(i).getIdEvento(), usuario));
@@ -1473,6 +1819,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 solicitud.setFechaTransaccion(cobro.getFecha());
                 solicitud.setRutaDocumentoRespaldo(cobro.getRutaRespaldo());
                 solicitud.setPeriodoDevengo(linea.getPeriodoDevengo());
+                solicitud.setSinDevengo(linea.getSinDevengo() != null && linea.getSinDevengo().longValue() == 1L ? Boolean.TRUE : null);
                 // idEmpresa lo pone CBCR con la empresa derivada de la cuenta bancaria del
                 // cobro, NUNCA la que vino del cliente (contrato API-EMPRESA-CONTABLE-CRD.md §2).
                 solicitud.setIdEmpresa(derivarEmpresaCobro(cobro));
@@ -1533,6 +1880,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                     solicitud.setFechaTransaccion(cobro.getFecha());
                     solicitud.setRutaDocumentoRespaldo(cobro.getRutaRespaldo());
                     solicitud.setPeriodoDevengo(linea.getPeriodoDevengo());
+                    solicitud.setSinDevengo(linea.getSinDevengo() != null && linea.getSinDevengo().longValue() == 1L ? Boolean.TRUE : null);
                     // idEmpresa lo pone CBCR con la empresa derivada de la cuenta bancaria del
                     // cobro, NUNCA la que vino del cliente (contrato
                     // API-EMPRESA-CONTABLE-CRD.md §2).
@@ -1547,6 +1895,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 } else {
                     ResultadoAplicacionPago resultadoPago = procesoPagoPrestamoService.pagarCuota(
                             aSolicitudPagoCuota(cobro, linea, usuario));
+                    anotarAvisoRetroactivo(avisosRetroactivos, resultadoPago);
                     enlazarEvento(linea, resultadoPago.getIdEvento());
                     clasificacionBandaPorPago.putAll(registrarDistribucionBandaEvento(idCobro,
                         derivarEmpresaCobro(cobro), resultadoPago.getIdEvento(), usuario));
@@ -1610,12 +1959,8 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             if (Math.abs(diferenciaPrestamos) > MEDIO_CENTAVO) {
                 if (diferenciaPrestamos > 0) {
                     // Sobra plata del depósito: el préstamo no pudo absorber todo lo cobrado.
-                    throw new IncomeException("El cobro " + idCobro + " registra $" + cobradoPrestamos
-                            + " sobre préstamos, pero solo se pudieron aplicar $" + aplicadoPrestamos
-                            + ": sobran $" + diferenciaPrestamos + " que el préstamo no puede absorber"
-                            + " (ya está cancelado, o el valor excede la deuda). El excedente se reparte"
-                            + " al registrar el cobro: a otra cuota, a un aporte o a devolución. Corrija"
-                            + " el detalle del cobro y vuelva a procesarlo.");
+                    throw new IncomeException(mensajeSobrante(CrdDestinoExcedente.habilitado(), idCobro, cobradoPrestamos,
+                            aplicadoPrestamos, diferenciaPrestamos));
                 }
                 // Dirección inversa: se aplicó más de lo que el DCBC dice cobrado. No debería
                 // pasar con la exclusión de arriba, pero si pasa el mensaje tiene que decir
@@ -1637,17 +1982,19 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         // error. Se generan DESPUÉS de todo lo de arriba porque necesitan los EventoPrestamo/
         // PagoAporte que ese bloque acaba de crear.
         if (configuracionContabilidadService.contabilidadActiva()) {
-            List<DetalleCobroCredito> detallesActualizados = detalleCobroCreditoDaoService.selectByCobro(idCobro);
+            List<DetalleCobroCredito> detallesActualizados = sinDevolucion(detalleCobroCreditoDaoService.selectByCobro(idCobro));
             // Capital futuro (2026-09-05): calculado UNA sola vez acá y compartido entre los
             // asientos 2 y 3, para que las dos restas contra la cuenta de apertura salgan del
             // mismo número. Ver el javadoc de calcularCapitalFuturoDelCobro.
             CapitalFuturoCobro futuroCobro = calcularCapitalFuturoDelCobro(cobro, detallesActualizados);
             double capitalFuturo = futuroCobro.efectivo;
-            Asiento asientoReparto = generarAsientoReparto(cobro, detallesActualizados, capitalFuturo);
+            Asiento asientoReparto = generarAsientoReparto(cobro, detallesActualizados, capitalFuturo, devolucionTotal);
             cobro.setAsientoReparto(asientoReparto);
             Asiento asientoDefinitivo = generarAsientoDefinitivo(cobro, detallesActualizados, capitalFuturo,
-                    futuroCobro.tramoAbiertoPagadoConAportes);
+                    futuroCobro.tramoAbiertoPagadoConAportes, devolucionTotal, lineaDevolucionPlantilla);
             cobro.setAsientoDefinitivo(asientoDefinitivo);
+            // Destino elegible del excedente: la orden de pago de cada devolución, en la misma transacción, después del definitivo.
+            registrarOrdenesDeDevolucion(cobro, lineasDevolucion, idProductoDevolucion, usuario);
 
             // ÍTEM 4, diseño §5: reverso de la provisión de intereses por lo efectivamente
             // cobrado en ESTE cobro — todos los pagos de todos los eventos que generaron los
@@ -1733,6 +2080,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         resultado.setIdCobro(idCobro);
         resultado.setEstado(cobro.getEstado());
         resultado.setProcesado(true);
+        resultado.setAvisosPagoRetroactivo(avisosRetroactivos);
         resultado.setMensaje("Cobro procesado.");
         resultado.setMoraEliminada(moraEliminadaTotal);
         resultado.setProvisionReversada(provisionReversadaTotal);
@@ -2034,20 +2382,45 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                     solicitud.getValor(), idCobroExcluido);
             if (mismoDeposito != null && !mismoDeposito.isEmpty()) {
                 CobroCredito existente = mismoDeposito.get(0);
-                throw new IncomeException("POSIBLE_COBRO_DUPLICADO: el cobro " + existente.getCodigo()
+                // L-9: con omitirControlDuplicado = true y un motivo, se registra igual y queda constancia en la observacion del cobro.
+                resuelveDuplicado(solicitud, "POSIBLE_COBRO_DUPLICADO: el cobro " + existente.getCodigo()
                         + " (estado " + textoEstado(existente.getEstado()) + ") ya registra un depósito sin"
                         + " referencia de la misma entidad, en la misma cuenta, del " + solicitud.getFecha()
                         + " y por " + solicitud.getValor() + ". Si es el mismo dinero, no lo registre otra vez;"
                         + " si es un segundo depósito real, regístrelo con el número de su comprobante en"
-                        + " lugar de '9'/'09'.");
+                        + " lugar de '9'/'09', o con omitirControlDuplicado = true y su motivo.",
+                        "depósito de la entidad " + solicitud.getIdEntidad() + ", cuenta " + solicitud.getIdCuentaBancaria() + ", del " + solicitud.getFecha()
+                        + " por " + solicitud.getValor() + " coincide con el cobro " + existente.getCodigo());
             }
         }
 
         validarFechaAfectacion(solicitud.getFechaAfectacion(), solicitud.getFecha(), cuentaBancariaValidacion);
 
+        // L-9: el mismo pago al MISMO préstamo (valor de la línea y fecha de afectación) en otro cobro sin referencia real, en cualquier cuenta bancaria. Se suma al criterio
+        // de DS-01 de arriba; se omite igual (omitirControlDuplicado + motivo).
+        if (exento && solicitud.getFechaAfectacion() != null && solicitud.getDetalles() != null) {
+            for (DetalleRegistroCobroDTO lineaDup : solicitud.getDetalles()) {
+                if (lineaDup == null || lineaDup.getIdPrestamo() == null || lineaDup.getIdTipoAporte() != null || lineaDup.getValor() == null || lineaDup.getValor() <= 0.0) {
+                    continue;
+                }
+                List<Object[]> mismos = cobroCreditoDaoService.selectExentosMismoPrestamoValorYAfectacion(lineaDup.getIdPrestamo(), lineaDup.getValor(),
+                        solicitud.getFechaAfectacion(), idCobroExcluido);
+                if (mismos != null && !mismos.isEmpty()) {
+                    Object[] otro = mismos.get(0);
+                    resuelveDuplicado(solicitud, "POSIBLE_COBRO_DUPLICADO: el cobro " + otro[0] + " (estado " + textoEstado(otro[1] != null ? ((Number) otro[1]).longValue() : null)
+                            + ") ya registra, sin referencia real ('9'/'09'), una línea del préstamo " + lineaDup.getIdPrestamo() + " por " + lineaDup.getValor()
+                            + " con la misma fecha de afectación " + solicitud.getFechaAfectacion() + " (cuenta bancaria " + otro[2] + "). Si es el mismo dinero, no lo registre otra vez;"
+                            + " si es otro pago, regístrelo con el número de su comprobante o con omitirControlDuplicado = true y su motivo.",
+                            "préstamo " + lineaDup.getIdPrestamo() + " por " + lineaDup.getValor() + " con fecha de afectación " + solicitud.getFechaAfectacion() + " coincide con el cobro " + otro[0]);
+                }
+            }
+        }
+
         if (solicitud.getDetalles() == null || solicitud.getDetalles().isEmpty()) {
             throw new IncomeException("El cobro debe tener al menos una línea de detalle");
         }
+        // Destino elegible del excedente: la forma de las líneas de devolución y el gate de la propiedad, ANTES del resto.
+        validarDestinoExcedente(solicitud.getDetalles());
         boolean esMultiple = CrdTipoOperacionCobro.PAGO_MULTIPLE.equals(solicitud.getTipoOperacion());
         boolean esMixto = CrdTipoOperacionCobro.COBRO_MIXTO.equals(solicitud.getTipoOperacion());
         boolean esAporte = CrdTipoOperacionCobro.REGISTRO_APORTE.equals(solicitud.getTipoOperacion());
@@ -2055,7 +2428,8 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         // textual: un partícipe que aporta 30 de cesantía y 40 de jubilación en el mismo
         // cobro son DOS líneas del mismo REGISTRO_APORTE, no un COBRO_MIXTO). El resto de las
         // reglas de "una sola línea" no cambia.
-        if (!esMultiple && !esMixto && !esAporte && solicitud.getDetalles().size() != 1) {
+        // La línea de devolución no cuenta: «préstamo + devolución» sigue siendo UNA línea de préstamo (PAGO_CUOTA).
+        if (!esMultiple && !esMixto && !esAporte && contarSinDevolucion(solicitud.getDetalles()) != 1) {
             throw new IncomeException("El tipo de operación " + solicitud.getTipoOperacion()
                     + " admite exactamente una línea de detalle; use PAGO_MULTIPLE para varios"
                     + " préstamos, COBRO_MIXTO para préstamos y aportes en un mismo cobro, o"
@@ -2079,6 +2453,11 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 throw new IncomeException("El valor de cada línea del detalle debe ser mayor a cero");
             }
             sumaDetalles += linea.getValor();
+
+            // Destino elegible del excedente: la devolución no es de préstamo ni de aporte; ya se validó su forma arriba.
+            if (esLineaDevolucion(linea)) {
+                continue;
+            }
 
             // COBRO_MIXTO: cada línea decide su propia clase (préstamo o aporte) — a
             // diferencia de los demás tipos, donde la clase la fija el tipoOperacion entero.
@@ -2118,7 +2497,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 // tipo son un error de la pantalla; lineaEsAporte ya filtra las líneas de
                 // préstamo de COBRO_MIXTO, así que el Set nunca las ve.
                 if (!tiposAporteVistos.add(linea.getIdTipoAporte())) {
-                    throw new IncomeException("El tipo de aporte " + linea.getIdTipoAporte()
+                    throw new IncomeException("TIPO_APORTE_REPETIDO: El tipo de aporte " + linea.getIdTipoAporte()
                             + " está repetido en más de una línea del cobro; cada tipo de aporte"
                             + " va en una sola línea");
                 }
@@ -2154,7 +2533,11 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                             + " (" + entidad.getRazonSocial() + ") está "
                             + textoEstadoParticipe(entidad.getIdEstado()));
                 }
-                if (linea.getPeriodoDevengo() == null) {
+                if (Boolean.TRUE.equals(linea.getSinDevengo())) {
+                    // Destino elegible del excedente: aporte SIN período de devengo (solo cesantía y jubilación, y solo de un
+                    // tipo que el partícipe tenga). La regla del período obligatorio se salta SOLO en esta línea.
+                    validarAporteSinDevengo(linea, tipoAporte, entidad);
+                } else if (linea.getPeriodoDevengo() == null) {
                     throw new IncomeException("El período de devengo es obligatorio en REGISTRO_APORTE");
                 }
                 if (linea.getIdAcuerdo() != null) {
@@ -2190,6 +2573,9 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 if (linea.getIdTipoAporte() != null || linea.getPeriodoDevengo() != null) {
                     throw new IncomeException("idTipoAporte/periodoDevengo solo aplican a"
                             + " REGISTRO_APORTE");
+                }
+                if (Boolean.TRUE.equals(linea.getSinDevengo())) {
+                    throw new IncomeException("SIN_DEVENGO_FUERA_DE_APORTE: sinDevengo solo aplica a una línea de aporte (tipo de aporte 11 o 9)");
                 }
 
                 if (esAcuerdo) {
@@ -2277,6 +2663,13 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             // aportes. El valor de la línea sigue siendo SOLO el depósito (obligatorio y > 0,
             // ya validado arriba); el abono total es depósito + Σ aportes y se simula recién
             // al procesar.
+            // Tercer componente del fallecimiento (valorPorCobrarHerederos): solo PRECANCELACION y solo con su propiedad; con 0/nulo no hace nada.
+            String errorPorCobrar = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.errorDeLinea(solicitud.getTipoOperacion(),
+                linea.getValorPorCobrarHerederos() != null ? linea.getValorPorCobrarHerederos() : 0.0,
+                com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.activa());
+            if (errorPorCobrar != null) {
+                throw new IncomeException(errorPorCobrar);
+            }
             if (esPrecancelacion || esAbono) {
                 if (linea.getAportes() != null && !linea.getAportes().isEmpty()) {
                     // Solo valida que el desglose sea sano y financiable AHORA (tipo vigente +
@@ -2738,15 +3131,21 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             aportes += totalAportesDeLinea(detalle);
         }
         aportes = redondear(aportes);
-        if (aportes <= 0.0) {
+        // Fallecimiento (§6.1): el faltante a la cuenta por cobrar a los herederos tampoco es depósito; se imputa al capital futuro igual que los aportes.
+        double porCobrar = 0.0;
+        for (DetalleCobroCredito detalle : detalles) {
+            porCobrar += nvl(detalle.getValorPorCobrar());
+        }
+        porCobrar = redondear(porCobrar);
+        if (aportes <= 0.0 && porCobrar <= 0.0) {
             return new CapitalFuturoCobro(bruto, 0.0);
         }
-        double efectivo = redondear(Math.max(0.0, bruto - aportes));
+        double efectivo = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.capitalFuturoEfectivo(bruto, aportes, porCobrar);
         // Sin corrida previa no hay apertura que cerrar, tampoco por el tramo de los aportes
         // (mismo criterio que agregaCierreAperturaCaminoDirecto). CON corrida, el tramo es
         // max(0, aportes − bruto) también cuando bruto = 0 (no queda capital futuro: los aportes
         // pagaron solo lo abierto, y toda esa parte hay que cerrarla).
-        double tramo = futuroBruto.hayCorrida ? redondear(Math.max(0.0, aportes - bruto)) : 0.0;
+        double tramo = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.tramoAbiertoSinDeposito(bruto, aportes, porCobrar, futuroBruto.hayCorrida);
         System.out.println("CobroCreditoService.calcularCapitalFuturoDelCobro - cobro " + cobro.getCodigo()
                 + ": capital futuro bruto $" + bruto + ", aportes consumidos $" + aportes
                 + " → capital futuro efectivo $" + efectivo + ", tramo abierto pagado con aportes $" + tramo);
@@ -2754,7 +3153,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
     }
 
     private Asiento generarAsientoReparto(CobroCredito cobro, List<DetalleCobroCredito> detalles,
-            double capitalFuturo) throws Throwable {
+            double capitalFuturo, double devolucion) throws Throwable {
         Long idEmpresa = derivarEmpresaCobro(cobro);
         DetallePlantilla lineaTransitoria = resolverLineaTransitoria(idEmpresa);
 
@@ -2783,7 +3182,9 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         debe.setNumeroCuenta(lineaTransitoria.getPlanCuenta().getCuentaContable());
         debe.setNombreCuenta(lineaTransitoria.getPlanCuenta().getNombre());
         debe.setDescripcion("Cobro crédito " + cobro.getCodigo() + " - reparto - cuenta transitoria");
-        debe.setValorDebe(redondear(cobro.getValor() - capitalFuturo));
+        // Destino elegible del excedente: lo que se devuelve no se reparte a aportes ni préstamos, así que no entra al debe de la
+        // transitoria en el reparto (el definitivo la debita por la devolución). Sin devolución, devolucion = 0: idéntico a siempre.
+        debe.setValorDebe(redondear(cobro.getValor() - capitalFuturo - devolucion));
         debe.setValorHaber(0.0);
         lineas.add(debe);
         lineas.addAll(contabilizacionIndividualCreditoService.lineasReparto(idPlantillaReparto, totalAportes,
@@ -2844,7 +3245,8 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
     // =====================================================================
 
     private Asiento generarAsientoDefinitivo(CobroCredito cobro, List<DetalleCobroCredito> detalles,
-            double capitalFuturo, double tramoAbiertoPagadoConAportes) throws Throwable {
+            double capitalFuturo, double tramoAbiertoPagadoConAportes, double devolucion,
+            DetallePlantilla lineaDevolucion) throws Throwable {
         Long idEmpresa = derivarEmpresaCobro(cobro);
         Long idPlantillaAplicacion = contabilizacionIndividualCreditoService.resolverPlantillaAplicacion(idEmpresa);
         LocalDate fechaCorte = cobro.getFecha();
@@ -2883,6 +3285,26 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                     haber.addAll(contabilizacionIndividualCreditoService.lineasCruceAportesConsumidos(
                             idPlantillaAplicacion, desglose, "Cobro " + cobro.getCodigo()));
                 }
+                // Fallecimiento (§6.1): el faltante sin dinero va al DEBE de la cuenta por cobrar a los herederos (plantilla de aplicación, aux1 89); sin su línea o su
+                // cuenta, ni se arma el asiento (nunca una cuenta inventada). Resta del haber neto igual que los aportes consumidos.
+                double porCobrarLinea = redondear(nvl(detalle.getValorPorCobrar()));
+                if (porCobrarLinea > 0.0 && CrdTipoOperacionCobro.PRECANCELACION.equals(tipoOperacion)) {
+                    DetallePlantilla lineaPorCobrar = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantillaAplicacion,
+                            CrdLineaAsiento.CUENTA_POR_COBRAR_HEREDEROS);
+                    if (lineaPorCobrar == null || lineaPorCobrar.getPlanCuenta() == null) {
+                        throw new IncomeException("LINEA_CUENTA_POR_COBRAR_NO_CONFIGURADA: la línea de la cuenta por cobrar a los herederos (aux1="
+                                + CrdLineaAsiento.CUENTA_POR_COBRAR_HEREDEROS + ") de la plantilla de aplicación no existe o no tiene cuenta (semilla 434); el cobro "
+                                + cobro.getCodigo() + " no se puede contabilizar.");
+                    }
+                    DetalleAsiento debePorCobrar = new DetalleAsiento();
+                    debePorCobrar.setPlanCuenta(lineaPorCobrar.getPlanCuenta());
+                    debePorCobrar.setNumeroCuenta(lineaPorCobrar.getPlanCuenta().getCuentaContable());
+                    debePorCobrar.setNombreCuenta(lineaPorCobrar.getPlanCuenta().getNombre());
+                    debePorCobrar.setDescripcion("Cobro " + cobro.getCodigo() + " - faltante a la cuenta por cobrar a los herederos");
+                    debePorCobrar.setValorDebe(porCobrarLinea);
+                    debePorCobrar.setValorHaber(0.0);
+                    haber.add(debePorCobrar);
+                }
             } else if (CrdTipoOperacionCobro.ACUERDO_CONDONACION.equals(tipoOperacion)
                     && detalle.getAcuerdoCondonacion() != null) {
                 // Acuerdo MIXTO (depósito + aportes): el 100%-aportes nunca llega acá — no
@@ -2907,6 +3329,21 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         if (haber.isEmpty()) {
             throw new IncomeException("El cobro " + cobro.getCodigo() + " no generó ninguna línea"
                     + " de haber para el asiento definitivo; no se puede contabilizar.");
+        }
+        // Destino elegible del excedente: H a la línea 61 (pasivo de devolución al partícipe), FORZADA al haber.
+        if (devolucion > 0.0) {
+            if (lineaDevolucion == null || lineaDevolucion.getPlanCuenta() == null) {
+                throw new IncomeException("LINEA_DEVOLUCION_NO_CONFIGURADA: La línea de devolución al partícipe (aux1=" + CrdLineaAsiento.DEVOLUCION_DESCUENTO_PARTICIPE
+                        + ") de la plantilla de aplicación no existe o no tiene cuenta; el cobro " + cobro.getCodigo() + " no se puede contabilizar.");
+            }
+            DetalleAsiento haberDevolucion = new DetalleAsiento();
+            haberDevolucion.setPlanCuenta(lineaDevolucion.getPlanCuenta());
+            haberDevolucion.setNumeroCuenta(lineaDevolucion.getPlanCuenta().getCuentaContable());
+            haberDevolucion.setNombreCuenta(lineaDevolucion.getPlanCuenta().getNombre());
+            haberDevolucion.setDescripcion("Cobro crédito " + cobro.getCodigo() + " - devolución al partícipe del excedente");
+            haberDevolucion.setValorDebe(0.0);
+            haberDevolucion.setValorHaber(redondear(devolucion));
+            haber.add(haberDevolucion);
         }
 
         double totalHaber = 0.0;
@@ -2969,6 +3406,21 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             debeTransitoriaFuturo.setValorDebe(redondear(capitalFuturo));
             debeTransitoriaFuturo.setValorHaber(0.0);
             debe.add(debeTransitoriaFuturo);
+        }
+
+        // Destino elegible del excedente: D a la MISMA transitoria por lo devuelto, FORZADA al debe (igual que el capital futuro: la
+        // plantilla la declara HABER para su uso normal). El ASN1 la acreditó por el total; el reparto la debitó por lo aplicado y
+        // esta línea la debita por lo devuelto: queda en cero.
+        if (devolucion > 0.0) {
+            DetallePlantilla lineaTransitoriaDevolucion = resolverLineaTransitoria(idEmpresa);
+            DetalleAsiento debeTransitoriaDevolucion = new DetalleAsiento();
+            debeTransitoriaDevolucion.setPlanCuenta(lineaTransitoriaDevolucion.getPlanCuenta());
+            debeTransitoriaDevolucion.setNumeroCuenta(lineaTransitoriaDevolucion.getPlanCuenta().getCuentaContable());
+            debeTransitoriaDevolucion.setNombreCuenta(lineaTransitoriaDevolucion.getPlanCuenta().getNombre());
+            debeTransitoriaDevolucion.setDescripcion("Cobro crédito " + cobro.getCodigo() + " - devolución del excedente (cuenta transitoria)");
+            debeTransitoriaDevolucion.setValorDebe(redondear(devolucion));
+            debeTransitoriaDevolucion.setValorHaber(0.0);
+            debe.add(debeTransitoriaDevolucion);
         }
 
         // AA10: el tramo abierto que se pagó con aportes (Σ aportes > capital futuro) lo cierra el
@@ -3038,6 +3490,20 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             throw new IncomeException("El asiento definitivo del cobro " + cobro.getCodigo()
                     + " no cuadra: por aplicar $" + totalDebe + " vs. clasificado $" + totalHaber
                     + " (diferencia $" + diferencia + "). No se genera un asiento desbalanceado.");
+        }
+        // Destino elegible del excedente: con devolución, cuadre explícito de TODAS las líneas que se graban (como en el reparto).
+        // Sin devolución no se agrega ningún control nuevo: el asiento sale idéntico a siempre.
+        if (devolucion > 0.0) {
+            double sumaDebe = 0.0;
+            double sumaHaber = 0.0;
+            for (DetalleAsiento linea : lineas) {
+                sumaDebe += nvl(linea.getValorDebe());
+                sumaHaber += nvl(linea.getValorHaber());
+            }
+            if (Math.abs(redondear(sumaDebe - sumaHaber)) > TOLERANCIA_CUADRE) {
+                throw new IncomeException("El asiento definitivo del cobro " + cobro.getCodigo() + " con devolución no cuadra: DEBE $"
+                        + redondear(sumaDebe) + " vs HABER $" + redondear(sumaHaber) + ". No se genera un asiento desbalanceado.");
+            }
         }
 
         // El asiento se fecha con la de AFECTACIÓN; fechaCorte (cobro.getFecha(), la de pago
@@ -3179,5 +3645,11 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             return null;
         }
         return redondear(java.time.Duration.between(desde, hasta).toMinutes() / 60.0);
+    }
+
+    private static void anotarAvisoRetroactivo(List<String> avisos, ResultadoAplicacionPago resultado) {
+        if (resultado.getAvisoPagoRetroactivo() != null) {
+            avisos.add("Préstamo " + resultado.getIdPrestamo() + ": " + resultado.getAvisoPagoRetroactivo());
+        }
     }
 }

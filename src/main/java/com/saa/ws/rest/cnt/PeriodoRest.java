@@ -278,6 +278,26 @@ public class PeriodoRest {
     }
 
     /**
+     * C25-auto: POST /prdo/saldosContrarios/{idEmpresa}/{anio}/{mes}/novedad?cuenta=&usuario= — crea UNA novedad C25 (borrador, idempotente por cuenta y mes) con la propuesta de
+     * reclasificacion de esa cuenta. Solo por aqui: nunca desde el GET ni desde el semaforo. Con saa.novedades.c25Automatica apagada responde 200 con {@code desactivada: true}.
+     */
+    @POST
+    @Path("/saldosContrarios/{idEmpresa}/{anio}/{mes}/novedad")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response novedadSaldoContrario(@PathParam("idEmpresa") Long idEmpresa, @PathParam("anio") Long anio, @PathParam("mes") Long mes,
+            @jakarta.ws.rs.QueryParam("cuenta") String cuenta, @jakarta.ws.rs.QueryParam("usuario") String usuario) {
+        System.out.println("LLEGA AL SERVICIO NOVEDAD SALDO CONTRARIO - " + anio + "-" + mes + " empresa " + idEmpresa + " cuenta " + cuenta);
+        try {
+            return Response.ok(saldoContrarioCuentaService.crearNovedadSaldoContrario(idEmpresa, anio, mes, cuenta, usuario), MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario valido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCierre(e, "Error al crear la novedad del saldo contrario: ");
+        }
+    }
+
+    /**
      * C52: POST /prdo/regularizarRedondeos/{idEmpresa}/{anio}/{mes}?usuario=&simular=true|false — unica correccion automatica: las cuentas de redondeo de la
      * plantilla con saldo acreedor van a otros ingresos (asiento del mes, fecha del ultimo dia, idempotente). Con el periodo cerrado no. Por defecto simula.
      */
@@ -297,6 +317,29 @@ public class PeriodoRest {
             return respuestaCierre(e, "Error al regularizar los redondeos: ");
         }
     }
+
+    /**
+     * N-1: POST /prdo/cierreEjercicio/{idEmpresa}/{anio}?usuario=&simular=true|false — cierre del ejercicio {anio} (grupos 4 y 5 contra el resultado del ejercicio) y traslado del
+     * resultado a acumulados: dos asientos DIARIO fechados el 1 de enero de {anio}+1 (D-068, D-215). Cuentas por plantilla (alterno 41), idempotente, por defecto simula; con el periodo de enero cerrado no graba.
+     */
+    @POST
+    @Path("/cierreEjercicio/{idEmpresa}/{anio}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response cierreEjercicio(@PathParam("idEmpresa") Long idEmpresa, @PathParam("anio") Long anio,
+            @jakarta.ws.rs.QueryParam("usuario") String usuario, @jakarta.ws.rs.QueryParam("simular") Boolean simular) {
+        System.out.println("LLEGA AL SERVICIO CIERRE DEL EJERCICIO - ANIO " + anio + " empresa " + idEmpresa);
+        try {
+            return Response.ok(cierreEjercicioService.cerrarEjercicio(idEmpresa, anio, usuario, simular == null || simular.booleanValue()), MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario valido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCierre(e, "Error en el cierre del ejercicio: ");
+        }
+    }
+
+    @EJB
+    private com.saa.ejb.cnt.service.CierreEjercicioService cierreEjercicioService;
 
     @EJB
     private com.saa.ejb.cnt.service.SaldoContrarioCuentaService saldoContrarioCuentaService;

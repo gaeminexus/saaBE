@@ -74,7 +74,7 @@ public class PoliciaNacionalStatementParser extends AbstractExcelStatementParser
         DetalleExtractoBancario d = new DetalleExtractoBancario();
         d.setFechaTransaccion(getCellFechaNativa(row, COL_FECHA));
         d.setCodigoMovimiento(getCellString(row, COL_CAUSA));
-        d.setDescripcion(getCellString(row, COL_DESCRIPCION));
+        d.setDescripcion(descripcionDeExtracto(getCellString(row, COL_DESCRIPCION)));
         d.setDebito(esDebito ? valor : null);
         d.setCredito(esDebito ? null : valor);
         d.setSaldo(getCellMontoUS(row, COL_SALDO_CONTABLE));

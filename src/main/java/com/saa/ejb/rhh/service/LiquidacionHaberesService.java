@@ -1,6 +1,7 @@
 package com.saa.ejb.rhh.service;
 
 import java.time.LocalDate;
+import java.util.Map;
 
 import com.saa.model.rhh.Liquidacion;
 import com.saa.model.rhh.ResultadoLiquidacion;
@@ -88,5 +89,69 @@ public interface LiquidacionHaberesService {
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     void ejecutarSalida(Long idLiquidacion, String usuario) throws Throwable;
+
+    /**
+     * Anula un finiquito que no se ha pagado ni ha ejecutado su salida: anula su asiento, devuelve a
+     * RETENIDO los valores no pagados que absorbio y lo deja en ANULADA.
+     *
+     * @param idLiquidacion	: Id de la liquidacion
+     * @param usuario		: Usuario que anula
+     * @param motivo		: Motivo, al menos 10 caracteres sin contar espacios
+     * @return				: La liquidacion anulada
+     * @throws Throwable	: Excepcion
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    Liquidacion anular(Long idLiquidacion, String usuario, String motivo) throws Throwable;
+
+    /**
+     * Registra el pago del finiquito en la bandeja de Tesoreria. Idempotente.
+     *
+     * @param idLiquidacion	: Id de la liquidacion
+     * @param usuario		: Usuario que pide el pago
+     * @param idUsuario		: Id del mismo usuario (SCP.PJRQ), lo exige el circuito de pagos
+     * @return				: Mapa con "liquidacion" e "idPago"
+     * @throws Throwable	: Excepcion
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    Map<String, Object> pagar(Long idLiquidacion, String usuario, Long idUsuario) throws Throwable;
+
+    /**
+     * Trae el estado del pago de Tesoreria: CONFIRMADO pasa a PAGADA; RECHAZADO o ANULADO sueltan el pago.
+     *
+     * @param idLiquidacion	: Id de la liquidacion
+     * @param usuario		: Usuario que pide la sincronizacion
+     * @return				: La liquidacion
+     * @throws Throwable	: Excepcion
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    Liquidacion sincronizarPago(Long idLiquidacion, String usuario) throws Throwable;
+
+    /**
+     * Igual que {@link #sincronizarPago}, para getAll/getId, que no reciben usuario. No genera asientos.
+     *
+     * @param idLiquidacion	: Id de la liquidacion
+     * @return				: La liquidacion, con estadoPago lleno si tiene pago
+     * @throws Throwable	: Excepcion
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    Liquidacion sincronizarPagoAlConsultar(Long idLiquidacion) throws Throwable;
+
+    /** Conceptos de la empresa que se pueden agregar como rubro manual del finiquito. */
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    java.util.List<com.saa.model.rhh.ConceptoNomina> conceptosManuales(Long idEmpresa) throws Throwable;
+
+    /** Agrega un rubro manual a un finiquito CALCULADO. Devuelve "liquidacion" y "rubros". */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    Map<String, Object> agregarRubro(Long idLiquidacion, Long idConcepto, String descripcion, Double valor,
+            String motivo, String usuario) throws Throwable;
+
+    /** Ajusta el valor de un rubro, con motivo; guarda el valor calculado. Devuelve "liquidacion" y "rubros". */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    Map<String, Object> ajustarRubro(Long idLiquidacion, Long idDetalle, Double valor, String motivo,
+            String usuario) throws Throwable;
+
+    /** Quita un rubro manual. Devuelve "liquidacion" y "rubros". */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    Map<String, Object> quitarRubro(Long idLiquidacion, Long idDetalle, String usuario) throws Throwable;
 
 }

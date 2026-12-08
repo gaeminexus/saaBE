@@ -67,6 +67,10 @@ public class MayorizacionServiceImpl implements MayorizacionService{
 	@EJB
 	private DetalleRubroService detalleRubroService;
 
+	/** L-12: regulariza los redondeos antes de mayorizar el mes. */
+	@EJB
+	private com.saa.ejb.cnt.service.SaldoContrarioCuentaService saldoContrarioCuentaService;
+
 	/** D-043: lectura de la bitácora de cierres CNT.HCPR. */
 	@PersistenceContext
 	private EntityManager em;
@@ -118,7 +122,13 @@ public class MayorizacionServiceImpl implements MayorizacionService{
 	/* (non-Javadoc)
 	 * @see com.compuseg.income.contabilidad.ejb.service.MayorizacionService#mayorizacion(java.lang.Long, java.lang.Long)
 	 */
-	public void mayorizacion(Long empresa, Long periodoDesde, Long periodoHasta, int proceso) throws Throwable {		
+	public void mayorizacion(Long empresa, Long periodoDesde, Long periodoHasta, int proceso) throws Throwable {
+		mayorizacion(empresa, periodoDesde, periodoHasta, proceso, null);
+	}
+
+	@Override
+	public java.util.List<String> mayorizacion(Long empresa, Long periodoDesde, Long periodoHasta, int proceso, String usuario) throws Throwable {
+		java.util.List<String> avisos = new java.util.ArrayList<String>();
 		System.out.println("Ingresa al metodo mayorizacion desde: " + periodoDesde + ", hasta: " + periodoHasta);
 		Periodo mayorizadoAnterior = new Periodo();
 		Mayorizacion maximaAnterior = new Mayorizacion();
@@ -127,6 +137,8 @@ public class MayorizacionServiceImpl implements MayorizacionService{
 		exigeNingunoCerrado(periodos, "volver a mayorizar");
 		for(Periodo periodo : periodos){
 			System.out.println("Datos Periodo: " + periodo.getCodigo() + ", " + periodo.getNombre());
+			// L-12: los redondeos del mes se regularizan ANTES de mayorizar (un periodo MAYORIZADO ya no admite asientos y el B17 sale de lo mayorizado).
+			regularizaRedondeos(avisos, empresa, periodo, proceso, usuario);
 			// CREA MAYORIZACION
 			mayorizacionIngresada = creaMayorizacion(periodo);
 			// OBTIENE MAYORIZACION CREADA
@@ -153,6 +165,7 @@ public class MayorizacionServiceImpl implements MayorizacionService{
 			// GENERA MAYORIZACION POR CENTRO DE COSTO
 			mayorizacionCCService.mayorizacionCC(mayorizacionIngresada, periodo, maximaAnterior);
 		}
+		return avisos;
 	}
 
 	/**
@@ -201,6 +214,28 @@ public class MayorizacionServiceImpl implements MayorizacionService{
 		return mayorizacionDaoService.selectById(id, NombreEntidadesContabilidad.MAYORIZACION);
 	}
 	
+
+	/** L-12: llama a la regularizacion de redondeos del mes (transaccion propia, nunca lanza) y recoge su aviso. */
+	private void regularizaRedondeos(java.util.List<String> avisos, Long empresa, Periodo periodo, int proceso, String usuario) {
+		if (proceso != com.saa.rubros.ProcesosMayorizacion.MAYORIZACION && proceso != com.saa.rubros.ProcesosMayorizacion.MAYORIZACION_CIERRE) {
+			return;
+		}
+		String mes = periodo.getAnio() + "-" + String.format("%02d", periodo.getMes());
+		if (usuario == null || usuario.trim().isEmpty()) {
+			avisos.add("No se regularizaron los redondeos de " + mes + ": la mayorizacion no recibio usuario (parametro usuario). POST /prdo/regularizarRedondeos si hay saldo acreedor en las cuentas de redondeo.");
+			return;
+		}
+		try {
+			com.saa.ejb.cnt.service.dto.ResultadoRegularizacionRedondeos r = saldoContrarioCuentaService.regularizarRedondeosAlMayorizar(empresa, periodo.getAnio(), periodo.getMes(), usuario);
+			if (r.getAviso() != null) {
+				avisos.add(r.getAviso());
+			} else if (r.getIdAsiento() != null && !r.isYaRegularizado()) {
+				System.out.println("L-12: " + r.getMensaje());
+			}
+		} catch (Throwable e) {
+			avisos.add("No se regularizaron los redondeos de " + mes + ": " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+		}
+	}
 
 	/* (non-Javadoc)
 	 * @see com.compuseg.income.contabilidad.ejb.service.MayorizacionService#desmayorizacion(java.lang.Long, java.lang.Long, java.lang.Long, int)

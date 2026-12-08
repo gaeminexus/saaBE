@@ -110,6 +110,17 @@ public class ResultadoProcesoCobro {
      */
     private java.util.List<String> reaperturaAlCorte = new java.util.ArrayList<>();
 
+    /** Cobros con fecha anterior a otro pago ya registrado en el prestamo (un texto por prestamo); vacia si no hubo. */
+    private java.util.List<String> avisosPagoRetroactivo = new java.util.ArrayList<>();
+
+    public java.util.List<String> getAvisosPagoRetroactivo() {
+        return avisosPagoRetroactivo;
+    }
+
+    public void setAvisosPagoRetroactivo(java.util.List<String> avisosPagoRetroactivo) {
+        this.avisosPagoRetroactivo = avisosPagoRetroactivo;
+    }
+
     public boolean isReproceso() {
         return reproceso;
     }

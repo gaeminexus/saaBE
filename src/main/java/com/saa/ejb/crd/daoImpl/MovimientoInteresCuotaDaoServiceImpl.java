@@ -281,8 +281,29 @@ public class MovimientoInteresCuotaDaoServiceImpl extends EntityDaoImpl<Movimien
     }
 
     @Override
+    @SuppressWarnings("unchecked")
+    public java.util.Map<Long, Double> selectDevengoMoraCierreHasta(List<Long> idsCuota, java.time.LocalDate hasta) throws Throwable {
+        java.util.Map<Long, Double> resultado = new java.util.HashMap<>();
+        if (idsCuota == null || idsCuota.isEmpty() || hasta == null) {
+            return resultado;
+        }
+        String jpql = "select m.idCuota, sum(m.valor) from MovimientoInteresCuota m"
+            + " where m.idCuota in :idsCuota and m.anulado = 0 and m.tipoMovimiento = 5 and m.origen = 'CIERRE'"
+            + " and m.fechaContable <= :hasta group by m.idCuota";
+        for (int inicio = 0; inicio < idsCuota.size(); inicio += TAMANIO_BLOQUE) {
+            List<Long> bloque = idsCuota.subList(inicio, Math.min(inicio + TAMANIO_BLOQUE, idsCuota.size()));
+            Query query = em.createQuery(jpql);
+            query.setParameter("idsCuota", bloque);
+            query.setParameter("hasta", hasta);
+            for (Object[] fila : (List<Object[]>) query.getResultList()) {
+                resultado.put((Long) fila[0], fila[1] != null ? ((Number) fila[1]).doubleValue() : 0.0);
+            }
+        }
+        return resultado;
+    }
+
+    @Override
     public boolean existeAlgunoByCorrida(Long idCorrida) throws Throwable {
-        System.out.println("MovimientoInteresCuotaDaoServiceImpl.existeAlgunoByCorrida - corrida: " + idCorrida);
         if (idCorrida == null) {
             return false;
         }

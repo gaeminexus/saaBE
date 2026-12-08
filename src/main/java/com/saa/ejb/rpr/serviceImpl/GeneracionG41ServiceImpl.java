@@ -17,6 +17,7 @@ import com.saa.ejb.rpr.service.DetalleEjecucionReporteService;
 import com.saa.ejb.rpr.service.GeneracionG41Service;
 import com.saa.ejb.rpr.service.GeneracionGException;
 import com.saa.ejb.rpr.service.SaldoCuentaG42Service;
+import com.saa.model.crd.Entidad;
 import com.saa.model.crd.Exter;
 import com.saa.model.crd.InformacionGeneralFondo;
 import com.saa.model.crd.Participe;
@@ -60,6 +61,8 @@ public class GeneracionG41ServiceImpl implements GeneracionG41Service {
     @EJB private SaldoCuentaG42Service           g42Service;
     @EJB private ExterService                    exterService;
     @EJB private ParticipeService                participeService;
+    /** L-5 / D-152: primer aporte como respaldo de la fecha de ingreso. */
+    @EJB private com.saa.ejb.crd.dao.AporteDaoService aporteDaoService;
     @EJB private InformacionGeneralFondoService  igfnService;
     @EJB private ParticipeActivoG41DaoService    cg41DaoService;
     @EJB private SujetoReportadoG41DaoService    registroDao;
@@ -165,21 +168,27 @@ public class GeneracionG41ServiceImpl implements GeneracionG41Service {
         cg41.setTipoIdentificacion(tipoId != null ? tipoId : "C");
         cg41.setIdentificacion(id);
 
+        // L-5: una sola fuente de datos personales (DatosPersonalesG): la ficha (ENTD, g42.getEntidad(), EAGER) manda y EXTR completa.
+        Entidad ficha = g42 != null ? g42.getEntidad() : null;
         List<Exter> exters = exterService.selectByCedula(id);
-        if (exters != null && !exters.isEmpty()) {
-            Exter exter = exters.get(0);
-            cg41.setGenero(codigoGenero(exter.getGenero()));
-            cg41.setEstadoCivil(codigoEstadoCivil(exter.getEstadoCivil()));
-            if (exter.getFechaNacimiento() != null) cg41.setFechaNacimiento(exter.getFechaNacimiento().toLocalDate());
-        } else {
+        Exter exter = (exters != null && !exters.isEmpty()) ? exters.get(0) : null;
+        if (exter == null) {
             System.out.println("G41 WARN - sin EXTR para el sujeto del EJRD G42 (entidad "
-                    + (g42 != null && g42.getEntidad() != null ? g42.getEntidad().getCodigo() : "?") + ")");
+                    + (ficha != null ? ficha.getCodigo() : "?") + ")");
         }
-        if (g42 != null && g42.getEntidad() != null) {
-            List<Participe> participes = participeService.selectByEntidad(g42.getEntidad().getCodigo());
-            if (participes != null && !participes.isEmpty() && participes.get(0).getFechaIngresoFondo() != null) {
-                cg41.setFechaIngreso(participes.get(0).getFechaIngresoFondo().toLocalDate());
-            }
+        cg41.setGenero(DatosPersonalesG.genero(ficha != null ? ficha.getSexo() : null, exter != null ? exter.getGenero() : null));
+        cg41.setEstadoCivil(DatosPersonalesG.estadoCivil(
+                ficha != null && ficha.getEstadoCivil() != null ? ficha.getEstadoCivil().getNombre() : null,
+                exter != null ? exter.getEstadoCivil() : null));
+        cg41.setFechaNacimiento(DatosPersonalesG.fechaNacimiento(
+                ficha != null ? ficha.getFechaNacimiento() : null, exter != null ? exter.getFechaNacimiento() : null));
+        if (ficha != null) {
+            List<Participe> participes = participeService.selectByEntidad(ficha.getCodigo());
+            java.time.LocalDateTime prtcfcif = (participes != null && !participes.isEmpty())
+                    ? participes.get(0).getFechaIngresoFondo() : null;
+            // D-152: el primer aporte solo se consulta cuando PRTCFCIF falta.
+            LocalDate primerAporte = prtcfcif == null ? aporteDaoService.selectFechaPrimerAporte(ficha.getCodigo()) : null;
+            cg41.setFechaIngreso(DatosPersonalesG.fechaIngreso(prtcfcif, primerAporte));
         }
         cg41.setEstadoParticipe(estadoParticipe);
         cg41.setTipoSistema(tipoSistema);
@@ -202,14 +211,7 @@ public class GeneracionG41ServiceImpl implements GeneracionG41Service {
         return ts;
     }
 
-    /** Tabla 8: M masculino, F femenino. EXTR guarda HOMBRE / MUJER. */
-    static String codigoGenero(String genero) {
-        if (genero == null || genero.isBlank()) return null;
-        String g = genero.trim().toUpperCase();
-        if (g.startsWith("H") || g.equals("M") || g.startsWith("MASC")) return "M";
-        if (g.startsWith("MUJ") || g.equals("F") || g.startsWith("FEM")) return "F";
-        return null;
-    }
+    // L-5: codigoGenero se movio a DatosPersonalesG.codigoGenero (misma logica).
 
     /** Tabla 183: S soltero, C casado, V viudo, D divorciado, U unión de hecho. EXTR guarda el nombre completo. */
     static String codigoEstadoCivil(String estadoCivil) {

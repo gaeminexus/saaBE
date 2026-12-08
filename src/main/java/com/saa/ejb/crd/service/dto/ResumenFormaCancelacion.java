@@ -16,7 +16,10 @@ public class ResumenFormaCancelacion implements Serializable {
     private Double totalInteresPagado;
     private Double totalMoraPagada;
     private Double totalCondonado;
+    private Double totalCapitalOperacionFinal;
 
+    public Double getTotalCapitalOperacionFinal() { return totalCapitalOperacionFinal; }
+    public void setTotalCapitalOperacionFinal(Double totalCapitalOperacionFinal) { this.totalCapitalOperacionFinal = totalCapitalOperacionFinal; }
     public String getForma() { return forma; }
     public void setForma(String forma) { this.forma = forma; }
     public String getDescripcion() { return descripcion; }

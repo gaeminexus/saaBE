@@ -21,6 +21,9 @@ import jakarta.ejb.Stateless;
  */
 @Stateless
 public class GeneracionReportesCarteraServiceImpl implements GeneracionReportesCarteraService {
+    /** RPR.EJCC.EJCCOBSR es de 500 bytes; se deja margen (490) para los tres bytes de «…». */
+    private static final int TOPE_OBSERVACIONES_EJCC = 490;
+
 
     @EJB private EjecucionReporteCarteraService         ejccService;
     @EJB private GeneracionCPRMService                  cprmService;
@@ -63,7 +66,7 @@ public class GeneracionReportesCarteraServiceImpl implements GeneracionReportesC
         ejcc.setAnio(anio);
         ejcc.setUsuario(usuario);
         ejcc.setFechaGeneracion(java.time.LocalDateTime.now());
-        ejcc.setObservaciones("Generación automática de reportes CPRM, CJBM y CCPM");
+        ejcc.setObservaciones(com.saa.ejb.rpr.util.TextoBytes.truncarBytes("Generación automática de reportes CPRM, CJBM y CCPM", TOPE_OBSERVACIONES_EJCC));
         
         ejcc = ejccService.saveSingle(ejcc);
         System.out.println("Ejecución de reportes de cartera creada con código: " + ejcc.getCodigo());
@@ -125,7 +128,8 @@ public class GeneracionReportesCarteraServiceImpl implements GeneracionReportesC
         // -------------------------------------------------------
         // 4. Actualizar la ejecución con el resumen
         // -------------------------------------------------------
-        ejcc.setObservaciones(observaciones.toString());
+        // RPR.EJCC.EJCCOBSR es de 500 bytes: con tildes o un error largo, ORA-12899 perderia la generacion. Se trunca por bytes UTF-8 con «…».
+        ejcc.setObservaciones(com.saa.ejb.rpr.util.TextoBytes.truncarBytes(observaciones.toString(), TOPE_OBSERVACIONES_EJCC));
         ejcc = ejccService.saveSingle(ejcc);
 
         System.out.println("========================================");

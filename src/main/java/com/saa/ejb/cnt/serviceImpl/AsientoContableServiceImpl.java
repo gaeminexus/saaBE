@@ -67,6 +67,9 @@ public class AsientoContableServiceImpl implements AsientoContableService {
     @EJB
     private com.saa.basico.ejb.UsuarioValidacionService usuarioValidacionService;
 
+    @jakarta.ejb.EJB
+    private com.saa.ejb.cxp.service.CentroCostoTributarioService centroCostoTributarioService;
+
     @PersistenceContext
     private EntityManager em;
 
@@ -502,6 +505,28 @@ public class AsientoContableServiceImpl implements AsientoContableService {
     }
 
     /**
+     * N-8 (b): aplica el centro de costo del contexto (ver {@link com.saa.ejb.cnt.util.ContextoCentroCosto}) a las lineas cuya cuenta maneja
+     * centro y no traen el suyo. Con {@code saa.cxp.centroCostoObligatorio} encendida y alguna de esas lineas sin centro, rechaza con
+     * CENTRO_COSTO_OBLIGATORIO (la transaccion entera se revierte). Sin contexto activo no hace nada.
+     */
+    private void aplicarCentroDeCostoDelContexto(String documento, List<DetalleAsiento> lineas) {
+        if (!com.saa.ejb.cnt.util.ContextoCentroCosto.activo()) {
+            return;
+        }
+        Long idCentro = com.saa.ejb.cnt.util.ContextoCentroCosto.actual();
+        com.saa.model.cnt.CentroCosto centro = idCentro != null ? em.find(com.saa.model.cnt.CentroCosto.class, idCentro) : null;
+        String error = com.saa.ejb.cnt.util.ContextoCentroCosto.errorCentro(idCentro, centro);
+        if (error != null) {
+            throw new com.saa.ejb.cnt.util.CentroCostoException(error);
+        }
+        int sinCentro = com.saa.ejb.cnt.util.ContextoCentroCosto.aplicar(lineas, centro);
+        if (sinCentro > 0 && com.saa.ejb.cnt.util.CentroCostoObligatorio.activo()) {
+            String doc = documento == null ? null : (documento.length() > 80 ? documento.substring(0, 80) : documento);
+            throw new com.saa.ejb.cnt.util.CentroCostoException(com.saa.ejb.cnt.util.CentroCostoException.mensajeObligatorio(doc, sinCentro));
+        }
+    }
+
+    /**
      * Modulo origen de un asiento cuyo llamador usa generarAsiento directo: alterno 1 (CREDITOS) es CRE y 6
      * (RECURSOS_HUMANOS) es RRH; si no, sale del moduloSistema que pasa (TESORERIA, CXP, RRHH, CXC, CNT).
      */
@@ -590,6 +615,9 @@ public class AsientoContableServiceImpl implements AsientoContableService {
     public Asiento generarAsiento(Long idEmpresa, int codigoAltTipoAsiento,
             LocalDate fechaAsiento, String observaciones, String usuario,
             List<DetalleAsiento> lineas, Long moduloSistema, String moduloOrigen) throws Throwable {
+
+        // N-8 (b): solo si un punto de entrada fijo el contexto del centro de costo (compras, gastos, egresos); sin contexto no cambia nada.
+        aplicarCentroDeCostoDelContexto(observaciones, lineas);
 
         System.out.println("=== generarAsiento | empresa=" + idEmpresa
                 + " | tipoAlt=" + codigoAltTipoAsiento + " | modulo=" + moduloSistema
@@ -722,7 +750,8 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         asiento.setEmpresa(empresa);
         asiento.setTipoAsiento(tipoAsiento);
         asiento.setFechaAsiento(fechaAsiento);
-        asiento.setObservaciones(observaciones);
+        // CNT.ASNT.ASNTOBSR es de 2000: los cierres arman la observacion con periodo, avisos y listas. Se trunca por bytes UTF-8 (tope 1990, con «…»).
+        asiento.setObservaciones(com.saa.ejb.rpr.util.TextoBytes.truncarBytes(observaciones, 1990));
         // U-5b (defensa central): sin relleno a "SISTEMA". El usuario debe existir; si no, UsuarioInvalidoException (rollback)
         // y no se graba ningun asiento.
         asiento.setNombreUsuario(usuarioValidacionService.validar(usuario));
@@ -2847,7 +2876,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         ivaMap = distribuirIvaCabecera("FacturaCompra", idFacturaCompra, fc.getvIVA(),
                 ivaMap, codigoIvaDesdeTarifa(fc.getpIVA()));
         for (Map.Entry<Long, Double> e : ivaMap.entrySet()) {
-            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(e.getKey());
+            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(e.getKey(), fc.getIdCentroCosto());
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta de IVA crédito tributario para código SRI: "
                         + e.getKey() + " (PGS.TSRI lsri.tabla=17). Configure en Compras → Tipos SRI.");
@@ -3043,7 +3072,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
             // Usar el código SRI del IVA desde la tarifa de la factura
             String codigoIvaSri = codigoIvaTextoDesdeTarifa(fc.getpIVA());
             PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(
-                    parseLongSafe(codigoIvaSri));
+                    parseLongSafe(codigoIvaSri), fc.getIdCentroCosto());
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta de IVA crédito tributario (código SRI: "
                         + codigoIvaSri + ") en PGS.TSRI lsri.tabla=17.");
@@ -3420,7 +3449,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         ivaMap = distribuirIvaCabecera("NotaCreditoCompra", idNotaCreditoCompra, nc.getvIVA(),
                 ivaMap, codigoIvaTextoDesdeTarifa(nc.getpIVA()));
         for (Map.Entry<String, Double> e : ivaMap.entrySet()) {
-            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(e.getKey()));
+            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(e.getKey()), nc.getIdCentroCosto());
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta de IVA crédito tributario para código SRI: " + e.getKey()
                         + " (PGS.TSRI lsri.tabla=17). Configure en Compras → Tipos SRI.");
@@ -3583,7 +3612,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         // ── DEBE: IVA crédito tributario de la cabecera ──────────────────────
         if (ivaND > 0.0) {
             String codIVA = codigoIvaTextoDesdeTarifa(nd.getpIVA());
-            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(codIVA)); // P12: tabla 17, sin respaldo en cxc
+            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(codIVA), nd.getIdCentroCosto()); // P12: tabla 17, sin respaldo en cxc
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta IVA crédito tributario para código SRI: "
                         + codIVA + ", requerida por la ND de compra "
@@ -3705,7 +3734,7 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         ivaMap = distribuirIvaCabecera("LiquidacionCompraCompra", idLiquidacion, lq.getvIVA(),
                 ivaMap, codigoIvaTextoDesdeTarifa(lq.getpIVA()));
         for (Map.Entry<String, Double> e : ivaMap.entrySet()) {
-            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(e.getKey())); // P12: tabla 17, sin respaldo en cxc
+            PlanCuenta pcIVA = obtenerCuentaIVACxpPorCodigo(parseLongSafe(e.getKey()), lq.getIdCentroCosto()); // P12: tabla 17, sin respaldo en cxc
             if (pcIVA == null)
                 throw new IncomeException("No hay cuenta IVA crédito tributario para código SRI: " + e.getKey());
             DetalleAsiento ln = new DetalleAsiento();
@@ -3888,6 +3917,22 @@ public class AsientoContableServiceImpl implements AsientoContableService {
      * Obtiene la cuenta contable de IVA crédito tributario (compras) desde PGS.TSRI
      * donde lsri.tabla = '17' y codigo = codigoIVASRI (código que viene directamente de la factura SRI).
      */
+    /**
+     * Cuenta del IVA de compras para un documento con centro de costo: con {@code saa.cxp.ivaPorCentroCosto} encendida, la del centro y la tarifa
+     * (CNT.CCIV) si la hay; si no (o apagada), la de PGS.TSRI tabla 17 como siempre. El centro es el de la cabecera o, si no tiene, el del contexto.
+     */
+    private PlanCuenta obtenerCuentaIVACxpPorCodigo(Long codigoIVASRI, Long centroCabecera) {
+        if (com.saa.ejb.cxp.service.SustentoCentroCosto.ivaActivo() && codigoIVASRI != null) {
+            Long centro = com.saa.ejb.cxp.service.SustentoCentroCosto.centroEfectivo(centroCabecera,
+                    com.saa.ejb.cnt.util.ContextoCentroCosto.actual());
+            PlanCuenta delCentro = centro != null ? centroCostoTributarioService.cuentaIva(centro, String.valueOf(codigoIVASRI)) : null;
+            if (delCentro != null) {
+                return delCentro;
+            }
+        }
+        return obtenerCuentaIVACxpPorCodigo(codigoIVASRI);
+    }
+
     private PlanCuenta obtenerCuentaIVACxpPorCodigo(Long codigoIVASRI) {
         try {
             @SuppressWarnings("unchecked")

@@ -85,6 +85,13 @@ public class NivelAprobacionPrestamo implements Serializable {
     public void setOrden(Long orden) { this.orden = orden; }
     public String getNombre() { return nombre; }
     public void setNombre(String nombre) { this.nombre = nombre; }
+    /** NVAPCMTE: 1 si el nivel es el «Comité» (el que puede registrar la excepción de capacidad de una solicitud); 0 en los demás. */
+    @Basic
+    @Column(name = "NVAPCMTE")
+    private Long esComite;
+
+    public Long getEsComite() { return esComite; }
+    public void setEsComite(Long esComite) { this.esComite = esComite; }
     public Long getEstado() { return estado; }
     public void setEstado(Long estado) { this.estado = estado; }
     public String getUsuarioRegistro() { return usuarioRegistro; }

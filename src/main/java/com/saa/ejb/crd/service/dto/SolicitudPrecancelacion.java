@@ -69,6 +69,17 @@ public class SolicitudPrecancelacion {
      */
     private Long idGarante;
 
+    /** Tercer componente (solo vía cobro CBCR del fallecimiento): faltante a la cuenta por cobrar a los herederos. Nulo o 0 = ninguno. */
+    private Double valorPorCobrarHerederos;
+
+    public Double getValorPorCobrarHerederos() {
+        return valorPorCobrarHerederos;
+    }
+
+    public void setValorPorCobrarHerederos(Double valorPorCobrarHerederos) {
+        this.valorPorCobrarHerederos = valorPorCobrarHerederos;
+    }
+
     /**
      * C35 (cuadre Superintendencia, 18-nov-2026). {@code true} = re-proceso de un mes pasado: si una cuota del
      * préstamo tiene {@code DTPRSLOT} sin pagos que lo respalden, se normaliza (rastro en {@code CRD.HDTP}) antes de

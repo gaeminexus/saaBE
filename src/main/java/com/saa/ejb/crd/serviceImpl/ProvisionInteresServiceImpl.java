@@ -90,6 +90,21 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
     @EJB
     private com.saa.ejb.crd.dao.DeclaracionPlazoVencidoDaoService declaracionPlazoVencidoDaoService;
 
+    /**
+     * L-23c: el saldo provisionado que acota un reverso. Apagada {@code saa.cartera.reversoCobroSaldoALaFecha} (por defecto): {@link #saldoProvisionadoPorCuotas(List)}, todo el libro,
+     * como siempre. Encendida: solo los movimientos con fecha contable {@code <= fecha}, la misma {@code fecha} con que el reverso graba su {@code MVICFCCT}.
+     */
+    private Map<Long, double[]> saldoProvisionadoParaReverso(List<Long> idsCuota, LocalDate fecha) throws Throwable {
+        if (!com.saa.ejb.crd.service.SaldoReversoALaFecha.leeALaFecha(ModoCorteCartera.reversoCobroSaldoALaFechaActivo(), fecha)) {
+            return saldoProvisionadoPorCuotas(idsCuota);
+        }
+        System.out.println("ProvisionInteresServiceImpl.saldoProvisionadoParaReverso - a la fecha " + fecha + " - cuotas: " + (idsCuota != null ? idsCuota.size() : 0));
+        if (idsCuota == null || idsCuota.isEmpty()) {
+            return new HashMap<>();
+        }
+        return com.saa.ejb.crd.service.SaldoReversoALaFecha.aMapa(movimientoInteresCuotaDaoService.selectSaldoProvisionadoPorCuotas(idsCuota, fecha));
+    }
+
     @Override
     public Map<Long, double[]> saldoProvisionadoPorCuotas(List<Long> idsCuota) throws Throwable {
         System.out.println("ProvisionInteresServiceImpl.saldoProvisionadoPorCuotas - cuotas: "
@@ -490,7 +505,7 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
             return resultado;
         }
 
-        Map<Long, double[]> saldoProvisionado = saldoProvisionadoPorCuotas(new ArrayList<>(pagadoPorCuota.keySet()));
+        Map<Long, double[]> saldoProvisionado = saldoProvisionadoParaReverso(new ArrayList<>(pagadoPorCuota.keySet()), fecha);
 
         // Cuánto se reversa por cuota, acotado al saldo realmente provisionado (nunca más).
         Map<Long, double[]> aReversarPorCuota = new LinkedHashMap<>();
@@ -665,7 +680,7 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
         for (DetallePrestamo cuota : cuotas) {
             idsCuota.add(cuota.getCodigo());
         }
-        Map<Long, double[]> saldoProvisionado = saldoProvisionadoPorCuotas(idsCuota);
+        Map<Long, double[]> saldoProvisionado = saldoProvisionadoParaReverso(idsCuota, fecha);
 
         Prestamo prestamo = cuotas.get(0).getPrestamo();
         Long idTipoPrestamo = prestamo != null && prestamo.getProducto() != null
@@ -792,7 +807,7 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
         for (DetallePrestamo cuota : cuotas) {
             idsCuota.add(cuota.getCodigo());
         }
-        Map<Long, double[]> saldoProvisionado = saldoProvisionadoPorCuotas(idsCuota);
+        Map<Long, double[]> saldoProvisionado = saldoProvisionadoParaReverso(idsCuota, fecha);
         Prestamo prestamo = cuotas.get(0).getPrestamo();
         Long idTipoPrestamo = prestamo != null && prestamo.getProducto() != null
                 && prestamo.getProducto().getTipoPrestamo() != null
@@ -881,7 +896,7 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
         // cobro); lo que sobra del saldo provisionado sobre ese pendiente es lo que se reversa.
         // El tipo 2 de este mismo cobro reversa, aparte, lo que SÍ se cobre de ese pendiente —
         // nunca los dos a la vez sobre el mismo dólar.
-        Map<Long, double[]> saldoProvisionado = saldoProvisionadoPorCuotas(idsCuota);
+        Map<Long, double[]> saldoProvisionado = saldoProvisionadoParaReverso(idsCuota, fecha);
         Map<Long, double[]> pagosPorCuota = cargarPagosPorCuota(idsCuota);
         Map<Long, Double> aReversarPorCuota = new LinkedHashMap<>();
         double totalGeneral = 0.0;
@@ -962,12 +977,14 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
         }
         LocalDate vencimiento = cuota.getFechaVencimiento().toLocalDate();
         LocalDate fechaProcesoCandidata = vencimiento.withDayOfMonth(1);
-        CorridaCierreCartera corrida = corridaCierreCarteraDaoService.selectEjecutadaByFechaProceso(idEmpresa,
-            fechaProcesoCandidata);
+        // La corrida de (empresa, mes) y si tiene filas del libro no dependen de la cuota: durante una carga se memorizan (MemoCobroTardio); fuera de una carga se consulta como siempre.
+        CorridaCierreCartera corrida = com.saa.ejb.crd.service.MemoCobroTardio.corrida(idEmpresa, fechaProcesoCandidata,
+            () -> corridaCierreCarteraDaoService.selectEjecutadaByFechaProceso(idEmpresa, fechaProcesoCandidata));
         if (corrida == null || corrida.getFechaRegistro() == null) {
             return 0.0;
         }
-        if (movimientoInteresCuotaDaoService.existeAlgunoByCorrida(corrida.getCodigo())) {
+        if (com.saa.ejb.crd.service.MemoCobroTardio.corridaConMovimientos(corrida.getCodigo(),
+                () -> movimientoInteresCuotaDaoService.existeAlgunoByCorrida(corrida.getCodigo()))) {
             return 0.0;
         }
 
@@ -1333,7 +1350,8 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
             }
             Map<Long, Double> sinRepartir = new HashMap<>();
             topeRepartido = TopeProvisionMora.repartir(topePorPrestamo, candidatas,
-                movimientoInteresCuotaDaoService.selectCuotaRespaldoMoraPorPrestamo(alCorte ? fechaCorte : null), sinRepartir);
+                TopeProvisionMora.repartoCompletoActivo() ? movimientoInteresCuotaDaoService.selectCuotaRespaldoMoraPorPrestamo(alCorte ? fechaCorte : null) : null,
+                sinRepartir, alCorte ? fechaCorte : null);
             // Lote 23: el sobrante que cae en una cuota de respaldo que el ⑦ no recorre (ya tiene su provisión) no se provisiona acá; el que no tiene cuota se avisa.
             for (Map.Entry<Long, Double> e : sinRepartir.entrySet()) {
                 System.out.println("  ⚠ ProvisionInteresService.calcularItems - el préstamo " + e.getKey() + " tiene $" + e.getValue()
@@ -1374,6 +1392,13 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
                     && cuota.getFechaVencimiento().toLocalDate().isAfter(fechaCorteDeclaracion);
             }
 
+            // Fallecimiento (saa.crd.fallecimiento.congelarPrestamos, apagada): el interés de las cuotas con vencimiento posterior al
+            // deceso no se provisiona (la misma condonación de cálculo que plazo vencido; rige la fecha más temprana).
+            if (!interesCondonado && prestamo != null && cuota.getFechaVencimiento() != null
+                    && com.saa.ejb.crd.service.ReglaCongelamientoFallecido.interesCondonado(cuota.getFechaVencimiento().toLocalDate(), prestamo.getFechaCongelamiento(), prestamo.getFechaReanudacion())) {
+                interesCondonado = true;
+            }
+
             double pendienteInteres = interesCondonado ? 0.0 : Math.max(0.0, redondear(
                 nvl(cuota.getInteres()) + nvl(cuota.getInteresVencido()) - interesPagado - ivPagado));
 
@@ -1384,7 +1409,9 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
                 // provisión de mora a constituir = max(0, tope repartido de la cuota − saldo provisionado de mora)
                 Double tope = topeRepartido.get(cuota.getCodigo());
                 // Lote 23: el tope repartido ya es lo que se provisiona (la cuota más reciente puede pasar de su mora calculada).
-                pendienteMora = tope != null ? tope.doubleValue() : 0.0;
+                // Fix prod-1130: con saa.cartera.repartoTopeMoraCompleto apagada (por defecto) es el de antes del lote 23: min(pendiente, tope repartido).
+                pendienteMora = TopeProvisionMora.repartoCompletoActivo() ? (tope != null ? tope.doubleValue() : 0.0)
+                        : Math.min(pendienteMora, tope != null ? tope.doubleValue() : 0.0);
             }
 
             double[] provisionado = saldoProvisionado.get(cuota.getCodigo());

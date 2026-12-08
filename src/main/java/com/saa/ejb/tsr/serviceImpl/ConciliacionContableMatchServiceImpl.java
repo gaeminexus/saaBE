@@ -11,7 +11,10 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -35,6 +38,8 @@ import com.saa.ejb.tsr.service.DetalleExtractoBancarioService;
 import com.saa.ejb.tsr.service.GrupoConciliacionAsientoService;
 import com.saa.ejb.tsr.service.GrupoConciliacionContableService;
 import com.saa.ejb.tsr.service.GrupoConciliacionExtractoService;
+import com.saa.ejb.tsr.util.ReglasD054;
+import com.saa.ejb.tsr.util.ReglasD054.OrigenLinea;
 import com.saa.model.cnt.DetalleAsiento;
 import com.saa.model.cnt.Periodo;
 import com.saa.model.tsr.ConciliacionContable;
@@ -59,6 +64,8 @@ import jakarta.ejb.EJB;
 import jakarta.ejb.Stateless;
 import jakarta.ejb.TransactionAttribute;
 import jakarta.ejb.TransactionAttributeType;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 /**
  * @author GaemiSoft
@@ -78,6 +85,13 @@ import jakarta.ejb.TransactionAttributeType;
  */
 @Stateless
 public class ConciliacionContableMatchServiceImpl implements ConciliacionContableMatchService {
+
+    /** P3-e2 G09/H04: para cargar el origen (PagoProgramado) de las lineas contables EN LOTE, una consulta por los ids. */
+    @PersistenceContext
+    private EntityManager em;
+
+    /** Oracle admite hasta 1000 elementos en un IN: se parte en tandas. */
+    private static final int TANDA_IN = 900;
 
     /** U-4: todo proceso que graba valida el usuario PRIMERO. */
     @jakarta.ejb.EJB
@@ -225,6 +239,24 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
                 throw new IncomeException("No se encontro DetalleAsiento con id " + id);
             }
             detallesAsiento.add(detalle);
+        }
+
+        // P3-e2 G09/H04 (D-054), detras de saa.conciliacion.reglasD054: no se graba un grupo que mezcle un anticipo o un pago individual de nomina con lineas
+        // de un lote, ni pagos individuales de ordenes distintas. Es una IncomeException deseada: el grupo no se graba (aqui aun no se escribio nada).
+        if (ReglasD054.activa()) {
+            Map<Long, OrigenLinea> origenesGrupo = null;
+            try {
+                origenesGrupo = cargarOrigenes(detallesAsiento);
+            } catch (Throwable e) {
+                System.out.println("Conciliacion D-054: no se pudieron cargar los origenes del grupo, no se valida: " + e.getMessage());
+            }
+            if (origenesGrupo != null) {
+                final Map<Long, OrigenLinea> origenesFinal = origenesGrupo;
+                String motivo = ReglasD054.motivoDeRechazoDelGrupo(detallesAsiento.stream().map(a -> origenDe(origenesFinal, a)).collect(Collectors.toList()));
+                if (motivo != null) {
+                    throw new IncomeException(motivo);
+                }
+            }
         }
 
         double valorExtracto = 0.0;
@@ -525,6 +557,112 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
         }
     }
 
+    /**
+     * P3-e2 G09/H04 (D-054): el origen de cada linea contable, por el pago de cuentas por pagar que genero su asiento ({@code PagoProgramado.asiento}):
+     * {@code origenExterno} e {@code idOrigen}. Se carga EN LOTE: una consulta por los ids de los asientos (en tandas de 900) y, si hay pagos de nomina
+     * individual (RHH_NOMINA_EMPLEADO, idOrigen = DRPG), otra por los ids de los DRPG para su orden (RDPG). Nunca una consulta por linea. Va por JDBC puro (doWork), no por consultas de JPA. Los anticipos
+     * de RRHH tambien tienen PagoProgramado (RHH_ANTICIPO_EMPLEADO, idOrigen = RHH.ANTE), por eso se reconocen igual.
+     *
+     * @return asiento (codigo) -> origen; un asiento sin pago de origen externo no esta en el mapa
+     */
+    Map<Long, OrigenLinea> cargarOrigenes(List<DetalleAsiento> lineas) {
+        Map<Long, OrigenLinea> origenes = new HashMap<>();
+        Set<Long> idsAsiento = new LinkedHashSet<>();
+        for (DetalleAsiento linea : lineas) {
+            if (linea.getAsiento() != null && linea.getAsiento().getCodigo() != null) {
+                idsAsiento.add(linea.getAsiento().getCodigo());
+            }
+        }
+        if (idsAsiento.isEmpty()) {
+            return origenes;
+        }
+        final Map<Long, String> origenPorAsiento = new HashMap<>();
+        final Map<Long, Long> idOrigenPorAsiento = new HashMap<>();
+        final Map<Long, Long> ordenPorDrpg = new HashMap<>();
+        final List<List<Long>> tandasAsiento = tandas(new ArrayList<>(idsAsiento));
+        final java.sql.SQLException[] fallo = new java.sql.SQLException[1];
+        // JDBC puro (doWork): un fallo de la base NO marca la transaccion como rollback-only (una consulta de JPA que falla si lo hace). El SQLException se
+        // atrapa DENTRO del trabajo, para que Hibernate ni siquiera lo vea, y se relanza afuera como una excepcion normal que los llamadores atrapan.
+        em.unwrap(org.hibernate.Session.class).doWork(conexion -> {
+            try {
+                for (List<Long> tanda : tandasAsiento) {
+                    try (java.sql.PreparedStatement ps = conexion.prepareStatement(
+                            "select PGTRASNT, PGTRORGN, PGTRIDOR from PGS.PGTR where PGTRASNT in (" + marcas(tanda.size()) + ") and PGTRORGN is not null order by PGTRCDGO")) {
+                        int i = 1;
+                        for (Long id : tanda) {
+                            ps.setLong(i++, id.longValue());
+                        }
+                        try (java.sql.ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                Long idAsiento = Long.valueOf(rs.getLong(1));
+                                if (!origenPorAsiento.containsKey(idAsiento)) {
+                                    origenPorAsiento.put(idAsiento, rs.getString(2));
+                                    long idOrigen = rs.getLong(3);
+                                    idOrigenPorAsiento.put(idAsiento, rs.wasNull() ? null : Long.valueOf(idOrigen));
+                                }
+                            }
+                        }
+                    }
+                }
+                Set<Long> idsDrpg = new LinkedHashSet<>();
+                for (Map.Entry<Long, String> e : origenPorAsiento.entrySet()) {
+                    if (com.saa.rubros.OrigenPagoExterno.RHH_NOMINA_EMPLEADO.equals(e.getValue()) && idOrigenPorAsiento.get(e.getKey()) != null) {
+                        idsDrpg.add(idOrigenPorAsiento.get(e.getKey()));
+                    }
+                }
+                for (List<Long> tanda : tandas(new ArrayList<>(idsDrpg))) {
+                    try (java.sql.PreparedStatement ps = conexion.prepareStatement(
+                            "select DRPGCDGO, RDPGCDGO from RHH.DRPG where DRPGCDGO in (" + marcas(tanda.size()) + ")")) {
+                        int i = 1;
+                        for (Long id : tanda) {
+                            ps.setLong(i++, id.longValue());
+                        }
+                        try (java.sql.ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                long orden = rs.getLong(2);
+                                ordenPorDrpg.put(Long.valueOf(rs.getLong(1)), rs.wasNull() ? null : Long.valueOf(orden));
+                            }
+                        }
+                    }
+                }
+            } catch (java.sql.SQLException e) {
+                fallo[0] = e;
+            }
+        });
+        if (fallo[0] != null) {
+            throw new IllegalStateException("no se pudo cargar el origen de las lineas contables: " + fallo[0].getMessage());
+        }
+        for (Map.Entry<Long, String> e : origenPorAsiento.entrySet()) {
+            Long idOrigen = idOrigenPorAsiento.get(e.getKey());
+            Long orden = com.saa.rubros.OrigenPagoExterno.RHH_NOMINA_EMPLEADO.equals(e.getValue()) ? ordenPorDrpg.get(idOrigen)
+                    : (com.saa.rubros.OrigenPagoExterno.RHH_NOMINA.equals(e.getValue()) ? idOrigen : null);
+            origenes.put(e.getKey(), new OrigenLinea(e.getValue(), orden));
+        }
+        return origenes;
+    }
+
+    private static String marcas(int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            sb.append(i == 0 ? "?" : ", ?");
+        }
+        return sb.toString();
+    }
+
+    private static List<List<Long>> tandas(List<Long> ids) {
+        List<List<Long>> r = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i += TANDA_IN) {
+            r.add(ids.subList(i, Math.min(ids.size(), i + TANDA_IN)));
+        }
+        return r;
+    }
+
+    /** El origen de una linea: el de su asiento, o SIN_ORIGEN. */
+    private static OrigenLinea origenDe(Map<Long, OrigenLinea> origenes, DetalleAsiento linea) {
+        OrigenLinea o = linea.getAsiento() != null ? origenes.get(linea.getAsiento().getCodigo()) : null;
+        return o != null ? o : OrigenLinea.SIN_ORIGEN;
+    }
+
     @Override
     public List<SugerenciaConciliacionContable> sugerirCoincidencias(Long idCuentaBancaria, Long idPeriodo)
             throws Throwable {
@@ -536,6 +674,19 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
         List<SugerenciaConciliacionContable> sugerencias = new ArrayList<>();
         Set<Long> extractoUsados = new HashSet<>();
         Set<Long> asientoUsados = new HashSet<>();
+
+        // P3-e2 G09/H04 (D-054), detras de saa.conciliacion.reglasD054 (apagada): el origen de cada linea contable sale de PagoProgramado, en lote. Las
+        // sugerencias NO lanzan: si el origen no se pudo cargar, no se filtra nada (como con la propiedad apagada).
+        final boolean d054 = ReglasD054.activa();
+        Map<Long, OrigenLinea> origenesCargados = new HashMap<>();
+        if (d054) {
+            try {
+                origenesCargados = cargarOrigenes(pendientesAsiento);
+            } catch (Throwable e) {
+                System.out.println("Conciliacion D-054: no se pudieron cargar los origenes, no se filtra: " + e.getMessage());
+            }
+        }
+        final Map<Long, OrigenLinea> origenes = origenesCargados;
 
         // Pase 1: coincidencia exacta 1:1. La fecha ya NO filtra (ver el javadoc de la
         // clase): entre los candidatos que cuadran por importe, se prefiere el de fecha
@@ -554,6 +705,10 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
                 }
                 if (Math.abs(valorEx - valorNeto(as)) <= TOLERANCIA_MONETARIA) {
                     long diferenciaDias = diasEntre(ex.getFechaTransaccion(), as.getAsiento().getFechaAsiento());
+                    // D-054: el MISMO dia va primero (dias = 0); si no hay, la cercania de siempre. Es el orden de siempre, hecho explicito.
+                    if (d054 && diferenciaDias == 0) {
+                        diferenciaDias = -1;
+                    }
                     if (mejorCandidato == null || diferenciaDias < mejorDiferenciaDias) {
                         mejorCandidato = as;
                         mejorDiferenciaDias = diferenciaDias;
@@ -576,6 +731,9 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
             if (asientoUsados.contains(as.getCodigo())) {
                 continue;
             }
+            if (d054 && !ReglasD054.puedeIrEnSubconjunto(origenDe(origenes, as))) {
+                continue; // un anticipo de empleado solo va en el pase 1 (1:1)
+            }
             List<DetalleExtractoBancario> candidatos = pendientesExtracto.stream()
                     .filter(ex -> !extractoUsados.contains(ex.getCodigo()))
                     .sorted(Comparator.comparingLong(
@@ -585,7 +743,8 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
             if (candidatos.isEmpty()) {
                 continue;
             }
-            List<DetalleExtractoBancario> subconjunto = buscarSubconjuntoExtracto(candidatos, valorNeto(as));
+            List<DetalleExtractoBancario> subconjunto = buscarSubconjuntoExtracto(candidatos, valorNeto(as),
+                    d054 ? sub -> ReglasD054.mismoDia(sub.stream().map(DetalleExtractoBancario::getFechaTransaccion).collect(Collectors.toList())) : null);
             if (subconjunto != null) {
                 sugerencias.add(construirSugerencia(subconjunto, List.of(as)));
                 asientoUsados.add(as.getCodigo());
@@ -602,6 +761,7 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
             }
             List<DetalleAsiento> candidatos = pendientesAsiento.stream()
                     .filter(as -> !asientoUsados.contains(as.getCodigo()))
+                    .filter(as -> !d054 || ReglasD054.puedeIrEnSubconjunto(origenDe(origenes, as)))
                     .sorted(Comparator.comparingLong(
                             as -> diasEntre(ex.getFechaTransaccion(), as.getAsiento().getFechaAsiento())))
                     .limit(MAX_CANDIDATOS_SUBCONJUNTO)
@@ -609,7 +769,9 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
             if (candidatos.isEmpty()) {
                 continue;
             }
-            List<DetalleAsiento> subconjunto = buscarSubconjuntoAsiento(candidatos, valorNeto(ex));
+            List<DetalleAsiento> subconjunto = buscarSubconjuntoAsiento(candidatos, valorNeto(ex),
+                    d054 ? sub -> ReglasD054.mismoDia(sub.stream().map(a -> a.getAsiento().getFechaAsiento()).collect(Collectors.toList()))
+                            && ReglasD054.subconjuntoPermitido(sub.stream().map(a -> origenDe(origenes, a)).collect(Collectors.toList())) : null);
             if (subconjunto != null) {
                 sugerencias.add(construirSugerencia(List.of(ex), subconjunto));
                 extractoUsados.add(ex.getCodigo());
@@ -626,7 +788,7 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
      * Devuelve el primer subconjunto no vacio encontrado, o null si ninguno cuadra.
      */
     private List<DetalleExtractoBancario> buscarSubconjuntoExtracto(List<DetalleExtractoBancario> candidatos,
-            double valorObjetivo) {
+            double valorObjetivo, java.util.function.Predicate<List<DetalleExtractoBancario>> valido) {
         int n = candidatos.size();
         for (int mascara = 1; mascara < (1 << n); mascara++) {
             double suma = 0.0;
@@ -642,13 +804,17 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
                         subconjunto.add(candidatos.get(i));
                     }
                 }
+                if (valido != null && !valido.test(subconjunto)) {
+                    continue; // D-054: cuadra por importe pero no cumple las reglas: se sigue con el siguiente
+                }
                 return subconjunto;
             }
         }
         return null;
     }
 
-    private List<DetalleAsiento> buscarSubconjuntoAsiento(List<DetalleAsiento> candidatos, double valorObjetivo) {
+    private List<DetalleAsiento> buscarSubconjuntoAsiento(List<DetalleAsiento> candidatos, double valorObjetivo,
+            java.util.function.Predicate<List<DetalleAsiento>> valido) {
         int n = candidatos.size();
         for (int mascara = 1; mascara < (1 << n); mascara++) {
             double suma = 0.0;
@@ -663,6 +829,9 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
                     if ((mascara & (1 << i)) != 0) {
                         subconjunto.add(candidatos.get(i));
                     }
+                }
+                if (valido != null && !valido.test(subconjunto)) {
+                    continue; // D-054: cuadra por importe pero no cumple las reglas: se sigue con el siguiente
                 }
                 return subconjunto;
             }

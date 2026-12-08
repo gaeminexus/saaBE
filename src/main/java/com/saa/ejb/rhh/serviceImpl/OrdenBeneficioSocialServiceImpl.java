@@ -398,7 +398,12 @@ public class OrdenBeneficioSocialServiceImpl implements OrdenBeneficioSocialServ
         List<LiquidacionBeneficioSocial> liquidaciones = liquidacionBeneficioSocialDaoService
                 .selectByOrden(idOrden);
         List<Long> idsEmpleados = new ArrayList<Long>();
+        // N-10 / D-202: lo que se le paga a cada empleado, para el control del tope por empleado.
+        Map<Long, Double> pagoPorEmpleado = new LinkedHashMap<Long, Double>();
         for (LiquidacionBeneficioSocial liquidacion : liquidaciones) {
+            if (liquidacion.getEmpleado() != null && liquidacion.getValor() != null) {
+                pagoPorEmpleado.merge(liquidacion.getEmpleado().getCodigo(), liquidacion.getValor(), Double::sum);
+            }
             liquidacion.setValorPagado(liquidacion.getValor());
             liquidacion.setFechaPago(fecha);
             liquidacion.setEstado(Long.valueOf(LQBS_PAGADA));
@@ -413,7 +418,7 @@ public class OrdenBeneficioSocialServiceImpl implements OrdenBeneficioSocialServ
                 idEmpresa, orden.getTipoBeneficio().intValue(), idsEmpleados, orden.getTotal(), fecha,
                 "Pago " + textoTipoBeneficio(orden.getTipoBeneficio()) + " " + orden.getAnio()
                         + " orden " + orden.getNumero(),
-                usuario);
+                usuario, pagoPorEmpleado);
 
         String advertenciaRecalculo = crearNovedadesDecimoAcumulado(orden, liquidaciones, fecha, usuario);
 
@@ -513,8 +518,8 @@ public class OrdenBeneficioSocialServiceImpl implements OrdenBeneficioSocialServ
         // AnticipoEmpleado.motivoAnulacion): se deja en observaciones, que es lo unico que el
         // DDL de esta tabla ofrece para texto libre.
         String obsAnterior = orden.getObservaciones();
-        orden.setObservaciones("ANULADA: " + motivo.trim()
-                + (obsAnterior != null && !obsAnterior.trim().isEmpty() ? " | " + obsAnterior : ""));
+        orden.setObservaciones(com.saa.ejb.rhh.util.ObservacionNomina.ajustar("ANULADA: " + motivo.trim()
+                + (obsAnterior != null && !obsAnterior.trim().isEmpty() ? " | " + obsAnterior : "")));
         orden.setUsuarioRegistro(usuario);
         orden = ordenBeneficioSocialDaoService.save(orden, orden.getCodigo());
 
@@ -636,8 +641,8 @@ public class OrdenBeneficioSocialServiceImpl implements OrdenBeneficioSocialServ
         orden.setFechaPago(null);
         orden.setAsiento(null);
         String obsAnterior = orden.getObservaciones();
-        orden.setObservaciones("REVERTIDA: " + motivo.trim()
-                + (obsAnterior != null && !obsAnterior.trim().isEmpty() ? " | " + obsAnterior : ""));
+        orden.setObservaciones(com.saa.ejb.rhh.util.ObservacionNomina.ajustar("REVERTIDA: " + motivo.trim()
+                + (obsAnterior != null && !obsAnterior.trim().isEmpty() ? " | " + obsAnterior : "")));
         orden.setUsuarioRegistro(usuario);
         orden = ordenBeneficioSocialDaoService.save(orden, orden.getCodigo());
 

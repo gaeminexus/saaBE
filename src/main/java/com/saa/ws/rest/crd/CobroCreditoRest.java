@@ -149,6 +149,25 @@ public class CobroCreditoRest {
     }
 
     /**
+     * GET /rest/cbcr/tiposAporteExcedente/{idEntidad} — tipos de aporte (11 y 9) que el partícipe tiene y a los que se puede mandar
+     * un excedente sin devengo. Con la propiedad saa.cobros.destinoExcedente apagada responde {@code []}.
+     */
+    @GET
+    @Path("/tiposAporteExcedente/{idEntidad}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response tiposAporteExcedente(@PathParam("idEntidad") Long idEntidad) {
+        System.out.println("LLEGA AL SERVICIO GET tiposAporteExcedente - CBCR - idEntidad: " + idEntidad);
+        try {
+            return Response.status(Response.Status.OK).entity(cobroCreditoService.tiposAporteExcedente(idEntidad))
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al obtener los tipos de aporte para el excedente de la entidad " + idEntidad + ": " + e.getMessage())
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /**
      * POST /rest/cbcr/registrar — paso 1 (REGISTRO). Ver {@link CobroCreditoService#registrarCobro}.
      */
     @POST
@@ -182,7 +201,9 @@ public class CobroCreditoRest {
         String codigo = mensaje.contains(":") ? mensaje.substring(0, mensaje.indexOf(':')).trim() : "";
         boolean esFechaAfectacion = codigo.startsWith("FECHA_AFECTACION_") || "PERIODO_CERRADO".equals(codigo)
                 || "CARTERA_CERRADA".equals(codigo);
-        int status = esFechaAfectacion ? Response.Status.BAD_REQUEST.getStatusCode()
+        Integer destino = com.saa.rubros.CrdDestinoExcedente.estadoHttp(mensaje, false);
+        int status = destino != null ? destino.intValue()
+                : esFechaAfectacion ? Response.Status.BAD_REQUEST.getStatusCode()
                 : Response.Status.INTERNAL_SERVER_ERROR.getStatusCode();
         return Response.status(status).entity(prefijo + mensaje).type(MediaType.APPLICATION_JSON).build();
     }
@@ -285,7 +306,8 @@ public class CobroCreditoRest {
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+            Integer hd = com.saa.rubros.CrdDestinoExcedente.estadoHttp(e.getMessage(), true);
+            return Response.status(hd != null ? hd.intValue() : Response.Status.INTERNAL_SERVER_ERROR.getStatusCode())
                     .entity("Error al anular el cobro " + id + ": " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON).build();
         }
@@ -315,7 +337,8 @@ public class CobroCreditoRest {
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+            Integer hd = com.saa.rubros.CrdDestinoExcedente.estadoHttp(e.getMessage(), true);
+            return Response.status(hd != null ? hd.intValue() : Response.Status.INTERNAL_SERVER_ERROR.getStatusCode())
                     .entity("Error al reversar el cobro " + id + ": " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON).build();
         }
@@ -347,7 +370,8 @@ public class CobroCreditoRest {
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+            Integer hd = com.saa.rubros.CrdDestinoExcedente.estadoHttp(e.getMessage(), true);
+            return Response.status(hd != null ? hd.intValue() : Response.Status.INTERNAL_SERVER_ERROR.getStatusCode())
                     .entity("Error al procesar el cobro " + id + ": " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON).build();
         }

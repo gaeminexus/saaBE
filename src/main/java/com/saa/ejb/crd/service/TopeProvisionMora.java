@@ -65,9 +65,35 @@ public final class TopeProvisionMora {
      */
     public static Map<Long, Double> repartir(Map<Long, Double> topePorPrestamo, List<CuotaTope> cuotas,
             Map<Long, Long> cuotaRespaldoPorPrestamo, Map<Long, Double> sinRepartir) {
+        return repartir(topePorPrestamo, cuotas, cuotaRespaldoPorPrestamo, sinRepartir, null);
+    }
+
+    /**
+     * Fix regresion prod-1130: propiedad que enciende el reparto COMPLETO del lote 23. Apagada (por defecto), el reparto es el de antes del lote 23: de la mas vieja a la mas nueva
+     * sin pasar de la mora calculada de cada cuota, y el sobrante NO se coloca. Encendida, el sobrante va a la cuota vencida mas reciente (estrictamente antes del corte: D-156).
+     */
+    public static final String PROPIEDAD_REPARTO_COMPLETO = "saa.cartera.repartoTopeMoraCompleto";
+
+    /** Fix prod-1130: ¿esta encendido el reparto completo del lote 23? */
+    public static boolean repartoCompletoActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_REPARTO_COMPLETO, "false").trim());
+    }
+
+    /**
+     * Como {@link #repartir(Map, List, Map, Map)} con el corte del cierre. Con la propiedad apagada el corte no se usa y el resultado es el de antes del lote 23. Encendida, el sobrante
+     * del prestamo va a la cuota candidata VENCIDA mas reciente, con vencimiento ESTRICTAMENTE anterior al corte (D-156: lo que vence el dia del corte esta por vencer y no recibe mora):
+     * primero la que tiene mora calculada pendiente (vencida impaga), si no la mas reciente vencida, y si no la cuota de respaldo.
+     *
+     * @param corte fecha de corte del cierre; {@code null} = hoy (modo normal, sin corte)
+     */
+    public static Map<Long, Double> repartir(Map<Long, Double> topePorPrestamo, List<CuotaTope> cuotas,
+            Map<Long, Long> cuotaRespaldoPorPrestamo, Map<Long, Double> sinRepartir, LocalDate corte) {
+        final boolean completo = repartoCompletoActivo();
+        final LocalDate limite = corte != null ? corte : LocalDate.now();
         Map<Long, Double> resultado = new HashMap<>();
         Map<Long, Double> restante = new HashMap<>();
         Map<Long, Long> ultimaPorPrestamo = new HashMap<>();
+        Map<Long, Long> ultimaImpagaPorPrestamo = new HashMap<>();
         List<CuotaTope> ordenadas = new ArrayList<>(cuotas);
         ordenadas.sort(Comparator
             .comparing(CuotaTope::getIdPrestamo, Comparator.nullsLast(Comparator.naturalOrder()))
@@ -83,7 +109,15 @@ public final class TopeProvisionMora {
             asignado = Math.round(asignado * 100.0) / 100.0;
             resultado.put(cuota.getIdCuota(), asignado);
             restante.put(prestamo, Math.max(0.0, Math.round((disponible - asignado) * 100.0) / 100.0));
-            ultimaPorPrestamo.put(prestamo, cuota.getIdCuota());
+            if (cuota.getVencimiento() != null && cuota.getVencimiento().isBefore(limite)) {
+                ultimaPorPrestamo.put(prestamo, cuota.getIdCuota());
+                if (cuota.getMoraCalculadaPendiente() > 0.004) {
+                    ultimaImpagaPorPrestamo.put(prestamo, cuota.getIdCuota());
+                }
+            }
+        }
+        if (!completo) {
+            return resultado;
         }
         // Lote 23: el sobrante de cada préstamo no se pierde.
         for (Map.Entry<Long, Double> entrada : topePorPrestamo.entrySet()) {
@@ -95,7 +129,10 @@ public final class TopeProvisionMora {
             if (sobrante <= 0.004) {
                 continue;
             }
-            Long destino = ultimaPorPrestamo.get(prestamo);
+            Long destino = ultimaImpagaPorPrestamo.get(prestamo);
+            if (destino == null) {
+                destino = ultimaPorPrestamo.get(prestamo);
+            }
             if (destino == null && cuotaRespaldoPorPrestamo != null) {
                 destino = cuotaRespaldoPorPrestamo.get(prestamo);
             }

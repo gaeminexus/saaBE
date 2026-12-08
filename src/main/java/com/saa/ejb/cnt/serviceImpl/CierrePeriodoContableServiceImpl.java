@@ -167,14 +167,15 @@ public class CierrePeriodoContableServiceImpl implements CierrePeriodoContableSe
 			throw new IncomeException("El cierre contable de " + mesTexto(anio, mes) + " exige la cartera del mes cerrada:"
 					+ " ejecute antes el cierre–apertura de cartera (POST /cierrecartera/ejecutar).");
 		}
-		// Lote 22 (2.4): con el devengo completo activo al corte y la propiedad encendida (apagada por defecto), no se cierra el período contable si el
-		// control 1.4.02 = 1.4.99.05 de la cartera del mes tiene diferencia y no hay un ajuste de último recurso registrado.
+		// Lote 22 (2.4) + L-8: con el devengo completo activo al corte y la propiedad encendida (apagada por defecto), no se cierra el período contable si la CONTABILIDAD
+		// de hoy tiene la 1.4.02 distinta de la 1.4.99.05 (por grupo de cuentas y en total, con todos los asientos vigentes del mes: el asiento D206 que el contador hace
+		// despues del cierre de cartera la deja en cero y levanta el bloqueo). Ya no depende de que la corrida tenga un ajuste de ultimo recurso.
 		java.time.LocalDate corteMes = java.time.YearMonth.of(anio.intValue(), mes.intValue()).atEndOfMonth();
 		if (com.saa.ejb.crd.service.ModoCorteCartera.bloqueoCierreProvisionActivo()
 				&& com.saa.ejb.crd.service.ModoCorteCartera.devengoCompletoActivo(corteMes)) {
 			com.saa.ejb.crd.service.dto.ResultadoControlProvision control =
 					controlProvisionInteresService.controlParaCierreContable(idEmpresa, corteMes);
-			if (control.isAplica() && !control.isCuadra() && !control.isAjusteRegistrado()) {
+			if (control.isAplica() && !control.isCuadra()) {
 				StringBuilder detalle = new StringBuilder();
 				for (String excepcion : control.getExcepciones()) {
 					detalle.append(detalle.length() > 0 ? "; " : "").append(excepcion);
@@ -183,8 +184,8 @@ public class CierrePeriodoContableServiceImpl implements CierrePeriodoContableSe
 					detalle.append("1.4.02 ").append(control.getTotalContable1402()).append(" vs 1.4.99.05 ").append(control.getTotalContable149905());
 				}
 				throw new IncomeException("CIERRE_PROVISION_DESCUADRADA: no se puede cerrar el período contable " + mesTexto(anio, mes)
-						+ ": la 1.4.02 y la 1.4.99.05 de la cartera no cuadran (" + detalle + ") y no hay un ajuste de último recurso registrado."
-						+ " Revise el control del cierre de cartera (controlProvision).");
+						+ ": la 1.4.02 y la 1.4.99.05 no cuadran en la contabilidad actual (" + detalle + ")."
+						+ " Registre el asiento que falta (con todos los asientos vigentes del mes ya contados) y vuelva a cerrar.");
 			}
 		}
 		// C51: candado del cierre contable (propiedad saa.cierres.candadoCierre, apagada por defecto). Encendido: se rechaza con controles en ERROR sin excepcion o con las G
@@ -262,6 +263,16 @@ public class CierrePeriodoContableServiceImpl implements CierrePeriodoContableSe
 			throw new IncomeException("El período contable " + mesTexto(anio, mes) + " no está cerrado.");
 		}
 		boolean fueraDeOrden = validarOrdenReapertura(HistorialCierrePeriodo.TIPO_CONTABLE, idEmpresa, anio, mes);
+
+		// A21 (P3-e1): con saa.periodos.toleraMayorizacionColgante (apagada) una referencia PRDOMYRZ a una mayorizacion que ya no existe se limpia al reabrir, con constancia en la bitacora.
+		if (com.saa.ejb.cnt.service.ReglaMayorizacionColgante.activa() && com.saa.ejb.cnt.service.ReglaMayorizacionColgante.esColgante(periodo.getIdMayorizacion(),
+				periodo.getIdMayorizacion() != null && em.find(com.saa.model.cnt.Mayorizacion.class, periodo.getIdMayorizacion()) != null)) {
+			motivo = motivo + com.saa.ejb.cnt.service.ReglaMayorizacionColgante.nota(periodo.getIdMayorizacion());
+			periodo.setIdMayorizacion(null);
+			if (periodo.getEstado() != null && periodo.getEstado().longValue() == EstadoPeriodos.MAYORIZADO) {
+				periodo.setEstado(Long.valueOf(EstadoPeriodos.DESMAYORIZADO));
+			}
+		}
 
 		periodo.setCerradoContable(0L);
 		periodo.setFechaCierreContable(null);

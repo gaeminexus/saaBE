@@ -94,6 +94,26 @@ public class DetalleCobroCredito implements Serializable {
     @JoinColumn(name = "ACCNCDGO", referencedColumnName = "ACCNCDGO")
     private AcuerdoCondonacion acuerdoCondonacion;
 
+    /** Destino elegido para el excedente: solo {@code "DEVOLUCION"} (ver CrdDestinoExcedente) o NULL. DDL crd/sql/424. */
+    @Basic
+    @Column(name = "DCBCTPEX", length = 20)
+    private String destinoExcedente;
+
+    /** Pago programado (orden de pago de Tesorería) de la devolución. Sin FK. NULL si no es devolución o aún no se generó. */
+    @Basic
+    @Column(name = "DCBCPGTR")
+    private Long idPagoProgramado;
+
+    /** 1 = aporte sin devengo (sin período de devengo). NULL o 0 = aporte normal. */
+    @Basic
+    @Column(name = "DCBCSDVG")
+    private Long sinDevengo;
+
+    /** Precancelación del fallecimiento: el faltante que pasa a la cuenta por cobrar a los herederos (sin dinero). NULL o 0 = ninguno. DDL crd/sql/436. */
+    @Basic
+    @Column(name = "DCBCVLPC")
+    private Double valorPorCobrar;
+
     // ============================================================
     // Getters y Setters
     // ============================================================
@@ -184,5 +204,37 @@ public class DetalleCobroCredito implements Serializable {
 
     public void setAcuerdoCondonacion(AcuerdoCondonacion acuerdoCondonacion) {
         this.acuerdoCondonacion = acuerdoCondonacion;
+    }
+
+    public String getDestinoExcedente() {
+        return destinoExcedente;
+    }
+
+    public void setDestinoExcedente(String destinoExcedente) {
+        this.destinoExcedente = destinoExcedente;
+    }
+
+    public Long getIdPagoProgramado() {
+        return idPagoProgramado;
+    }
+
+    public void setIdPagoProgramado(Long idPagoProgramado) {
+        this.idPagoProgramado = idPagoProgramado;
+    }
+
+    public Double getValorPorCobrar() {
+        return valorPorCobrar;
+    }
+
+    public void setValorPorCobrar(Double valorPorCobrar) {
+        this.valorPorCobrar = valorPorCobrar;
+    }
+
+    public Long getSinDevengo() {
+        return sinDevengo;
+    }
+
+    public void setSinDevengo(Long sinDevengo) {
+        this.sinDevengo = sinDevengo;
     }
 }

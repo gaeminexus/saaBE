@@ -30,6 +30,12 @@ public interface HistorialSueldoDaoService extends EntityDao<HistorialSueldo>  {
 	HistorialSueldo selectByEntidadYEstadoActivo(Long codigoEntidad) throws Throwable;
 
 	/**
+	 * El historial ACTIVO (estado 99) más reciente de VARIAS entidades en pocas consultas (fragmentos de 900 ids): mismo criterio que
+	 * {@link #selectByEntidadYEstadoActivo} (el de fecha de ingreso mayor de cada entidad). Las entidades sin historial activo no traen fila. No absorbe errores.
+	 */
+	java.util.Map<Long, HistorialSueldo> selectActivosPorEntidades(java.util.List<Long> codigosEntidad) throws Throwable;
+
+	/**
 	 * Para G42 — Aporte Personal: SUM(montoCesantia + montoJubilacion) por entidad
 	 * Solo registros con estado = 99 (registro vigente activo) y fechaRegistro <= fechaCorte.
 	 * Retorna Object[]{Long codigoEntidad, Double suma}

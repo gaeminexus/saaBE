@@ -34,6 +34,7 @@ import com.saa.ejb.crd.service.PagoPrestamoService;
 import com.saa.ejb.crd.service.PrelacionCuotas;
 import com.saa.ejb.crd.service.PrestamoService;
 import com.saa.ejb.crd.service.ProcesoMoraPrestamoService;
+import com.saa.ejb.crd.service.PrelacionAportesPago;
 import com.saa.ejb.crd.service.ProcesoPagoPrestamoService;
 import com.saa.ejb.crd.service.SaldoAporteService;
 import com.saa.ejb.crd.service.SaldoOtrosRespaldo;
@@ -265,6 +266,8 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
 
         Long numeroAsiento = contabilidadPrestamoService.contabilizarPagoCuota(resultado, ctx);
         aplicarAsiento(evento, resultado, numeroAsiento);
+        reordenarPagoRetroactivo(resultado, prestamo.getCodigo(), fechaPagoHora.toLocalDate(), solicitud.getUsuario(),
+            solicitud.getIdEmpresa());
 
         System.out.println("  ✅ pagarCuota OK - Evento: " + evento.getCodigo()
             + " - Aplicado: $" + resultado.getValorAplicado()
@@ -277,6 +280,24 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
     // ========================================================================
     // Cobro múltiple — N préstamos del mismo partícipe en una sola operación
     // ========================================================================
+
+    /**
+     * Cobro retroactivo con {@code saa.cartera.reimputarEnOrden=si} (apagada por defecto): re-aplica en orden de fecha, en la
+     * misma transaccion y despues del asiento del cobro. Si dejaria el prestamo roto, se deshace todo el cobro.
+     */
+    private void reordenarPagoRetroactivo(ResultadoAplicacionPago resultado, Long idPrestamo, LocalDate fechaPago, String usuario,
+            Long idEmpresa) throws Throwable {
+        if (resultado.getAvisoPagoRetroactivo() == null || !PrelacionCuotas.reimputaAutomaticamente()) {
+            return;
+        }
+        com.saa.ejb.crd.service.dto.ResultadoReimputacion r =
+            prelacionCuotasService.reimputarPorOrdenDeFecha(idPrestamo, fechaPago, usuario, idEmpresa);
+        if (!r.isAplicado() && r.getRoturaResidual() != null) {
+            throw new IncomeException("PAGO_RETROACTIVO: no se registró el pago del préstamo " + idPrestamo
+                + " porque al re-imputar en orden de fecha quedaría roto. " + r.getMensaje());
+        }
+        resultado.setAvisoPagoRetroactivo(resultado.getAvisoPagoRetroactivo() + " " + r.getMensaje());
+    }
 
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
@@ -650,7 +671,28 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
             entidadAportes = garanteEntidad;
         }
 
+        // N-6 (a): sin desglose pero con valorFaltante, el desglose sale de la prelacion cesantia personal -> jubilacion personal (nunca rendimientos).
+        if ((solicitud.getAportes() == null || solicitud.getAportes().isEmpty())
+            && solicitud.getValorFaltante() != null && solicitud.getValorFaltante() > TOLERANCIA) {
+            double saldoCesantia = saldoAporteService.saldoPorEntidadYTipo(entidadAportes.getCodigo(), PrelacionAportesPago.CESANTIA_PERSONAL);
+            double saldoJubilacion = saldoAporteService.saldoPorEntidadYTipo(entidadAportes.getCodigo(), PrelacionAportesPago.JUBILACION_PERSONAL);
+            List<PrelacionAportesPago.Renglon> armado = PrelacionAportesPago.desglosePorPrelacion(solicitud.getValorFaltante(), saldoCesantia, saldoJubilacion);
+            if (armado == null) {
+                throw new IncomeException(ERR_SALDO_APORTES_INSUFICIENTE + ": el faltante de $" + formatoMonto(solicitud.getValorFaltante())
+                    + " no se alcanza a cubrir con cesantía personal ($" + formatoMonto(saldoCesantia) + ") y jubilación personal ($"
+                    + formatoMonto(saldoJubilacion) + "); los rendimientos no se consumen");
+            }
+            List<DesgloseAporte> desglosePrelacion = new ArrayList<>();
+            for (PrelacionAportesPago.Renglon r : armado) {
+                DesgloseAporte d = new DesgloseAporte();
+                d.setIdTipoAporte(r.idTipoAporte);
+                d.setValor(r.valor);
+                desglosePrelacion.add(d);
+            }
+            solicitud.setAportes(desglosePrelacion);
+        }
         double valorTotal = validarDesgloseAportes(solicitud.getAportes(), entidadAportes);
+        exigePrelacionCesantia(solicitud.getAportes(), entidadAportes);
         LocalDateTime fechaPagoHora = validarFechaNoFutura(solicitud.getFechaPago());
 
         double deudaTotal = motorPagoPrestamoService.calcularTotalPendientePrestamo(prestamo.getCodigo());
@@ -745,6 +787,11 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
     private Entidad validarGarantePagoConAportes(SolicitudPagoConAportes solicitud, Prestamo prestamo)
             throws Throwable {
         return validarGarantePagoConAportes(solicitud.getIdGarante(), solicitud.getRutaDocumentoRespaldo(), prestamo);
+    }
+
+    @Override
+    public Entidad validarGaranteParaAcuerdo(Long idGarante, String rutaDocumentoGarante, Prestamo prestamo) throws Throwable {
+        return validarGarantePagoConAportes(idGarante, rutaDocumentoGarante, prestamo);
     }
 
     /** Misma validación, con los datos sueltos: la usan el pago con aportes y la precancelación con aportes del garante. */
@@ -873,6 +920,11 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
                 throw new IncomeException(ERR_TIPO_APORTE_NO_VIGENTE + ": el tipo de aporte "
                     + tipo.getCodigo() + " (" + tipo.getNombre() + ") no está vigente");
             }
+            // N-6 (a): los rendimientos (familia RE) no se consumen en un pago; se rechaza ahora, antes de mover nada, y no al contabilizar.
+            if (PrelacionAportesPago.esRendimiento(tipo.getCodigoSBS())) {
+                throw new IncomeException(ERR_DESGLOSE_INVALIDO + ": el tipo de aporte " + tipo.getCodigo() + " (" + tipo.getNombre()
+                    + ") es un rendimiento y no se puede consumir en un pago");
+            }
 
             double disponible = saldoAporteService.saldoPorEntidadYTipo(entidad.getCodigo(), tipo.getCodigo());
             if (disponible < valor - TOLERANCIA) {
@@ -885,6 +937,30 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
         }
 
         return redondear(total);
+    }
+
+    /**
+     * N-6 (a): con la propiedad {@code saa.pagoAportes.prelacionCesantiaEstricta} encendida (apagada por defecto), un desglose explicito no pide jubilacion personal mientras la cesantia
+     * personal conserve saldo sin consumir en el mismo desglose.
+     */
+    private void exigePrelacionCesantia(List<DesgloseAporte> aportes, Entidad entidadAportes) throws Throwable {
+        if (!Boolean.getBoolean("saa.pagoAportes.prelacionCesantiaEstricta")) {
+            return;
+        }
+        double cesantia = 0.0;
+        double jubilacion = 0.0;
+        for (DesgloseAporte d : aportes) {
+            if (d.getIdTipoAporte() != null && d.getIdTipoAporte() == PrelacionAportesPago.CESANTIA_PERSONAL) {
+                cesantia += d.getValor() != null ? d.getValor() : 0.0;
+            } else if (d.getIdTipoAporte() != null && d.getIdTipoAporte() == PrelacionAportesPago.JUBILACION_PERSONAL) {
+                jubilacion += d.getValor() != null ? d.getValor() : 0.0;
+            }
+        }
+        double saldoCesantia = saldoAporteService.saldoPorEntidadYTipo(entidadAportes.getCodigo(), PrelacionAportesPago.CESANTIA_PERSONAL);
+        if (PrelacionAportesPago.violaPrelacion(cesantia, jubilacion, saldoCesantia)) {
+            throw new IncomeException(ERR_DESGLOSE_INVALIDO + ": PRELACION_APORTES: primero se consume la cesantía personal (saldo $" + formatoMonto(saldoCesantia)
+                + ", en el desglose $" + formatoMonto(cesantia) + ") y después la jubilación personal ($" + formatoMonto(jubilacion) + ")");
+        }
     }
 
     @Override
@@ -1020,6 +1096,9 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
     private CalculoPrecancelacion calcularPrecancelacion(Prestamo prestamo, LocalDate fecha, boolean soloLectura)
             throws Throwable {
         CalculoPrecancelacion calculo = new CalculoPrecancelacion();
+        // Fallecimiento (saa.crd.fallecimiento.congelarPrestamos, apagada): la precancelacion de un prestamo congelado se calcula como maximo
+        // a la fecha del deceso (las cuotas posteriores no son exigibles); la fecha de cobro y la contable no cambian.
+        fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectivaPrestamo(fecha, prestamo.getFechaCongelamiento(), prestamo.getFechaReanudacion());
         LocalDateTime finDelDia = fecha.atTime(23, 59, 59);
 
         // Bug corregido 2026-08-28: la mora que trae `saldos` es la persistida por el último
@@ -1396,10 +1475,34 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
             throw new IncomeException(ERR_VALOR_INVALIDO + ": el valor en efectivo no puede ser negativo");
         }
 
-        double valorEnviado = redondear(valorEfectivo + valorAportes);
+        // Tercer componente (fallecimiento, saa.crd.fallecimiento.cuentaPorCobrarHerederos, apagada): el faltante a la cuenta por cobrar a los herederos. Solo por el
+        // cobro CBCR (el asiento lo arma procesarCobro) y se imputa al capital futuro. Con 0 (siempre, apagada) valorEnviado es el de siempre.
+        double valorPorCobrarHerederos = redondear(solicitud.getValorPorCobrarHerederos() != null ? solicitud.getValorPorCobrarHerederos() : 0.0);
+        if (valorPorCobrarHerederos != 0.0) {
+            String errorPorCobrar = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.errorDeLinea("PRECANCELACION", valorPorCobrarHerederos,
+                com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.activa());
+            if (errorPorCobrar == null && solicitud.getIdCobroCredito() == null) {
+                errorPorCobrar = ERR_PARAMETRO_INVALIDO + ": el faltante a la cuenta por cobrar solo se admite por el cobro CBCR de precancelación.";
+            }
+            if (errorPorCobrar == null) {
+                errorPorCobrar = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.errorDeTope(valorPorCobrarHerederos, simulacion.getCapitalFuturo());
+            }
+            if (errorPorCobrar != null) {
+                throw new IncomeException(errorPorCobrar);
+            }
+        }
+        double valorEnviado = com.saa.ejb.crd.service.ReglaPrecancelacionPorCobrar.valorEnviado(valorEfectivo, valorAportes, valorPorCobrarHerederos);
         double valorTotal = simulacion.getValorTotalPrecancelacion();
 
-        if (Math.abs(valorEnviado - valorTotal) > TOLERANCIA) {
+        // D14 (P3-e1): con saa.precancelacion.excedentePorComponente (apagada) lo enviado de MAS se acepta (cubre todo lo exigible a la fecha real) y el sobrante va completo a la cuenta
+        // por pagar al participe; un faltante se rechaza igual que siempre.
+        double excedentePrecancelacion = com.saa.ejb.crd.service.ReglaExcedentePrecancelacion.excedente(
+            com.saa.ejb.crd.service.ReglaExcedentePrecancelacion.activa(), valorEnviado, valorTotal, TOLERANCIA);
+        String errorExcedente = com.saa.ejb.crd.service.ReglaExcedentePrecancelacion.errorDeVia(excedentePrecancelacion, solicitud.getIdCobroCredito() != null);
+        if (errorExcedente != null) {
+            throw new IncomeException(ERR_MONTO_NO_COINCIDE + ": " + errorExcedente);
+        }
+        if (excedentePrecancelacion <= 0.0 && Math.abs(valorEnviado - valorTotal) > TOLERANCIA) {
             throw new IncomeException(ERR_MONTO_NO_COINCIDE + ": El valor enviado $"
                 + formatoMonto(valorEnviado) + " no coincide con el valor de precancelación $"
                 + formatoMonto(valorTotal));
@@ -1442,6 +1545,7 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
             solicitud.getRutaDocumentoRespaldo(), solicitud.getIdEmpresa(),
             solicitud.getIdCobroCredito());
         ctx.setFechaAfectacion(fechaAfectacionEfectiva);
+        ctx.setExcedente(excedentePrecancelacion);
         if (garanteEntidad != null) {
             ctx.setIdEntidadAportes(garanteEntidad.getCodigo());
         }
@@ -2147,8 +2251,33 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
         List<EventoPrestamo> posteriores = eventoPrestamoDaoService
             .selectVigentesPosterioresByPrestamo(prestamo.getCodigo(), evento.getCodigo());
         if (posteriores != null && !posteriores.isEmpty()) {
+            if (com.saa.ejb.crd.service.ReglaCascadaCobros.mensajeDetalladoActivo()) {
+                EventoPrestamo impide = posteriores.get(0);
+                throw new IncomeException(ERR_EVENTO_POSTERIOR_VIGENTE + ": Anule primero las operaciones posteriores. El evento " + impide.getCodigo()
+                    + " (" + com.saa.ejb.crd.service.ReglaCascadaCobros.nombreDelTipo(impide.getTipoOperacion()) + ", " + impide.getFecha() + ") lo impide; la vista previa "
+                    + "GET /prst/reversoCascada/vistaPrevia/" + evento.getCodigo() + " dice cuáles serían re-aplicables.");
+            }
             throw new IncomeException(ERR_EVENTO_POSTERIOR_VIGENTE
                 + ": Anule primero las operaciones posteriores (evento " + posteriores.get(0).getCodigo() + ")");
+        }
+
+        // saa.cobros.anularSoloUltimo (apagada): solo se anula el ULTIMO pago del prestamo. El chequeo de eventos de arriba no ve los pagos de una
+        // carga de Petro (PGPR sin evento): se mira todo PGPR vigente posterior, de cualquier origen.
+        if (com.saa.ejb.crd.service.ReglaAnularSoloUltimo.activa() && evento.getFecha() != null) {
+            long codigoRef = 0L;
+            List<PagoPrestamo> propios = pagoPrestamoDaoService.selectByEvento(evento.getCodigo());
+            if (propios != null) {
+                for (PagoPrestamo p : propios) {
+                    if (p.getCodigo() != null && p.getCodigo() > codigoRef) {
+                        codigoRef = p.getCodigo();
+                    }
+                }
+            }
+            List<com.saa.ejb.crd.service.ReglaAnularSoloUltimo.PagoRef> posterioresPgpr = com.saa.ejb.crd.service.ReglaAnularSoloUltimo.posteriores(
+                PagoRefs.de(pagoPrestamoDaoService.selectVigentesByPrestamo(prestamo.getCodigo())), evento.getFecha(), codigoRef, evento.getCodigo());
+            if (!posterioresPgpr.isEmpty()) {
+                throw new IncomeException(com.saa.ejb.crd.service.ReglaAnularSoloUltimo.mensajeAnular(posterioresPgpr.get(0)));
+            }
         }
 
         LocalDateTime ahora = LocalDateTime.now();

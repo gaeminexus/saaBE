@@ -40,6 +40,13 @@ public interface DetallePrestamoDaoService extends EntityDao<DetallePrestamo> {
 	List<DetallePrestamo> selectByPrestamo(Long codigoPrestamo) throws Throwable;
 
 	/**
+	 * Las cuotas de un préstamo que NO están PAGADAS ni CANCELADAS ANTICIPADAMENTE (estado nulo incluido), ordenadas por número de cuota. Es lo que
+	 * {@link #selectByPrestamo(Long)} devuelve menos esas dos, con el filtro en el SELECT: no se traen ni quedan administradas las cuotas que el llamador descartaría.
+	 * A diferencia de aquel, NO absorbe errores.
+	 */
+	List<DetallePrestamo> selectNoPagadasByPrestamo(Long codigoPrestamo) throws Throwable;
+
+	/**
 	 * Para G44 ex-jubilados: SUM de cuota de cuotas en estado pagado (estado=4)
 	 * cuya fechaVencimiento esté entre fechaInicio y fechaFin, agrupado por entidad (via prestamo).
 	 * Retorna Object[]{Long codigoEntidad, Double sumaCuotas}.

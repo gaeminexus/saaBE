@@ -20,7 +20,12 @@ FASE 3  aplicarPagosArchivoPetro/{idCarga}           aplicación de pagos a pré
 ### 1.1 Validaciones del archivo
 1. Extensión `.txt` obligatoria.
 2. Archivo no vacío.
-3. Lectura en **ISO-8859-1**.
+3. **Codificación detectada (2026-11-28, tildes).** Un único paso de bytes a texto, `DecodificadorTextoPetro`, que usan los dos lectores de texto
+   (`leerContenidoArchivo`, la carga principal, y `leerFilasTextoArch`, la respuesta de ARCH): **BOM UTF-8** → UTF-8 sin el BOM; si no, **UTF-8 estricto**
+   (un byte inválido no se reemplaza: se informa y no cuenta como UTF-8); si no es UTF-8 válido, **ISO-8859-1**, como siempre. Un archivo de los de
+   siempre (ISO-8859-1, la Ñ es el byte `0xD1`) se lee idéntico; un archivo solo ASCII, también. Si Petro manda un mes en UTF-8, la Ñ (`C3 91`) se lee
+   como Ñ y ya no se graba como «Ã‘». La codificación usada queda en el log del servidor («Archivo Petro: codificacion detectada …»); no se guarda en la
+   carga (no hay un campo libre para eso y no se creó columna). Sin propiedad.
 4. El contenido debe **empezar con `EP`** (formato Petrocomercial).
 5. Debe producir al menos un registro parseado y al menos un producto agrupado.
 
@@ -91,6 +96,10 @@ mismo producto, Petro imprime la segunda con rol y nombre en blanco **y con toda
 - La última página del reporte es un resumen por producto con encabezado corto: no abre sección de cuadre.
 - Detalle, revisión de crd (el HS solo viaja con la primera fila PH/PP del rol), prueba y verificación contra los retornos reales:
   `C46-LINEA-SIN-ROL-RETORNO-PETRO.md`.
+
+**Una carga con alerta de cuadre exige una excepción con motivo (L-10, 2026-11-28).** La alerta de la C46 (`CRARALCD`) ya no solo se muestra: la **confirmación de la recepción** (`POST /rest/asgn/confirmarRecepcion/{idCarga}`) y la **fase 3** (`aplicarPagosArchivoPetro`) se rechazan con `CARGA_CON_ALERTA_CUADRE: <alerta>. Para continuar, indique el motivo de la excepción.` salvo que llegue `motivoExcepcionAlerta` (cuerpo JSON en la confirmación; parámetro de consulta en la fase 3). El motivo queda al final de `CRARALCD` como `| EXCEPCION <fecha> <usuario>: <motivo>` (sin borrar la alerta; si no cabe en 2000 se recorta la alerta, no el motivo) y **vale para los dos pasos**. El reproceso del cuadre (`paraReproceso`, `aplicarPagosArchivoPetroReproceso`) no se bloquea. Detalle: `L10-CARGA-CON-ALERTA-EXIGE-MOTIVO.md`.
+
+**El excedente de Petro sin dueño se lleva a otros ingresos al confirmar la recepción (N-14, D-218, 2026-11-28).** `confirmarRecepcion` rechaza si `Σ transferencias ≠ totalDescontado`; con `excedenteAOtrosIngresos = true` y `motivoExcedente` en `SolicitudConfirmarRecepcion`, un sobrante (transferencias **mayores** que lo descontado) se lleva en el mismo asiento transitorio a **5.3.90.90 OTROS INGRESOS** (cuenta por la plantilla 40, papel 2; H transitoria por lo descontado, H otros ingresos por el excedente). La constancia queda en `CRD.ANCP.ANCPOBSR` con la marca `[EXCEDENTE_OTROS_INGRESOS valor=…]`, el reverso de la recepción la anula, y la validación `recibido = aplicado` de la fase 3 y los cuadres del reparto descuentan ese excedente. Sin la bandera, igual que antes. Detalle: `N14-EXCEDENTE-SIN-DUENO-A-OTROS-INGRESOS.md`.
 
 ### 1.3 Persistencia (transaccional; el archivo físico va al final)
 1. `CargaArchivo` (exige `filial` y `usuarioCarga` del frontend; `fechaCarga = now`).
@@ -1064,3 +1073,65 @@ elegido sigue la novedad bloqueante), DU3 (BE y FE completos, sin el resolutor d
 - (U-2 pendientes, 2026-11-01) `procesarArchivoPetro` y `validarArchivoPetro` validan primero el
   `usuarioCarga` del JSON. `revalidarCarga` recibe `?usuario=` obligatorio. La fase 2 corre DENTRO de
   `procesarArchivoPetro`; `/asgn/procesarCargaPetro` es una vía alterna sin llamador en el FE.
+
+## D18 (2026-11-29, corregido en P5): descuento indebido y pago de más
+Marca manual por fila, con tres destinos a elegir (devolver, siguiente cuota o aportes) y su asiento, detrás de `saa.petro.descuentoIndebido` (apagada) y `saa.petro.descuentoIndebido.tresDestinos` (apagada: solo devolver). Devolver = D puente del producto / H línea 61 (2.3.01.15.04) más orden de pago (origen `CRD_DEVOL_DESCUENTO_FILA`). Ya no hay líneas 62/63. No cambia la carga ni la generación. El reproceso anula los asientos D18 y las órdenes no pagadas. Detalle y contrato REST: `D18-DESCUENTO-INDEBIDO-Y-PAGO-DE-MAS.md`.
+
+## P5 (2026-11-29): el destino del sobrante actúa antes de la cascada (`saa.petro.destinoAntesDeCascada`, apagada)
+Cambia `CargaArchivoPetroServiceImpl` (`aplicarPagoNormalConMotor`, `distribuirAportePorDevengo`, `aplicarSobranteAAporte`) y `DestinoSobranteServiceImpl.registrar`. Con la propiedad apagada, o con destino 1 (siguiente cuota) o sin destino, todo queda exactamente igual.
+
+Encendida y con un destino activo de **devolución (3)** o **aporte (2)** del partícipe en la carga:
+- **Filas de préstamo (PH, PP, …):** al motor va solo lo **exigible al corte** (saldo real de las cuotas del préstamo que vencen hasta el último día del mes de afectación, `calcularSaldosRealesCuota` al mismo corte del motor); lo que sobre pasa por `aplicarDestinoSobrante` (devolución: DSSBVLPR y orden de pago por el asiento de aplicación; aporte: APRT). Antes, con cuotas futuras, el pago de más se adelantaba a ellas y el destino quedaba en 0 sin aviso.
+- **Filas de aportes (AH):** el devengo automático no anticipa meses posteriores al de la carga; el exceso va al destino.
+- **Destino «aporte»:** una sola fila APRT `EXCEDENTE_PETRO` con `periodoDevengo` NULL y la marca `[Entrada Petro XX]` del producto de entrada (AH si no se sabe), en lugar de repartirla por devengo. El asiento de aplicación acredita la línea del tipo (50 cesantía / 51 jubilación) y debita la puente del producto de entrada (aux1 3 si AH, 4 si préstamo).
+- **Registro del destino:** `POST /dssb` rechaza el tipo de aporte que el partícipe no tiene (ni vigencia de ese tipo en sus contratos ni aportes previos de ese tipo).
+- **Nunca en silencio:** si el destino elegido aplica menos de lo que le tocaba, queda una novedad bloqueante «Destino elegido sin efecto» (MONTO_INCONSISTENTE) con lo que faltó.
+- Fuera de alcance (sin cambio): el reproceso sigue mandando el excedente devuelto D-010 a un aporte `EXCEDENTE_PETRO` y no vuelve a aplicar el DSSB. En una fila con varios préstamos el exigible es el del préstamo al que va el pago normal.
+Pruebas: `tools/pruebas/correr-pruebas-p5destino.sh` (reglas puras). Control de solo lectura para el cuadre: `crd/sql/426`.
+
+## Avance en vivo de la aplicación de pagos (2026-12-01)
+
+La pantalla «procesar archivo Petro» muestra el avance mientras corre `POST /rest/asgn/aplicarPagosArchivoPetro/{idCarga}`.
+
+**Registro en memoria, sin base ni tabla.** `RegistroAvanceAplicacionPetro` (holder estático, un solo servidor) guarda un `AvanceAplicacionPetro` por carga. No participa en la transacción larga ni hace consultas: la aplicación solo actualiza contadores en memoria (sin `println` por actualización). Se conservan las últimas 20 cargas; una `EN_CURSO` nunca se expulsa. Al terminar (bien o mal) el avance queda con su estado final aunque se haya caído la conexión del POST. Se pierde si el servidor se reinicia (entonces responde `SIN_PROCESO`).
+
+**Lectura:** `GET /SaaBE/rest/asgn/avanceAplicacionPetro/{idCargaArchivo}` (clase `AsoprepGenerales`, `@Path("asgn")`). Siempre 200. Lee el holder directamente: no abre transacción ni espera al bean `@Stateful`.
+
+```
+{"idCarga":511,"estado":"EN_CURSO","inicio":"2026-12-01T22:12:43","fin":null,"segundos":754,"usuario":"...",
+ "pasoActual":"Aplicando pagos: PE",
+ "pasos":[{"codigo":"VALIDACION_CARGA","nombre":"...","estado":"HECHO","total":null,"procesados":null,"segundos":3},
+          {"codigo":"PRODUCTO_PE","nombre":"Producto PE","estado":"EN_CURSO","total":581,"procesados":198,"segundos":110},
+          {"codigo":"PRODUCTO_AH","nombre":"Producto AH","estado":"PENDIENTE","total":1600,"procesados":0,"segundos":null}, ...],
+ "totalParticipes":2448,"participesProcesados":227,"ultimoParticipe":"123456 / PE",
+ "pagosCreados":310,"aportesCreados":0,"novedades":0,"mensaje":null}
+```
+- `estado`: `EN_CURSO | TERMINADO | ERROR | SIN_PROCESO` (esta última: no hay avance en memoria para esa carga; 200, no 404). Estado de un paso: `PENDIENTE | EN_CURSO | HECHO | ERROR`.
+- `mensaje`: en `ERROR`, el mensaje del error; en `TERMINADO`, el resumen que devuelve el POST. Un aborto sin excepción propia (p. ej. por tiempo de transacción) queda `ERROR` por el `finally` del núcleo.
+- `segundos` de un paso/avance en curso se calcula al leer; terminado, queda fijo. `inicio`/`fin` en ISO sin zona.
+- `ultimoParticipe` = «código Petro / producto» del último procesado (sin nombre ni cédula). Los totales salen de lo que el proceso ya tiene cargado (`DetalleCargaArchivo.totalParticipes`, corregido con el tamaño real de la lista de cada producto al empezarlo): no hay consultas nuevas.
+- `pagosCreados` = partícipes cuyo pago de préstamo (o HS huérfano) se aplicó; `aportesCreados` = aportes AH generados; `novedades` = novedades generadas hasta el momento.
+
+**Pasos (en su orden real):** `VALIDACION_CARGA` (estado, orden, confirmación y mes abierto) → `[REPROCESO_PREPARACION]` (solo reproceso) → `VALIDACION_DESTINO` → `VALIDACION_TOPE` → `PREPARACION_PRODUCTOS` → un `PRODUCTO_<código Petro>` por detalle de la carga (se publican al cargar los detalles, con su total; si se repite el código, `_2`, `_3`) → `VALIDACION_RECIBIDO_APLICADO` → `ASIENTO_REPARTO` → `ASIENTO_APLICACION` → `CIERRE_CARGA`.
+
+**Doble arranque:** si ya hay un avance `EN_CURSO` de la carga, un segundo `POST` responde **409** «la carga N ya se está procesando (inicio hh:mm, usuario X)» antes de tocar nada. No bloquea otras cargas. Si el servidor cae a mitad, el avance en memoria se pierde y no bloquea nada (no hay estado persistido).
+
+Código: `ejb/asoprep/service/AvanceAplicacionPetro.java` (puro), `RegistroAvanceAplicacionPetro.java` (holder); se abre en `aplicarPagosArchivoPetro` (o en el núcleo, en modo reproceso) y se cierra en su `finally`. Pruebas: `tools/pruebas/correr-pruebas-avanceaplicacionpetro.sh`.
+
+## Pre-validación de lo que la fase de pagos no podría aplicar (2026-12-01)
+
+`validarRecibidoIgualAplicado` tumba la carga al final (tras 40+ minutos) cuando la fase 3 registró un «no se aplicó… requiere distribución manual». Ahora los casos detectables se rechazan **antes de aplicar nada**, dentro del paso `VALIDACION_DESTINO` (carga normal; en reproceso el HS sin seguro se aplica como seguro de la cuota, D-023), con la **lista completa** de casos y el texto «requiere distribución manual». `validarRecibidoIgualAplicado` NO se relajó: sigue como red final.
+
+Casos cubiertos (`validarCasosSinDestinoEnLaFase`, criterio puro en `ReglaCasoSinDestinoEnFase`):
+1. **HS sin seguro en la cuota a pagar:** fila PH/PP a la que le corresponde el HS (`hsDeLaFila`, la misma decisión de la fase), sin AVPC, cuya cuota a pagar (`buscarCuotaAPagar`, la MISMA búsqueda) tiene `valorSeguroIncendio = 0`, y sin destino del sobrante vigente.
+2. **Línea ARCH con préstamo que ya no está activo**, sin AVPC ni destino del sobrante.
+
+Límite: decide con la misma cuota que la fase mientras ninguna fila anterior del mismo préstamo la haya pagado antes. Un destino del sobrante vigente se toma como cobertura (la fase puede aplicarlo solo en parte; si queda resto, la red final lo atrapa).
+
+No detectables antes (dependen del resultado de la cascada o de la distribución por devengo; los atrapa la red final): excedente del motor sin cuota pendiente donde caer (`manejarExcedenteNoAplicado`), aporte AH que no cabe en los meses evaluados (`distribuirAportePorDevengo`).
+
+## Vaciar el contexto de persistencia entre partícipes (`saa.petro.vaciarContextoPorParticipe`, apagada, 2026-12-01)
+
+En la aplicación NORMAL de pagos, cada consulta JPQL hace auto-flush de todas las entidades administradas de la transacción (se cargan las cuotas de cada préstamo y quedan administradas): el costo por consulta crece linealmente con la carga. Con la propiedad **encendida**, al terminar cada partícipe de la fase de pagos, si el contexto pasa de `UMBRAL_CONTEXTO_REPROCESO` (2000) entidades se **vuelca** (flush) y se **desprenden** las clases de alto volumen y vida corta (`CLASES_DESPRENDIBLES_REPROCESO`: cuotas, pagos, préstamos, eventos, aportes, novedades, AVPC, historial de sueldo, contratos, vigencias, entidades y filas de partícipe) — el mismo mecanismo que el reproceso ya usa (`aliviarContextoReproceso`, REPROCESO-CARGA-PETRO.md §11). Sigue siendo UNA transacción: todo o nada. Apagada = igual que hoy. `config/cli/vaciar-contexto-petro-encender.cli` / `-apagar.cli`.
+
+Por qué es seguro (verificado leyendo el código): los campos del bean `@Stateful` guardan solo `String`, `Long`, `Double` y mapas/listas de esos (ninguna entidad); lo que cruza el borde de un partícipe a otro es `cargaArchivo`, `detallesCarga` y `productosCache` (clases que NO se desprenden) y la fila `participe`/`participesDetalle`, que solo se **lee** (en la fase 3 no se modifica: sus `set` están en las fases 1 y 2). La prueba `tools/pruebas/correr-pruebas-contextoparticipe.sh` falla si alguien agrega un campo con una entidad desprendible. **Límite:** no se midió contra la base; por eso va apagada para poder medir y apagar.

@@ -115,4 +115,13 @@ public class ContratoEmpleadoDaoServiceImpl extends EntityDaoImpl<ContratoEmplea
 		query.setParameter("hasta", hasta);
 		return query.getResultList();
 	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public ContratoEmpleado selectByIdONulo(Long id) throws Throwable {
+		Query query = em.createQuery(" select t from ContratoEmpleado t where t.codigo = :id ");
+		query.setParameter("id", id);
+		List<ContratoEmpleado> filas = query.getResultList();
+		return (filas == null || filas.isEmpty()) ? null : filas.get(0);
+	}
 }

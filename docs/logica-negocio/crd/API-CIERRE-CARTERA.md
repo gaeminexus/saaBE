@@ -579,6 +579,17 @@ POST /SaaBE/rest/cierrecartera/reversar/1?usuario=MSANCHEZ&ip=192.168.1.40&motiv
 > `ejecutar` además exige orden (ningún mes posterior cerrado; el anterior cerrado si ya hay cierres, salvo
 > `arranque`) y los períodos contables del corte y del día siguiente abiertos. El orden se puede desactivar
 > solo en el entorno de re-proceso con `-Dsaa.cierres.permitirFueraDeOrden=true`.
+>
+> **Procedimiento al reabrir (decisión del líder, 2026-11-29, opción A de R1130e).** Antes de reabrir la cartera
+> de un mes, **desmayorizar** el período contable del corte (`/prdo/desmayorizar`), además de reabrirlo. Si el
+> período queda MAYORIZADO, `POST /prdo/reabrir` solo limpia la bandera de cierre y `anulaAsiento` no anula los
+> asientos del corte: los **reversa** en el primer período abierto (día 1 del mes siguiente) y al corte quedan
+> contados dos veces la mora y los intereses anticipados del último día. Con el período desmayorizado, los
+> asientos del corte se **anulan** y no hay doble conteo. Después del nuevo cierre, volver a mayorizar.
+> El reverso del paso ④ que sale el día 1 es normal: el ④ ya nace fechado el día 1 del mes que abre.
+> Detalle: `docs/logica-negocio/crd/R1130E-REVERSO-AL-CORTE-Y-NOMINA.md` §1.
+>
+> **El sistema lo exige (R1130e-b, `saa.cartera.reabrirExigeDesmayorizado`, apagada por defecto).** Encendida, `reversar` y `reabrir` rechazan ANTES de tocar nada con `PERIODO_MAYORIZADO: el período contable <mes>/<año> está mayorizado. Desmayorízalo (Contabilidad → Períodos → Desmayorizar) antes de reabrir la cartera…` si el período de algún asiento de cierre de la corrida (el del corte y el del ④ del día 1) está MAYORIZADO. El REST responde **409** con el mensaje. No aplica si la contabilidad de CRD está apagada, si la corrida no tiene asientos o si el período tiene cierre contable (manda el `PERIODO_CERRADO` de arriba).
 
 ---
 

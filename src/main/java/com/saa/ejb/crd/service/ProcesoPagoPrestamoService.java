@@ -66,6 +66,8 @@ public interface ProcesoPagoPrestamoService {
     String ERR_EVENTO_YA_ANULADO = "EVENTO_YA_ANULADO";
     /** 409 - Existen operaciones posteriores vigentes: el reverso es LIFO */
     String ERR_EVENTO_POSTERIOR_VIGENTE = "EVENTO_POSTERIOR_VIGENTE";
+    /** saa.cobros.anularSoloUltimo: hay un pago (evento o carga Petro) posterior al que se anula / al abono. */
+    String ERR_PAGO_POSTERIOR_VIGENTE = "PAGO_POSTERIOR_VIGENTE";
     /** 409 - Hay pagos sobre la tabla recalculada por el abono que se quiere reversar */
     String ERR_PAGOS_SOBRE_TABLA_RECALCULADA = "PAGOS_SOBRE_TABLA_RECALCULADA";
     /** 422 - El valor recibido no es válido */
@@ -193,6 +195,12 @@ public interface ProcesoPagoPrestamoService {
      * @throws Throwable {@code ERR_DESGLOSE_INVALIDO}, {@code ERR_TIPO_APORTE_NO_VIGENTE} o
      *                    {@code ERR_SALDO_APORTES_INSUFICIENTE} según cuál falle
      */
+    /**
+     * D15 (b): valida al garante para pagar con SUS aportes (GRPR existe, activo, de ESE prestamo, con partícipe; documento de respaldo obligatorio) y devuelve su entidad.
+     * La misma validacion de {@code pagarConAportes} y de la precancelacion con aportes del garante, expuesta para el acuerdo de condonacion.
+     */
+    com.saa.model.crd.Entidad validarGaranteParaAcuerdo(Long idGarante, String rutaDocumentoGarante, com.saa.model.crd.Prestamo prestamo) throws Throwable;
+
     double validarDesgloseAportes(List<com.saa.ejb.crd.service.dto.DesgloseAporte> aportes,
             com.saa.model.crd.Entidad entidad) throws Throwable;
 

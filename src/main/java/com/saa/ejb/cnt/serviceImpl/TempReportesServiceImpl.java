@@ -847,6 +847,10 @@ public class TempReportesServiceImpl implements TempReportesService {
 		ResultadoEstructura r = CalculadorEstructura.calcular(def, renglones, reglas, saldos, comparar, inicio, corte,
 				p.getFechaComparacion());
 		r.setPreliminar(preliminar);
+		if (presentable && com.saa.ejb.cnt.estructura.ReglaB17Diciembre.aplica(def.getCodigoEstructura(), corte)) {
+			// N-1 (D-214): en el corte de diciembre la Superintendencia exige 3403 = 5 - 4 (3404 si es perdida), sumado a 34 y a 3, sin quitar 4 ni 5
+			com.saa.ejb.cnt.estructura.ReglaB17Diciembre.aplicar(r);
+		}
 		if (presentable) {
 			agregaAvisosSaldoNegativo(r);
 			String nombre = ArchivoEstructura.nombre(def, corte);

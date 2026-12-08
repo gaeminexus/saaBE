@@ -21,6 +21,14 @@ public class AfectacionValoresParticipeCargaDaoServiceImpl extends EntityDaoImpl
 
     @Override
     @SuppressWarnings("unchecked")
+    public List<Long> selectParticipesConAfectacionPorCarga(Long codigoCarga) throws Throwable {
+        return em.createQuery("SELECT DISTINCT a.novedadParticipeCarga.participeXCargaArchivo.codigo FROM AfectacionValoresParticipeCarga a "
+            + "WHERE a.novedadParticipeCarga.participeXCargaArchivo.detalleCargaArchivo.cargaArchivo.codigo = :carga")
+            .setParameter("carga", codigoCarga).getResultList();
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
     public List<AfectacionValoresParticipeCarga> selectByNovedad(Long codigoNovedad) throws Throwable {
         System.out.println("Ingresa al metodo selectByNovedad con codigoNovedad: " + codigoNovedad);
         Query query = em.createQuery(

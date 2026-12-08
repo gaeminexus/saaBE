@@ -111,6 +111,9 @@ public class ReprocesoCargaPetroServiceImpl implements ReprocesoCargaPetroServic
     @EJB
     private com.saa.ejb.crd.dao.DestinoSobranteDaoService destinoSobranteDaoService;
 
+    @EJB
+    private com.saa.ejb.crd.service.DescuentoIndebidoPetroService descuentoIndebidoPetroService;
+
     /** B8 / DU1: estado de la orden de pago de una devolución y su anulación. */
     @EJB
     private com.saa.ejb.cxp.dao.PagoProgramadoDaoService pagoProgramadoDaoService;
@@ -239,6 +242,11 @@ public class ReprocesoCargaPetroServiceImpl implements ReprocesoCargaPetroServic
         // 2b. B8 / DU1: destino del sobrante. La devolución que Tesorería ya pagó queda viva y no se repite; la que
         // todavía no está pagada se anula junto con la carga (su orden de pago también).
         tratarDestinosDelSobrante(idCarga, usuario, motivoCompleto, resultado);
+        // 2c. P5 / D18: los asientos de descuento indebido / pago de más y sus órdenes no pagadas se anulan con la carga
+        // (la devolución ya pagada por Tesorería queda viva). Apagada la propiedad, no hace nada.
+        if (com.saa.ejb.crd.service.ReglaDescuentoIndebidoPetro.activa()) {
+            descuentoIndebidoPetroService.anularDeLaCarga(idCarga, usuario, motivoCompleto);
+        }
 
         // ------------------------------------------------------------------
         // 3. Anular pagos de préstamo (enlazados + esquema viejo por observación)

@@ -49,8 +49,46 @@ public class SaldoContrarioCuentaServiceImpl implements SaldoContrarioCuentaServ
     @EJB private AsientoContableService asientoContableService;
     @EJB private EstadoCierreService estadoCierreService;
     @EJB private UsuarioValidacionService usuarioValidacionService;
+    @EJB private com.saa.ejb.cnt.service.NovedadAutomaticaService novedadAutomaticaService;
 
     // ------------------------------------------------------------------------------------------------ lectura
+
+    @Override
+    public com.saa.ejb.cnt.service.dto.ResultadoNovedadAutomatica crearNovedadSaldoContrario(Long idEmpresa, Long anio, Long mes, String cuenta, String usuario) throws Throwable {
+        System.out.println("Ingresa al metodo crearNovedadSaldoContrario - empresa: " + idEmpresa + " - " + anio + "-" + mes + " - cuenta: " + cuenta);
+        if (cuenta == null || cuenta.trim().isEmpty()) {
+            throw new IncomeException("Indique la cuenta (?cuenta=).");
+        }
+        String usuarioValido = usuarioValidacionService.validar(usuario);
+        SaldoContrarioCuenta elegida = null;
+        for (SaldoContrarioCuenta c : saldosContrarios(idEmpresa, anio, mes)) {
+            if (cuenta.trim().equals(c.getCuenta())) {
+                elegida = c;
+                break;
+            }
+        }
+        if (elegida == null) {
+            throw new IncomeException("La cuenta " + cuenta.trim() + " no tiene saldo contrario al cierre de " + anio + "-" + mes + ".");
+        }
+        com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica s = new com.saa.ejb.cnt.service.dto.SolicitudNovedadAutomatica();
+        s.setIdEmpresa(idEmpresa);
+        s.setAnio(anio.intValue());
+        s.setMes(mes.intValue());
+        s.setModulo("CONTABILIDAD");
+        s.setTipo("CONFIRMACION");
+        s.setArea("CONTABILIDAD");
+        s.setTitulo("Saldo contrario de la cuenta " + elegida.getCuenta() + " al " + anio + "-" + mes);
+        s.setTexto("La cuenta " + elegida.getCuenta() + " (" + elegida.getNombre() + ", naturaleza " + elegida.getNaturaleza() + ") cierra con saldo contrario " + elegida.getValorContrario()
+                + " (" + elegida.getTipo() + "). Asiento sugerido (NO grabado): " + elegida.getAsientoSugerido());
+        s.setValor(elegida.getValorContrario());
+        s.setPrefijoCodigo("C52");
+        s.setClaveIdempotencia("C52:" + idEmpresa + ":" + anio + "-" + mes + ":" + elegida.getCuenta());
+        s.setReferenciaManual("cuenta " + elegida.getCuenta() + " del " + anio + "-" + mes);
+        s.setTipoReferencia("OTRO");
+        s.setReferencia("cuenta " + elegida.getCuenta());
+        s.setUsuario(usuarioValido);
+        return novedadAutomaticaService.crear(s);
+    }
 
     @Override
     public List<SaldoContrarioCuenta> saldosContrarios(Long idEmpresa, Long anio, Long mes) throws Throwable {
@@ -319,6 +357,24 @@ public class SaldoContrarioCuentaServiceImpl implements SaldoContrarioCuentaServ
         r.setIdAsiento(asiento.getCodigo());
         r.setMensaje("Asiento " + asiento.getCodigo() + " registrado con fecha " + corte + ".");
         return r;
+    }
+
+    @Override
+    @jakarta.ejb.TransactionAttribute(jakarta.ejb.TransactionAttributeType.REQUIRES_NEW)
+    public ResultadoRegularizacionRedondeos regularizarRedondeosAlMayorizar(Long idEmpresa, Long anio, Long mes, String usuario) {
+        ResultadoRegularizacionRedondeos r = new ResultadoRegularizacionRedondeos();
+        r.setIdEmpresa(idEmpresa);
+        r.setAnio(anio);
+        r.setMes(mes);
+        try {
+            return regularizarRedondeos(idEmpresa, anio, mes, usuario, false);
+        } catch (Throwable e) {
+            r.setAviso("No se regularizaron los redondeos de " + anio + "-" + (mes != null ? String.format("%02d", mes) : "?") + ": "
+                    + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName())
+                    + " El control SALDO_CONTRARIO_CUENTA seguira en ERROR si hay redondeos con saldo acreedor; POST /prdo/regularizarRedondeos.");
+            System.out.println("L-12: " + r.getAviso());
+            return r;
+        }
     }
 
     private static DetalleAsiento linea(DetallePlantilla d, double debe, double haber, String descripcion) {

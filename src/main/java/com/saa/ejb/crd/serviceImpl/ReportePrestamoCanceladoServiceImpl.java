@@ -105,9 +105,11 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
             + (filtro != null ? filtro.getFechaHasta() : null));
         FiltroValido f = validar(filtro);
 
-        List<Object[]> candidatos = dao.candidatos(java.sql.Date.valueOf(f.desde), java.sql.Date.valueOf(f.hasta),
-            f.idProducto, f.idFilial, f.estados);
-        long sinFecha = dao.contarSinFecha(f.idProducto, f.idFilial, f.estados);
+        // UNA consulta de fechas derivadas (antes dos, cada una con las cuatro subconsultas por prestamo): se parte en candidatos del rango y «sin fecha».
+        com.saa.ejb.crd.service.ParticionCancelados particion = com.saa.ejb.crd.service.ParticionCancelados.partir(
+            dao.derivadas(f.idProducto, f.idFilial, f.estados), f.desde, f.hasta);
+        List<Object[]> candidatos = particion.candidatos;
+        long sinFecha = particion.sinFecha;
 
         List<PrestamoCanceladoFila> filas = armarFilas(candidatos);
         if (!f.formas.isEmpty()) {
@@ -287,6 +289,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         Map<Long, Object[]> pagosSinEvento = porPrimeraColumna(dao.detallePagosSinEvento(idsPago));
         Map<Long, Object[]> cobros = porPrimeraColumna(dao.cobrosPorEvento(idsEvento));
         Map<Long, Object[]> acuerdos = porPrimeraColumna(dao.acuerdosPorEvento(idsEvento));
+        Map<Long, Object[]> capitalEvento = porPrimeraColumna(dao.capitalPorEvento(idsEvento));
 
         // Préstamo nuevo: por PRSTPROR (novación/reestructuración) o por la marca D-021 de la precancelación.
         List<Long> idsSustituidos = new ArrayList<>();
@@ -398,7 +401,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
                     advertencias.add("evento de sustitución en un préstamo 3/4");
                 }
                 completarPago(f, estado, id, idDeudor, origenDao, opFinal.get(id), eventos, pagosSinEvento,
-                    cobros, acuerdos, aportes.get(id), nuevosD, advertencias);
+                    cobros, acuerdos, capitalEvento, aportes.get(id), nuevosD, advertencias);
             }
             f.setObservacionReporte(advertencias.isEmpty() ? null : String.join("; ", advertencias));
             filas.add(f);
@@ -417,6 +420,11 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         f.setOrigenFecha(conEvento ? ORIGEN_SUSTITUCION : ORIGEN_CUOTA);
         if (!conEvento) {
             advertencias.add("la fecha sale de las cuotas: sin operación registrada");
+        }
+        com.saa.ejb.crd.service.CapitalOperacionFinal.Resultado capital = com.saa.ejb.crd.service.CapitalOperacionFinal.deOperacion(true, null, null, 0.0);
+        f.setCapitalOperacionFinal(capital.valor);
+        if (capital.nota != null) {
+            advertencias.add(capital.nota);
         }
         Object[] ev = sustEvento != null ? eventos.get(lng(sustEvento[1])) : null;
         if (ev != null) {
@@ -438,7 +446,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
     /** Estados 3/4: la operación final (§4.1) decide la forma, el canal y el origen de la fecha. */
     private void completarPago(PrestamoCanceladoFila f, long estado, Long id, Long idDeudor, String origenDao,
             Object[] op, Map<Long, Object[]> eventos, Map<Long, Object[]> pagosSinEvento,
-            Map<Long, Object[]> cobros, Map<Long, Object[]> acuerdos, List<Object[]> aportesPrestamo,
+            Map<Long, Object[]> cobros, Map<Long, Object[]> acuerdos, Map<Long, Object[]> capitalEvento, List<Object[]> aportesPrestamo,
             Map<Long, Object[]> nuevosD, List<String> advertencias) {
 
         if (op == null) {
@@ -447,6 +455,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
             f.setCanal(CANAL_SIN_DATO);
             f.setOrigenFecha(ORIGEN_CUOTA);
             advertencias.add("la fecha sale de las cuotas: sin operación registrada");
+            advertencias.add("origen del dinero SIN_DATO: sin pagos ni eventos registrados (no hay rastro de cómo se canceló)");
             return;
         }
 
@@ -463,6 +472,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
                 f.setFormaDescripcion(DESCRIPCION_FORMA.get(FORMA_SIN_DETERMINAR));
                 f.setCanal(CANAL_SIN_DATO);
                 f.setOrigenFecha(ORIGEN_EVENTO);
+                advertencias.add("origen del dinero SIN_DATO: el evento de la operación final (código " + codigo + ") no se encontró");
                 return;
             }
             String tipo = str(ev[1]);
@@ -514,6 +524,13 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
                 f.setValorCondonado(r2(num(acuerdo[3])));
             }
             f.setEfectivoOperacionFinal(r2(efectivo));
+            Object[] cap = capitalEvento.get(codigo);
+            com.saa.ejb.crd.service.CapitalOperacionFinal.Resultado capital = com.saa.ejb.crd.service.CapitalOperacionFinal.deOperacion(false,
+                cap != null ? num(cap[1]) : null, cap != null ? num(cap[2]) : null, f.getValorCondonado() != null ? f.getValorCondonado() : 0.0);
+            f.setCapitalOperacionFinal(capital.valor);
+            if (capital.nota != null) {
+                advertencias.add(capital.nota);
+            }
 
             f.setIdCobro(cobro != null ? lng(cobro[1]) : (acuerdo != null ? lng(acuerdo[6]) : null));
             Long asiento = lng(ev[4]);
@@ -559,6 +576,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
             f.setFormaDescripcion(DESCRIPCION_FORMA.get(FORMA_SIN_DETERMINAR));
             f.setCanal(CANAL_SIN_DATO);
             f.setOrigenFecha(ORIGEN_PAGO_CARGA);
+            advertencias.add("origen del dinero SIN_DATO: el pago de la operación final (código " + codigo + ") no se encontró");
             return;
         }
         String tipoPago = str(pg[1]);
@@ -590,17 +608,19 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         f.setUsuarioOperacionFinal(str(pg[4]));
         f.setObservacionOperacionFinal(observacion(str(pg[5])));
         f.setIdCargaArchivo(lng(pg[6]));
+        com.saa.ejb.crd.service.CapitalOperacionFinal.Resultado capital = com.saa.ejb.crd.service.CapitalOperacionFinal.deOperacion(false,
+            pg.length > 9 && pg[9] != null ? num(pg[9]) : null, pg.length > 10 && pg[10] != null ? num(pg[10]) : null, 0.0);
+        f.setCapitalOperacionFinal(capital.valor);
+        if (capital.nota != null) {
+            advertencias.add(capital.nota);
+        }
         f.setIdAsiento(lng(pg[8]));
 
-        String canal;
-        if (migracion) {
-            canal = CANAL_MIGRACION;
-        } else if ("DESCUENTO_NOMINA".equals(tipoPago)) {
-            canal = CANAL_DESCUENTO_ROL_PETRO;
-        } else if (filialCarga != null) {
-            canal = filialCarga == Filiales.ARCH ? CANAL_ARCH : CANAL_DESCUENTO_ROL_PETRO;
-        } else {
-            canal = CANAL_SIN_DATO;
+        com.saa.ejb.crd.service.CanalPagoSinEvento.Resultado clasificado = com.saa.ejb.crd.service.CanalPagoSinEvento.clasificar(tipoPago,
+            lng(pg[6]), filialCarga, Filiales.ARCH, r2(aportes), r2(aportesGarante), r2(Math.max(valor - aportes, 0.0)));
+        String canal = clasificado.canal;
+        if (clasificado.causa != null) {
+            advertencias.add("origen del dinero SIN_DATO: " + clasificado.causa);
         }
         f.setCanal(canal);
     }
@@ -643,6 +663,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         s.setTotalInteresPagado(0.0);
         s.setTotalMoraPagada(0.0);
         s.setTotalCondonado(0.0);
+        s.setTotalCapitalOperacionFinal(0.0);
         return s;
     }
 
@@ -654,6 +675,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         s.setTotalInteresPagado(s.getTotalInteresPagado() + nvl(f.getTotalInteresPagado()));
         s.setTotalMoraPagada(s.getTotalMoraPagada() + nvl(f.getTotalMoraPagada()));
         s.setTotalCondonado(s.getTotalCondonado() + nvl(f.getValorCondonado()));
+        s.setTotalCapitalOperacionFinal(s.getTotalCapitalOperacionFinal() + nvl(f.getCapitalOperacionFinal()));
     }
 
     private static void redondear(ResumenFormaCancelacion s) {
@@ -663,6 +685,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         s.setTotalInteresPagado(r2(s.getTotalInteresPagado()));
         s.setTotalMoraPagada(r2(s.getTotalMoraPagada()));
         s.setTotalCondonado(r2(s.getTotalCondonado()));
+        s.setTotalCapitalOperacionFinal(r2(s.getTotalCapitalOperacionFinal()));
     }
 
     // =====================================================================

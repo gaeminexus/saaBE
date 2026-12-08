@@ -16,6 +16,17 @@ public class SolicitudAnulacionDevolucion {
     /** Id del usuario que anula, para la traza de la anulación de la orden de pago. */
     private Long idUsuario;
 
+    /** A16 (b): fecha contable de los contra-movimientos (yyyy-MM-dd), opcional. Vacia: la fecha de la devolucion original (nunca hoy). Solo con saa.devolucionAporte.fechaContableAnulacion. */
+    private java.time.LocalDate fechaContable;
+
+    public java.time.LocalDate getFechaContable() {
+        return fechaContable;
+    }
+
+    public void setFechaContable(java.time.LocalDate fechaContable) {
+        this.fechaContable = fechaContable;
+    }
+
     public SolicitudAnulacionDevolucion() {
     }
 

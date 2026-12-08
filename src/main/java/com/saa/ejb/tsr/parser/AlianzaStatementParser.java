@@ -73,9 +73,9 @@ public class AlianzaStatementParser extends AbstractExcelStatementParser {
         double monto = valorEfectivo + valorCheque;
 
         DetalleExtractoBancario d = new DetalleExtractoBancario();
-        d.setFechaTransaccion(parseFechaMDY(fechaTexto));
+        d.setFechaTransaccion(parseFechaMDY(fechaTexto, COL_FECHA));
         d.setCodigoMovimiento(tipo);
-        d.setDescripcion(getCellString(row, COL_CONCEPTO));
+        d.setDescripcion(descripcionDeExtracto(getCellString(row, COL_CONCEPTO)));
         d.setDebito(esDebito ? monto : null);
         d.setCredito(esDebito ? null : monto);
         d.setSaldo(getCellMontoUS(row, COL_SALDO));

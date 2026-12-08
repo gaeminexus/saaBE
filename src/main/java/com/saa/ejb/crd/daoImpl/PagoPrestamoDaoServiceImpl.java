@@ -107,7 +107,6 @@ public class PagoPrestamoDaoServiceImpl extends EntityDaoImpl<PagoPrestamo> impl
 	@Override
 	@SuppressWarnings("unchecked")
 	public List<PagoPrestamo> selectVigentesByIdDetallePrestamo(Long codigoDetallePrestamo) {
-		System.out.println("PagoPrestamoDaoService.selectVigentesByIdDetallePrestamo - DetallePrestamo: " + codigoDetallePrestamo);
 
 		try {
 			// anulado IS NULL cubre los pagos históricos anteriores al ALTER de CRD.PGPR
@@ -121,7 +120,6 @@ public class PagoPrestamoDaoServiceImpl extends EntityDaoImpl<PagoPrestamo> impl
 			query.setParameter("codigoDetallePrestamo", codigoDetallePrestamo);
 
 			List<PagoPrestamo> resultados = query.getResultList();
-			System.out.println("  Pagos vigentes encontrados: " + resultados.size());
 
 			return resultados;
 

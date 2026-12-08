@@ -65,7 +65,7 @@ public class AustroStatementParser extends AbstractExcelStatementParser {
 
         DetalleExtractoBancario d = new DetalleExtractoBancario();
         d.setFechaTransaccion(parseFechaISO(fechaTexto));
-        d.setDescripcion(getCellString(row, COL_DESCRIPCION));
+        d.setDescripcion(descripcionDeExtracto(getCellString(row, COL_DESCRIPCION)));
         d.setReferencia(getCellString(row, COL_REFERENCIA));
         d.setDebito(getCellMontoUS(row, COL_DEBITOS));
         d.setCredito(getCellMontoUS(row, COL_CREDITOS));

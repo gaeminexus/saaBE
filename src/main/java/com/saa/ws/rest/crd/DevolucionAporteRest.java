@@ -345,7 +345,7 @@ public class DevolucionAporteRest {
 
         try {
             ResultadoDevolucionAporte resultado = devolucionAporteService.anularDevolucion(
-                idDevolucion, solicitud.getMotivo(), solicitud.getUsuario());
+                idDevolucion, solicitud.getMotivo(), solicitud.getUsuario(), solicitud.getFechaContable());
 
             Map<String, Object> cuerpo = new LinkedHashMap<>();
             cuerpo.put("exito", Boolean.TRUE);

@@ -9,6 +9,12 @@ import jakarta.ejb.Local;
 
 @Local
 public interface AfectacionValoresParticipeCargaDaoService extends EntityDao<AfectacionValoresParticipeCarga> {
+
+    /**
+     * Códigos de los partícipes (PXCA) de una carga que tienen AL MENOS una afectación manual (en alguna de sus novedades), en UNA consulta y sin traer entidades.
+     * Lo usa la aplicación de pagos para no consultar «novedades + afectaciones» partícipe por partícipe cuando casi ninguno tiene. No absorbe errores.
+     */
+    java.util.List<Long> selectParticipesConAfectacionPorCarga(Long codigoCarga) throws Throwable;
     
     /**
      * Busca todas las afectaciones de una novedad específica

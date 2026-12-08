@@ -41,6 +41,14 @@ public class SujetoReportadoG45 implements Serializable {
      */
     public static final String ORIGEN_PENDIENTE = "PENDIENTE";
 
+    /** N-11 (d): propiedad de sistema; apagada por defecto. Encendida, solo HM45 y CONFIRMADO cuentan como ya presentados. */
+    public static final String PROPIEDAD_PENDIENTE_REQUIERE_ACUSE = "saa.rpr.g45PendienteRequiereAcuse";
+
+    /** {@code true} si {@link #PROPIEDAD_PENDIENTE_REQUIERE_ACUSE} está encendida. */
+    public static boolean pendienteRequiereAcuse() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_PENDIENTE_REQUIERE_ACUSE, "false").trim());
+    }
+
     /**
      * C39 (23-nov-2026, regla aprobada por el líder): un sujeto cuenta como ya reportado a la Super solo si está en una G45
      * presentada de verdad (HM45, CONFIRMADO, o EJECUCION de un período anterior). La SEMILLA (sql 336) era un supuesto
@@ -48,6 +56,8 @@ public class SujetoReportadoG45 implements Serializable {
      */
     public boolean cuentaComoReportadoAntesDe(long periodoActual) {
         if (ORIGEN_HM45.equals(origen) || ORIGEN_CONFIRMADO.equals(origen)) return true;
+        // N-11 (d): con la propiedad encendida, un sujeto generado (EJECUCION o PENDIENTE) y nunca confirmado no cuenta como presentado.
+        if (pendienteRequiereAcuse()) return false;
         return (ORIGEN_EJECUCION.equals(origen) || ORIGEN_PENDIENTE.equals(origen)) && periodo != null && periodo < periodoActual;
     }
 

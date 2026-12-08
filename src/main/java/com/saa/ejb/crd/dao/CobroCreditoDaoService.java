@@ -103,6 +103,12 @@ public interface CobroCreditoDaoService extends EntityDao<CobroCredito> {
             Double valor, Long idCobroExcluido) throws Throwable;
 
     /**
+     * L-9: cobros no anulados con referencia '9'/'09' y una linea del MISMO prestamo, de valor igual (±0,005) y con la misma fecha de afectacion, en cualquier cuenta
+     * bancaria; excluye el cobro {@code idCobroExcluido} (nulo = ninguno). Cada fila: {codigo del cobro, estado, codigo de la cuenta bancaria}.
+     */
+    List<Object[]> selectExentosMismoPrestamoValorYAfectacion(Long idPrestamo, Double valorLinea, LocalDate fechaAfectacion, Long idCobroExcluido) throws Throwable;
+
+    /**
      * C45 (DS-01) — eventos VIGENTES del préstamo con la misma fecha (día) y valor (± medio
      * centavo) que NO están enlazados a ninguna línea de cobro ({@code CRD.DCBC.EVPRCDGO}): un
      * pago ya aplicado por otro camino (pago manual directo) que el cobro volvería a aplicar

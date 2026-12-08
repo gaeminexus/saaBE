@@ -105,6 +105,97 @@ public final class ModoCorteCartera {
             + "      AND NVL(cz.PGPRANUL,0) = 0 AND LEAST(cz.PGPRFCHA, NVL(cz.PGPRFCRG, cz.PGPRFCHA)) >= :corteSig)) ";
 
     /**
+     * L-23c: propiedad {@code saa.cartera.reversoCobroSaldoALaFecha}, <b>apagada por defecto</b> (apagada, los cuatro reversos de provision leen el saldo igual que siempre, byte a byte).
+     * Encendida, el saldo provisionado que acota el reverso de un cobro, de una condonacion, de un cobro por prestamo o de un cobro tardio se lee a la FECHA CONTABLE del movimiento que
+     * se escribe ({@code MVICFCCT}), con {@code selectSaldoProvisionadoPorCuotas(ids, fecha)}: un reverso con fecha de julio ya no se acota contra una constitucion de agosto, que dejaba
+     * la provision de la cuota al 31-jul NEGATIVA. <b>No corrige lo ya escrito</b>: las filas negativas existentes se ajustan aparte (A1, tipo 14, o un UPDATE aprobado). Se enciende solo
+     * cuando el cuadre confirme la causa con el SELECT de movimientos de mora por cuota.
+     */
+    public static final String PROPIEDAD_REVERSO_COBRO_SALDO_A_LA_FECHA = "saa.cartera.reversoCobroSaldoALaFecha";
+
+    /** L-23c: ¿el saldo que acota los reversos de provision se lee a la fecha contable del movimiento? Apagada por defecto. */
+    public static boolean reversoCobroSaldoALaFechaActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_REVERSO_COBRO_SALDO_A_LA_FECHA, "false").trim());
+    }
+
+    // ------------------------------------------------------------------------
+    // C49e — el ④ lee el estado de la cuota AL CORTE, no el de hoy
+    // ------------------------------------------------------------------------
+
+    /**
+     * C49e: propiedad {@code saa.cartera.devengoEstadoCuotaAlCorte}, <b>apagada por defecto</b> (apagada, el ④ y el ④b son byte a byte los de siempre).
+     *
+     * <p>Encendida, el ④ y el ④b (las cuatro consultas por cuota y por tipo de {@code CierreCarteraDaoServiceImpl}) tratan una cuota como cancelada anticipada
+     * solo si LO ESTABA al corte: {@code DTPRESTD = 7 AND DTPRFCPG IS NOT NULL AND DTPRFCPG < :corteSig}. Una 7 con fecha posterior al corte (la dejó un acuerdo de
+     * condonación de producción posterior al mes), o sin fecha, estaba viva: devenga su interés completo menos lo cobrado antes del ancla. Y el préstamo
+     * ({@link #canceladoTerminadoDevengoSql()}) no se da por terminado al corte si tiene alguna cuota 7 con fecha posterior al corte o sin fecha. Es la misma regla que
+     * el objetivo del control ({@code pendiente(corte)}: {@code NOT (estado IN (4,7) AND NVL(DTPRFCPG, corteSig) < corteSig)}).</p>
+     *
+     * <p>⛔ <b>Para el pase:</b> los meses ya cerrados tienen D206 asentados que compensaron este defecto. La propiedad se enciende SOLO para cierres nuevos; encenderla
+     * y reprocesar un mes ya cerrado movería su ④ y dejaría ese D206 de más. {@code universo(corte)}, las bandas y la provisión NO cambian (siguen con
+     * {@link #CANCELADO_TERMINADO_AL_CORTE_SQL}).</p>
+     */
+    public static final String PROPIEDAD_DEVENGO_ESTADO_CUOTA_AL_CORTE = "saa.cartera.devengoEstadoCuotaAlCorte";
+
+    /** C49e: ¿el ④/④b leen el estado de la cuota al corte? Apagada por defecto. */
+    public static boolean devengoEstadoCuotaAlCorteActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_DEVENGO_ESTADO_CUOTA_AL_CORTE, "false").trim());
+    }
+
+    /** C49e: condición SQL (alias {@code d} sobre {@code CRD.DTPR}) de la cuota cancelada anticipada del ④/④b según la propiedad. Apagada: exactamente la de siempre. */
+    public static String cuotaCanceladaDevengoSql() {
+        return cuotaCanceladaDevengoSql(devengoEstadoCuotaAlCorteActivo());
+    }
+
+    public static String cuotaCanceladaDevengoSql(boolean alCorte) {
+        if (!alCorte) {
+            return "NVL(d.DTPRESTD,0) = " + EstadoCuotaPrestamo.CANCELADA_ANTICIPADA;
+        }
+        return "(NVL(d.DTPRESTD,0) = " + EstadoCuotaPrestamo.CANCELADA_ANTICIPADA + " AND d.DTPRFCPG IS NOT NULL AND d.DTPRFCPG < :corteSig)";
+    }
+
+    /**
+     * C49e: variante de {@link #CANCELADO_TERMINADO_AL_CORTE_SQL} solo para el ④/④b: además de las cuotas PAGADA con fecha {@code >= corte}, una cuota 7 con
+     * {@code DTPRFCPG >= :corteSig} o sin fecha prueba que el préstamo seguía vivo al corte. Apagada la propiedad, es la constante de siempre.
+     */
+    public static String canceladoTerminadoDevengoSql() {
+        return canceladoTerminadoDevengoSql(devengoEstadoCuotaAlCorteActivo());
+    }
+
+    public static String canceladoTerminadoDevengoSql(boolean alCorte) {
+        if (!alCorte) {
+            return CANCELADO_TERMINADO_AL_CORTE_SQL;
+        }
+        String base = CANCELADO_TERMINADO_AL_CORTE_SQL;
+        String cuerpo = base.substring(0, base.lastIndexOf("))"));
+        return cuerpo + ")"
+                + " AND NOT EXISTS (SELECT 1 FROM CRD.DTPR cw WHERE cw.PRSTCDGO = p.PRSTCDGO"
+                + "      AND cw.DTPRESTD = " + EstadoCuotaPrestamo.CANCELADA_ANTICIPADA + " AND (cw.DTPRFCPG IS NULL OR cw.DTPRFCPG >= :corteSig))) ";
+    }
+
+    /** C49e (misma regla en Java, para las pruebas): ¿la cuota estaba cancelada anticipada AL CORTE (corteSig = corte + 1)? */
+    public static boolean cuotaCanceladaAlCorte(Long estado, LocalDate fechaPago, LocalDate corteSig, boolean alCorte) {
+        if (estado == null || estado.longValue() != EstadoCuotaPrestamo.CANCELADA_ANTICIPADA) {
+            return false;
+        }
+        return !alCorte || (fechaPago != null && fechaPago.isBefore(corteSig));
+    }
+
+    /**
+     * C49e (misma regla en Java, para las pruebas): ¿esta cuota prueba que el préstamo seguía vivo al corte? Una PAGADA con fecha {@code >= corte} (como siempre) o,
+     * con la propiedad encendida, una 7 sin fecha o con fecha {@code >= corteSig}.
+     */
+    public static boolean cuotaPruebaVivoAlCorte(Long estado, LocalDate fechaPago, LocalDate corteSig, boolean alCorte) {
+        if (estado == null) {
+            return false;
+        }
+        if (estado.longValue() == EstadoCuotaPrestamo.PAGADA) {
+            return fechaPago != null && !fechaPago.isBefore(corteSig.minusDays(1));
+        }
+        return alCorte && estado.longValue() == EstadoCuotaPrestamo.CANCELADA_ANTICIPADA && (fechaPago == null || !fechaPago.isBefore(corteSig));
+    }
+
+    /**
      * C23: préstamo cancelado que sigue en el universo al corte porque le quedan cuotas en mora,
      * parciales o pendientes (ver {@link #CANCELADO_TERMINADO_AL_CORTE_SQL}). Mismo alias.
      */
@@ -435,6 +526,27 @@ public final class ModoCorteCartera {
      * cierre calcula el control y registra la excepción, pero no asienta ni toca el libro.
      */
     public static final String PROPIEDAD_AJUSTE_ULTIMO_RECURSO = "saa.cartera.ajusteUltimoRecurso";
+
+    /**
+     * C49b (contador, 28-nov): propiedad que alinea la fecha del cobro del ④ y el ④b por cuota a la de la plantilla de conciliación 1.4.02 del cuadre (C27b), que usa {@code PGPRFCHA}. Apagada por
+     * defecto: el ④ y el ④b siguen con {@code LEAST(PGPRFCHA, PGPRFCRG)} (C33). Solo toca esas dos lecturas; la prelación, el control del cierre, la G48 y las demás lecturas al corte ya usan {@code PGPRFCHA}.
+     */
+    public static final String PROPIEDAD_OBJETIVO_1402_PLANTILLA = "saa.cartera.objetivo1402Plantilla";
+
+    /** C49b: ¿la fecha del cobro del ④/④b es la de la plantilla del cuadre ({@code PGPRFCHA})? */
+    public static boolean objetivo1402PlantillaActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_OBJETIVO_1402_PLANTILLA, "false").trim());
+    }
+
+    /** C49b: la expresión SQL de la fecha del cobro del ④/④b por cuota (alias de columnas sin prefijo, sobre {@code CRD.PGPR}). */
+    public static String fechaCobroSqlDevengo(boolean plantilla) {
+        return plantilla ? "PGPRFCHA" : "LEAST(PGPRFCHA, NVL(PGPRFCRG, PGPRFCHA))";
+    }
+
+    /** C49b: igual que {@link #fechaCobroSqlDevengo(boolean)} según la propiedad. */
+    public static String fechaCobroSqlDevengo() {
+        return fechaCobroSqlDevengo(objetivo1402PlantillaActivo());
+    }
 
     /** Lote 22: ¿está encendido el bloqueo de /prdo/cerrar por el control de la provisión? */
     public static boolean bloqueoCierreProvisionActivo() {

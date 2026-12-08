@@ -62,4 +62,41 @@ public interface NivelAprobacionService {
      * @return cuántas invalidó
      */
     int invalidarAprobaciones(Long idPrestamo, String motivo) throws Throwable;
+
+    // ------------------------------------------------------------------ solicitudes (DISENO-MODULO-SOLICITUDES.md §4.3)
+
+    /**
+     * Igual que {@link #registrarAprobacion} pero sobre una SOLICITUD: la decisión queda en APPR por {@code SLPRCDGO}, con el
+     * número y la fecha del acta (obligatorios). No lanza por configuración de niveles ausente: sin reglas activas devuelve
+     * {@code conNiveles = false} y la solicitud se aprueba en un paso.
+     */
+    com.saa.ejb.crd.service.dto.ResultadoNivelAprobacion registrarAprobacionSolicitud(
+            com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario, String usuario,
+            String observacion, String numeroActa, java.time.LocalDate fechaActa) throws Throwable;
+
+    /** La negación de un nivel sobre una solicitud (con su acta). Con niveles, el usuario tiene que ser de alguno. */
+    void registrarRechazoSolicitud(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario,
+            String usuario, String observacion, String numeroActa, java.time.LocalDate fechaActa) throws Throwable;
+
+    /** Invalida las aprobaciones vigentes de la solicitud (devolución o cambio de datos). */
+    int invalidarAprobacionesSolicitud(Long idSolicitud, String motivo) throws Throwable;
+
+    /**
+     * Con {@code saa.crd.comitePorMarca}: si la solicitud ya tiene aprobaciones vigentes de una regla y su marca de comite (p. ej. una excepcion de capacidad registrada despues)
+     * la manda a otra regla, invalida esas aprobaciones («CAMBIO_RUTA_COMITE») para que arranque la regla de comite. Devuelve cuantas invalido (0 si nada cambia o la propiedad esta apagada).
+     * Lanza si debe ir a comite y no hay regla de comite aplicable.
+     */
+    int reenrutarPorComite(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo) throws Throwable;
+
+    /** La regla, sus niveles y quién puede aprobar ahora, para la bandeja de la solicitud. */
+    com.saa.ejb.crd.service.dto.EstadoAprobacionPrestamo estadoAprobacionSolicitud(
+            com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario) throws Throwable;
+
+    /** {@code true} si el usuario pertenece a un nivel cuyo nombre es «Comité» en la regla de la solicitud (quien puede exceptuar la capacidad). */
+    boolean usuarioEsDeNivelComite(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario)
+            throws Throwable;
+
+    /** {@code true} si el usuario pertenece a algún nivel de la regla de la solicitud (para devolver). Sin niveles configurados, {@code true}. */
+    boolean usuarioEsDeAlgunNivel(com.saa.model.crd.SolicitudPrestamo solicitud, Long idTipoPrestamo, Long idUsuario)
+            throws Throwable;
 }

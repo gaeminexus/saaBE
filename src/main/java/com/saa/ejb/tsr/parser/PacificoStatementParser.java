@@ -112,8 +112,8 @@ public class PacificoStatementParser extends AbstractExcelStatementParser {
                     + getCellString(row, COL_BANCO_ORDENANTE);
         }
 
-        LocalDate fechaContable = parseFechaDMY(fechaContableTexto);
-        LocalDate fechaReal = fechaRealSoloFecha.isBlank() ? null : parseFechaDMY(fechaRealSoloFecha);
+        LocalDate fechaContable = parseFechaDMY(fechaContableTexto, COL_FECHA_CONTABLE);
+        LocalDate fechaReal = fechaRealSoloFecha.isBlank() ? null : parseFechaDMY(fechaRealSoloFecha, COL_FECHA_REAL);
         // La conciliacion va por fecha contable (ver el javadoc de la clase) -- la fecha real
         // no se pierde, se anexa a la descripcion, y solo cuando difiere de la contable para
         // no ensuciar la mayoria de filas donde son iguales.
@@ -125,7 +125,7 @@ public class PacificoStatementParser extends AbstractExcelStatementParser {
         d.setFechaTransaccion(fechaContable);
         d.setFechaContable(fechaContable);
         d.setCodigoMovimiento(tipoMov);
-        d.setDescripcion(descripcion);
+        d.setDescripcion(descripcionDeExtracto(descripcion));
         d.setReferencia(referencia);
         d.setDebito(esDebito ? valor : null);
         d.setCredito(esDebito ? null : valor);

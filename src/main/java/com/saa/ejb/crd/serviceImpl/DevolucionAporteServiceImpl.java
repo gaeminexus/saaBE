@@ -129,6 +129,9 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
     private SaldoAporteService saldoAporteService;
 
     @EJB
+    private com.saa.ejb.crd.dao.PrestamoDaoService prestamoDaoService;
+
+    @EJB
     private com.saa.ejb.crd.service.ConfiguracionContabilidadService configuracionContabilidadService;
 
     @EJB
@@ -980,7 +983,49 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
                 + beneficiario.getCodigo() + " (" + beneficiario.getNombre() + ") por $" + totalBeneficiario);
         }
 
+        // Control de cierre del fallecido (saa.crd.accionFallecimiento, apagada): avisa lo que queda sin devolver.
+        if (com.saa.ejb.crd.service.ReglaFallecimiento.activa()) {
+            List<String> avisos = avisosDeCierreDelFallecido(entidad.getCodigo());
+            if (!avisos.isEmpty()) {
+                for (ResultadoDevolucionBeneficiario r : resultados) {
+                    r.setAdvertencias(new ArrayList<String>(avisos));
+                }
+            }
+        }
         return resultados;
+    }
+
+    /**
+     * §1.5 de DISENO-FALLECIMIENTO-PARTICIPE: al cerrar la devolución no puede quedar saldo en el valor por entregar (tipo 27) ni en su
+     * cuenta individual, salvo los rendimientos retenidos; y avisa si le quedan préstamos vivos (desgravamen sin aplicar). ADVIERTE y
+     * no rechaza: la devolución se registra por detalle y puede hacerse en pasos.
+     */
+    private List<String> avisosDeCierreDelFallecido(Long idEntidad) throws Throwable {
+        List<String> avisos = new ArrayList<String>();
+        List<double[]> pares = new ArrayList<double[]>();
+        for (com.saa.ejb.crd.service.dto.SaldoTipoAporte saldo : saldoAporteService.saldosPorEntidad(idEntidad)) {
+            if (saldo.getIdTipoAporte() != null && saldo.getSaldo() != null) {
+                pares.add(new double[] { saldo.getIdTipoAporte(), saldo.getSaldo() });
+            }
+        }
+        String resto = com.saa.ejb.crd.service.ReglaFallecimiento.saldoSinDevolver(pares, TOLERANCIA);
+        if (resto != null) {
+            avisos.add("Después de esta devolución quedan saldos sin devolver en la cuenta del fallecido (" + resto
+                + "); solo los rendimientos retenidos pueden quedarse.");
+        }
+        List<com.saa.model.crd.Prestamo> prestamos = prestamoDaoService.selectByEntidad(idEntidad);
+        int vivos = 0;
+        if (prestamos != null) {
+            for (com.saa.model.crd.Prestamo p : prestamos) {
+                if (p.getIdEstado() != null && com.saa.rubros.EstadoPrestamo.esVivo(p.getIdEstado())) {
+                    vivos++;
+                }
+            }
+        }
+        if (vivos > 0) {
+            avisos.add("El fallecido tiene " + vivos + " préstamo(s) vivo(s) sin cancelar: aplique el desgravamen; el faltante puede tener que salir de sus aportes.");
+        }
+        return avisos;
     }
 
     // ========================================================================
@@ -1156,6 +1201,13 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public ResultadoDevolucionAporte anularDevolucion(Long idDevolucion, String motivo,
             String usuario) throws Throwable {
+        return anularDevolucion(idDevolucion, motivo, usuario, null);
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public ResultadoDevolucionAporte anularDevolucion(Long idDevolucion, String motivo,
+            String usuario, LocalDate fechaContable) throws Throwable {
 
         System.out.println("DevolucionAporteService.anularDevolucion - Devolucion: " + idDevolucion
             + " - Usuario: " + usuario);
@@ -1234,10 +1286,12 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
             // anulada con su orden en 0 dejaba la orden viva y aprobable/pagable.
             if (estadoPago == EstadoPagoProgramado.POR_APROBAR
                     || estadoPago == EstadoPagoProgramado.REGISTRADO) {
+                // anularPago exige el usuario (U-3). Se resuelve fuera del try: un usuario inexistente no es ERROR_ORDEN_PAGO.
+                Long idUsuario = usuarioValidacionService.idPorNombre(usuario);
                 try {
                     pagoProgramadoService.anularPago(ordenActual.getId(),
                         "Anulación de la devolución de aportes " + idDevolucion + ": "
-                            + motivo.trim(), null);
+                            + motivo.trim(), idUsuario);
                 } catch (Throwable e) {
                     throw new IncomeException(ERR_ERROR_ORDEN_PAGO + ": no se pudo anular la "
                         + "orden de pago " + ordenActual.getId() + " en Cuentas por Pagar. "
@@ -1248,7 +1302,10 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
         }
 
         // Contra-movimientos: el saldo del partícipe vuelve a su valor previo.
-        generarContraMovimientos(devolucion, "Devolución anulada", usuario);
+        // A16 (b) (P3-e1): con saa.devolucionAporte.fechaContableAnulacion (apagada) el contra-movimiento lleva la fecha contable (la del cuerpo o la de la devolucion), nunca hoy.
+        LocalDateTime fechaAplicacion = com.saa.ejb.crd.service.ReglaFechaAnulacionDevolucion.fechaAplicacion(
+            com.saa.ejb.crd.service.ReglaFechaAnulacionDevolucion.activa(), fechaContable, devolucion.getFecha(), LocalDate.now());
+        generarContraMovimientos(devolucion, "Devolución anulada", usuario, fechaAplicacion);
 
         devolucion.setEstado(Long.valueOf(EstadoDevolucionAporte.ANULADA));
         devolucion.setUsuarioAnulacion(usuario.trim());
@@ -1821,7 +1878,7 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
      * @param usuario    : Quien dispara el reverso — el usuario que anula la devolución
      * @throws Throwable : Excepcion
      */
-    private void generarContraMovimientos(DevolucionAporte devolucion, String causa, String usuario)
+    private void generarContraMovimientos(DevolucionAporte devolucion, String causa, String usuario, LocalDateTime fechaAplicacion)
             throws Throwable {
 
         List<DetalleDevolucionAporte> detalles =
@@ -1870,7 +1927,7 @@ public class DevolucionAporteServiceImpl implements DevolucionAporteService {
             reverso.setSaldo(0.0);
             reverso.setEstado((long) EstadoCuotaPrestamo.PAGADA);
             reverso.setIdAsoprep(null);
-            reverso.setFechaTransaccion(ahora);
+            reverso.setFechaTransaccion(fechaAplicacion != null ? fechaAplicacion : ahora);
             reverso.setPeriodoDevengo(periodoReverso);
             reverso.setTipoMovimiento((long) CrdTipoMovimientoAporte.REVERSO);
             reverso.setGlosa(glosa);

@@ -395,6 +395,7 @@ public class AporteRest {
     public Response put(Aporte registro) {
         System.out.println("LLEGA AL SERVICIO PUT - APORTE");
         try {
+            conservarEstado(registro);
             Aporte resultado = aporteService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
@@ -417,6 +418,7 @@ public class AporteRest {
     public Response post(Aporte registro) {
         System.out.println("LLEGA AL SERVICIO POST - APORTE");
         try {
+            conservarEstado(registro);
             Aporte resultado = aporteService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
@@ -663,4 +665,38 @@ public class AporteRest {
         }
     }
 
+    @jakarta.ejb.EJB
+    private com.saa.ejb.crd.service.RecuperoPagoIndebidoService recuperoPagoIndebidoService;
+
+    /**
+     * N-6b (D-251): POST /aprt/recuperarPagoIndebido — recupero de pagos duplicados o sin sustento a partícipes: se debita de la cuenta individual (cesantía personal primero, jubilación personal
+     * si no alcanza) con aporte NEGATIVO y asiento. Cuerpo {@code SolicitudRecuperoPagoIndebido}: idEmpresa, idEntidad, valor, fecha, motivo, usuario, referencia, simular (por defecto true) y,
+     * opcional, alternoPlantillaContrapartida/auxContrapartida (por defecto la plantilla 40, papel 3: cuentas por regularizar). Idempotente por (partícipe, referencia).
+     */
+    @POST
+    @Path("/recuperarPagoIndebido")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response recuperarPagoIndebido(com.saa.ejb.crd.service.dto.SolicitudRecuperoPagoIndebido solicitud) {
+        System.out.println("LLEGA AL SERVICIO RECUPERAR PAGO INDEBIDO - Entidad: " + (solicitud != null ? solicitud.getIdEntidad() : null));
+        try {
+            return Response.ok(recuperoPagoIndebidoService.recuperar(solicitud), MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST).entity("No se puede recuperar sin un usuario válido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(e instanceof com.saa.basico.util.IncomeException ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al recuperar el pago indebido: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** saa.crd.estadoSoloPorAcciones (apagada): con el aporte ya existente, el estado del cuerpo (APRTESTD) se ignora. */
+    private void conservarEstado(Aporte registro) throws Throwable {
+        if (registro == null || registro.getCodigo() == null || !com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
+            return;
+        }
+        Aporte guardado = aporteDaoService.find(new Aporte(), registro.getCodigo());
+        boolean existe = guardado != null;
+        registro.setEstado(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "APRT", registro.getCodigo(), "estado", registro.getEstado(),
+            existe ? guardado.getEstado() : null));
+    }
 }

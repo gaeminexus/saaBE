@@ -31,6 +31,10 @@ public class DetalleAsientoRest {
     @EJB
     private DetalleAsientoService detalleAsientoService;
 
+    /** N-8 (b1): la cuenta completa (con su naturaleza) cuando el cuerpo trae solo su codigo. */
+    @EJB
+    private com.saa.ejb.cnt.service.PlanCuentaService planCuentaService;
+
     @Context
     private UriInfo context;
 
@@ -74,12 +78,39 @@ public class DetalleAsientoRest {
         }
     }
 
+    /**
+     * N-8 (b1): con {@code saa.cxp.centroCostoObligatorio} encendida, una linea cuya cuenta maneja centro de costo
+     * ({@code naturalezaCuenta.manejaCentroCosto = 1}) no se graba sin centro: 400 {@code CENTRO_COSTO_OBLIGATORIO}. Es el asiento manual; los
+     * asientos automaticos no pasan por aqui (los arma el embudo con el contexto). Apagada la propiedad, no hace nada.
+     *
+     * @return la respuesta 400, o {@code null} si la linea puede grabarse
+     */
+    private Response rechazaSinCentro(DetalleAsiento linea) throws Throwable {
+        if (!com.saa.ejb.cnt.util.CentroCostoObligatorio.activo() || linea == null || linea.getCentroCosto() != null) {
+            return null;
+        }
+        com.saa.model.cnt.PlanCuenta cuenta = linea.getPlanCuenta();
+        if (cuenta != null && cuenta.getNaturalezaCuenta() == null && cuenta.getCodigo() != null) {
+            cuenta = planCuentaService.selectById(cuenta.getCodigo());
+        }
+        if (!com.saa.ejb.cnt.util.ContextoCentroCosto.manejaCentro(cuenta)) {
+            return null;
+        }
+        return Response.status(Response.Status.BAD_REQUEST)
+                .entity(com.saa.ejb.cnt.util.CentroCostoException.mensajeObligatorio("asiento manual", 1))
+                .type(MediaType.APPLICATION_JSON).build();
+    }
+
     @PUT
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
     public Response put(DetalleAsiento registro) {
         System.out.println("LLEGA AL SERVICIO PUT - DETALLE_ASIENTO");
         try {
+            Response sinCentro = rechazaSinCentro(registro);
+            if (sinCentro != null) {
+                return sinCentro;
+            }
             DetalleAsiento resultado = detalleAsientoService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
@@ -93,6 +124,10 @@ public class DetalleAsientoRest {
     public Response post(DetalleAsiento registro) {
         System.out.println("LLEGA AL SERVICIO POST - DETALLE_ASIENTO");
         try {
+            Response sinCentro = rechazaSinCentro(registro);
+            if (sinCentro != null) {
+                return sinCentro;
+            }
             DetalleAsiento resultado = detalleAsientoService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {

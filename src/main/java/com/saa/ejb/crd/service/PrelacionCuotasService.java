@@ -44,7 +44,15 @@ public interface PrelacionCuotasService {
     ResultadoReimputacion reimputarPagosEnOrden(Long idPrestamo, LocalDate fecha, String usuario, Long idEmpresa,
             boolean simular) throws Throwable;
 
-    /** Igual que el anterior, en su propia transacción (para el lote). */
+    /**
+     * Cobro retroactivo (solo con {@code saa.cartera.reimputarEnOrden=si}): vuelve a aplicar en orden de FECHA los pagos desde la
+     * primera cuota con un pago posterior a {@code fechaRetroactiva}, aunque no haya prelacion rota. Mismas validaciones y mismo
+     * asiento de reclasificacion que la re-imputacion; si dejaria el prestamo roto, marca la transaccion para deshacer.
+     */
+    ResultadoReimputacion reimputarPorOrdenDeFecha(Long idPrestamo, LocalDate fechaRetroactiva, String usuario, Long idEmpresa)
+            throws Throwable;
+
+    /** Igual que {@link #reimputarPagosEnOrden(Long, LocalDate, String, Long, boolean)}, en su propia transacción (para el lote). */
     ResultadoReimputacion reimputarPagosEnOrdenNuevaTransaccion(Long idPrestamo, LocalDate fecha, String usuario,
             Long idEmpresa, boolean simular) throws Throwable;
 
@@ -73,12 +81,10 @@ public interface PrelacionCuotasService {
      */
     List<ResultadoReimputacion> reimputarAlCorte(LocalDate corte, String usuario, Long idEmpresa, boolean simular)
             throws Throwable;
+
     /**
-     * Asiento de RECLASIFICACION de una corrida de re-imputacion C33 (uno por corrida, por plantilla): la re-imputacion cambia el reparto por componente (capital,
-     * interes, mora, seguros) sin cambiar el total y la contabilidad conserva el reparto viejo. Toma los pagos anulados por la corrida (motivo C33-REIMPUTADO, anulados
-     * desde {@code diaCorrida}) y sus copias vigentes, arma las lineas de Haber de cada conjunto con la plantilla de aplicacion de cobro (por tipo de prestamo y banda
-     * de capital: nunca una cuenta en el codigo) y asienta la DIFERENCIA por cuenta (neto > 0 al Haber, neto < 0 al Debe). Con {@code simular} no graba.
-     * Devuelve {simulacion, anulados, nuevos, lineas, totalDebe, totalHaber, asiento, mensaje, detalle}. NO es idempotente: no repetir.
+     * N-3: anula (o reversa, si su periodo esta cerrado o mayorizado) los asientos de reclasificacion de las re-imputaciones de un prestamo (observacion
+     * {@code N3 RECLASIFICACION REIMPUTACION PRST <id> PGPR ...}). Se llama cuando se reversa la re-imputacion; no deshace los pagos. Devuelve los asientos tratados.
      */
-    java.util.Map<String, Object> reclasificarCorrida(LocalDate diaCorrida, LocalDate fechaAsiento, String usuario, Long idEmpresa, boolean simular) throws Throwable;
+    List<Long> reversarReclasificacion(Long idPrestamo, Long idEmpresa, String usuario, String motivo) throws Throwable;
 }

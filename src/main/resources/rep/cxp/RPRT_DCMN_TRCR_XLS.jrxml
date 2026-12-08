@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Documentos por proveedor, version plana para Excel: una fila por movimiento; los totales del documento solo en su primera fila. Sin query (coleccion). -->
+<jasperReport name="RPRT_DCMN_TRCR_XLS" language="java" pageWidth="2190" pageHeight="595" columnWidth="2190" leftMargin="0" rightMargin="0" topMargin="0" bottomMargin="0" whenNoDataType="AllSectionsNoDetail" ignorePagination="true" uuid="86831ce0-22f4-4dff-bc36-c8e0ce3a5555">
+	<property name="net.sf.jasperreports.export.xls.remove.empty.space.between.rows" value="true"/>
+	<property name="net.sf.jasperreports.export.xls.white.page.background" value="false"/>
+	<property name="net.sf.jasperreports.print.keep.full.text" value="true"/>
+	<parameter name="P_EMPRESA" class="java.lang.String"/>
+	<parameter name="P_RANGO" class="java.lang.String"/>
+	<parameter name="P_SALDOS_AL" class="java.lang.String"/>
+	<parameter name="P_USUARIO" class="java.lang.String"/>
+	<parameter name="P_FECHA_GENERACION" class="java.lang.String"/>
+	<field name="identificacion" class="java.lang.String"/>
+	<field name="tercero" class="java.lang.String"/>
+	<field name="claveDocumento" class="java.lang.String"/>
+	<field name="tipo" class="java.lang.String"/>
+	<field name="numero" class="java.lang.String"/>
+	<field name="fecha" class="java.lang.String"/>
+	<field name="asientoEmision" class="java.lang.String"/>
+	<field name="marca" class="java.lang.String"/>
+	<field name="movTipo" class="java.lang.String"/>
+	<field name="movFecha" class="java.lang.String"/>
+	<field name="movForma" class="java.lang.String"/>
+	<field name="movReferencia" class="java.lang.String"/>
+	<field name="movAsiento" class="java.lang.String"/>
+	<field name="total" class="java.lang.Double"/>
+	<field name="iva" class="java.lang.Double"/>
+	<field name="retRenta" class="java.lang.Double"/>
+	<field name="retIva" class="java.lang.Double"/>
+	<field name="notaCredito" class="java.lang.Double"/>
+	<field name="notaDebito" class="java.lang.Double"/>
+	<field name="anticipo" class="java.lang.Double"/>
+	<field name="pagado" class="java.lang.Double"/>
+	<field name="saldo" class="java.lang.Double"/>
+	<field name="movValor" class="java.lang.Double"/>
+	<field name="sinAplicar" class="java.lang.Double"/>
+	<field name="seccion" class="java.lang.Integer"/>
+	<field name="idTercero" class="java.lang.Long"/>
+	<field name="primera" class="java.lang.Boolean"/>
+	<field name="descuadre" class="java.lang.Integer"/>
+	<columnHeader height="14">
+		<element kind="staticText" uuid="4cdedb6f-25e8-432d-81d5-8e6def7eff8d" x="0" y="0" width="170" height="14" fontSize="8.0" bold="true"><text><![CDATA[Proveedor]]></text></element>
+		<element kind="staticText" uuid="be2962d2-9a90-4bf9-a4be-ca6a7b74b31a" x="170" y="0" width="90" height="14" fontSize="8.0" bold="true"><text><![CDATA[Identificación]]></text></element>
+		<element kind="staticText" uuid="b73baed6-9b13-4b9d-95d3-0c9a5b08dcda" x="260" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Sección]]></text></element>
+		<element kind="staticText" uuid="0c3bdd46-1c00-4b86-9b40-643124fd692c" x="330" y="0" width="80" height="14" fontSize="8.0" bold="true"><text><![CDATA[Tipo]]></text></element>
+		<element kind="staticText" uuid="ab293007-788f-40ef-a7f9-84265cff59b5" x="410" y="0" width="100" height="14" fontSize="8.0" bold="true"><text><![CDATA[Número]]></text></element>
+		<element kind="staticText" uuid="3f9fe82c-cbd8-424e-9953-1bf9d5913c73" x="510" y="0" width="60" height="14" fontSize="8.0" bold="true"><text><![CDATA[Fecha]]></text></element>
+		<element kind="staticText" uuid="846ba086-4bdd-4108-8710-f752f2e91534" x="570" y="0" width="130" height="14" fontSize="8.0" bold="true"><text><![CDATA[Asiento de emisión]]></text></element>
+		<element kind="staticText" uuid="7afb1be8-1211-4769-8c85-879b0c199ad2" x="700" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Total]]></text></element>
+		<element kind="staticText" uuid="28f8cd26-9eb0-475a-9861-17b0f5fc177c" x="770" y="0" width="60" height="14" fontSize="8.0" bold="true"><text><![CDATA[IVA]]></text></element>
+		<element kind="staticText" uuid="a27b5f45-4372-4f14-bb12-085df94513f8" x="830" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Retención renta]]></text></element>
+		<element kind="staticText" uuid="eb1ce99d-6d3c-459c-9dac-458825d4f273" x="900" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Retención IVA]]></text></element>
+		<element kind="staticText" uuid="b364f90c-7dbc-4ca8-ae8c-7ded8a3d180f" x="970" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Nota de crédito]]></text></element>
+		<element kind="staticText" uuid="cafd6abd-34ed-410d-b2ed-8ed2a673f66c" x="1040" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Nota de débito]]></text></element>
+		<element kind="staticText" uuid="3fd426e8-7d7c-4048-a904-9c40c2ae605a" x="1110" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Anticipo]]></text></element>
+		<element kind="staticText" uuid="6a9b3866-f774-467f-bd4e-bcba73f440b0" x="1180" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Pagado]]></text></element>
+		<element kind="staticText" uuid="f5e796b7-8fdd-473f-ba38-8c43fa595e45" x="1250" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Saldo]]></text></element>
+		<element kind="staticText" uuid="01223d2a-71b5-4e9e-ae95-c6dd522cc096" x="1320" y="0" width="60" height="14" fontSize="8.0" bold="true"><text><![CDATA[Estado no cuadra]]></text></element>
+		<element kind="staticText" uuid="9b48a9ea-f7e3-40b5-9b36-2c091a69224e" x="1380" y="0" width="90" height="14" fontSize="8.0" bold="true"><text><![CDATA[Movimiento]]></text></element>
+		<element kind="staticText" uuid="9e926088-1003-4a4a-81dc-d92a24fab321" x="1470" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Fecha movimiento]]></text></element>
+		<element kind="staticText" uuid="4b6a37aa-48be-4135-9d37-a4b3ec9d8516" x="1540" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Valor movimiento]]></text></element>
+		<element kind="staticText" uuid="8fd76d48-015d-47cd-88e9-a849f4ef0924" x="1610" y="0" width="90" height="14" fontSize="8.0" bold="true"><text><![CDATA[Forma]]></text></element>
+		<element kind="staticText" uuid="7a30afd0-49cc-45a8-a051-5a563ffd7b8a" x="1700" y="0" width="200" height="14" fontSize="8.0" bold="true"><text><![CDATA[Referencia]]></text></element>
+		<element kind="staticText" uuid="fe6ef282-a94f-4f7f-96a1-c8fe79ea35c4" x="1900" y="0" width="150" height="14" fontSize="8.0" bold="true"><text><![CDATA[Asiento del movimiento]]></text></element>
+		<element kind="staticText" uuid="629edb3a-6020-4766-bf8f-1029e13bb907" x="2050" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Valor de la nota]]></text></element>
+		<element kind="staticText" uuid="f948b031-f448-44d7-944d-a806e320ea40" x="2120" y="0" width="70" height="14" fontSize="8.0" bold="true"><text><![CDATA[Nota sin aplicar]]></text></element>
+	</columnHeader>
+	<detail>
+		<band height="14">
+		<element kind="textField" uuid="66174606-80b1-4478-ba69-544aa96924fa" x="0" y="0" width="170" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{tercero}]]></expression></element>
+		<element kind="textField" uuid="d9828dd2-d002-4eaa-af77-9000fa789d62" x="170" y="0" width="90" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{identificacion}]]></expression></element>
+		<element kind="textField" uuid="2f80e350-2e77-420e-81b3-c4891a74faea" x="260" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{seccion}.intValue() == 2 ? "Anexo" : "Documento"]]></expression></element>
+		<element kind="textField" uuid="103be4de-cc1c-4d5d-adf5-69de2ee3a701" x="330" y="0" width="80" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{tipo}]]></expression></element>
+		<element kind="textField" uuid="bb9b409b-13e6-428a-b794-51d1f4fb45a8" x="410" y="0" width="100" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{numero}]]></expression></element>
+		<element kind="textField" uuid="6be5c20b-3815-4a4b-b195-13fea5bba267" x="510" y="0" width="60" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{fecha}]]></expression></element>
+		<element kind="textField" uuid="e289e049-dde8-4c30-9570-9205866ed589" x="570" y="0" width="130" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{asientoEmision}]]></expression></element>
+		<element kind="textField" uuid="01a9bbb3-72d1-4b61-af53-b237b96fd556" x="700" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{total}]]></expression></element>
+		<element kind="textField" uuid="2c8ac38a-ce3e-4e50-a780-ee359bdfb993" x="770" y="0" width="60" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{iva}]]></expression></element>
+		<element kind="textField" uuid="e0307e98-cfd6-4461-94fd-c081dac20f1b" x="830" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{retRenta}]]></expression></element>
+		<element kind="textField" uuid="50aea397-a55b-43ab-acd4-683cab598387" x="900" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{retIva}]]></expression></element>
+		<element kind="textField" uuid="5d9daa1d-322a-4f17-bf85-065634b4efe1" x="970" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{notaCredito}]]></expression></element>
+		<element kind="textField" uuid="e26987d6-daa8-4486-89af-1a81fa0b6556" x="1040" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{notaDebito}]]></expression></element>
+		<element kind="textField" uuid="10dea9d4-2ebb-4308-b944-b92b836aad87" x="1110" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{anticipo}]]></expression></element>
+		<element kind="textField" uuid="feb4f71d-9da3-4c4a-8c29-74e2824b3a8c" x="1180" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{pagado}]]></expression></element>
+		<element kind="textField" uuid="b09f383e-e421-4554-b040-b55ea37c61eb" x="1250" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{saldo}]]></expression></element>
+		<element kind="textField" uuid="2ea16904-bfd1-4cfe-a0a3-980eb7aaf36d" x="1320" y="0" width="60" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[Integer.valueOf(1).equals($F{descuadre}) ? "SI" : ""]]></expression></element>
+		<element kind="textField" uuid="2f74ef7f-152a-473a-bf98-ac28692c541e" x="1380" y="0" width="90" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{movTipo}]]></expression></element>
+		<element kind="textField" uuid="5b1c0aa5-6351-4201-8dd3-64ee15bebe15" x="1470" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{movFecha}]]></expression></element>
+		<element kind="textField" uuid="feab6d79-0846-43de-9289-786b8322fa45" x="1540" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{seccion}.intValue() == 2 ? null : $F{movValor}]]></expression></element>
+		<element kind="textField" uuid="9ba8f412-9353-4aef-a656-d940cf930e6e" x="1610" y="0" width="90" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{movForma}]]></expression></element>
+		<element kind="textField" uuid="d0a0e0fa-5494-410f-a6ae-f931fe2ff6f9" x="1700" y="0" width="200" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{movReferencia}]]></expression></element>
+		<element kind="textField" uuid="29c28ea3-4226-4ad2-a70c-59775edf92c7" x="1900" y="0" width="150" height="14" blankWhenNull="true" fontSize="8.0"><expression><![CDATA[$F{movAsiento}]]></expression></element>
+		<element kind="textField" uuid="48e37f93-2933-4060-b070-67d536ebad97" x="2050" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{seccion}.intValue() == 2 ? $F{movValor} : null]]></expression></element>
+		<element kind="textField" uuid="6b6cee8c-db85-4ea6-88e0-6116d8e9f642" x="2120" y="0" width="70" height="14" blankWhenNull="true" fontSize="8.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{sinAplicar}]]></expression></element>
+		</band>
+	</detail>
+</jasperReport>

@@ -98,6 +98,18 @@ public interface NovedadIessService extends EntityService<NovedadIess> {
 			LocalDate desde, LocalDate hasta, String usuario) throws Throwable;
 
 	/**
+	 * Verifica, SIN lanzar y sin marcar la transaccion, que {@link #generarVariacionPorExtras} puede correr: el contrato existe y el plazo legal de
+	 * la variacion esta parametrizado con exactamente una fila en el rubro 204. Lee con {@code getResultList}. Lo llama el motor de nomina antes de
+	 * generar la variacion para dar el aviso en vez de dejar que una excepcion de aplicacion (rollback=true) cruce el EJB y deje rollback-only la
+	 * transaccion del calculo aunque la atrape.
+	 *
+	 * @param idContrato	: Id del contrato
+	 * @return				: null si se puede generar; si no, el motivo, en texto de usuario
+	 */
+	@TransactionAttribute(TransactionAttributeType.SUPPORTS)
+	String verificarGeneracionVariacion(Long idContrato);
+
+	/**
 	 * Anula las variaciones por extras PENDIENTES del contrato en la ventana del periodo, cuando el
 	 * recalculo ya no da variacion. Las que ya se enviaron o aceptaron no se tocan, igual que en
 	 * {@link #generarVariacionPorExtras}.

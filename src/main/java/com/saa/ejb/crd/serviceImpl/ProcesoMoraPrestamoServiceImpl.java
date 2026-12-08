@@ -260,6 +260,10 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
             throw new IncomeException(ERR_PRESTAMO_NO_ENCONTRADO + ": no existe el préstamo " + idPrestamo);
         }
 
+        // Fallecimiento (saa.crd.fallecimiento.congelarPrestamos, apagada): la mora de un préstamo congelado se calcula como máximo a
+        // la fecha del deceso; las cuotas posteriores no vencen para este cálculo (ni pasan a EN_MORA ni arrastran al préstamo).
+        fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectivaPrestamo(fecha, prestamo.getFechaCongelamiento(), prestamo.getFechaReanudacion());
+
         // DE_PLAZO_VENCIDO(8): ya NO sale temprano (D6/D10, API-PASE-A-PLAZO-VENCIDO.md §10,
         // 2026-09-30 — revierte el criterio del 2026-08-24). El usuario decidió que un préstamo
         // en 8 SIGUE generando mora, así que de acá para abajo se calcula y persiste la mora de
@@ -283,6 +287,11 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
                 }
                 long diasMora = ChronoUnit.DAYS.between(cuota.getFechaVencimiento().toLocalDate(), fecha);
                 if (diasMora <= 0) {
+                    continue;
+                }
+                // C19 (P3-e1): con saa.mora.respetarMoraPagada (apagada) calcular a una fecha PASADA nunca toca una cuota con mora pagada.
+                if (com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.omiteCuotaAFechaPasada(com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.activa(), fecha, LocalDate.now(),
+                        nvl(cuota.getMoraPagado()))) {
                     continue;
                 }
 
@@ -455,11 +464,14 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
      * <li>{@code desde} (opcional): los días se cuentan desde {@code max(vencimiento, desde)}.</li>
      * <li>Con mora pagada: {@code moraBase = DTPRMRPG} (lo pagado nunca se vuelve a cobrar) y los días nuevos corren desde
      * {@code max(vencimiento, desde, fecha del último PGPR vigente con PGPRMRPG > 0)}, solo mientras quede capital
-     * pendiente en la cuota ({@code DTPRCPTL − DTPRCPPG}); sin capital pendiente la mora queda en lo pagado. Si la mora
+     * pendiente en la cuota ({@code DTPRCPTL − Σ PGPRCPPG vigentes}, no el campo DTPRCPPG, que en la cartera migrada puede venir lleno sin pagos detrás); sin capital pendiente la mora queda en lo pagado. Si la mora
      * pagada no tiene ningún PGPR con fecha (dato migrado), se conserva la fórmula de siempre.</li>
      * </ul>
      */
     private double moraDeCuota(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha, LocalDate desde) {
+        // Nivel préstamo: con reanudación el cálculo por cuota (calcularMoraCuota) quita los días congelados; aquí solo se evita limitar la fecha después de PRSTFCRN.
+        fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectivaPrestamo(fecha, cuota.getPrestamo() != null ? cuota.getPrestamo().getFechaCongelamiento() : null,
+            cuota.getPrestamo() != null ? cuota.getPrestamo().getFechaReanudacion() : null);
         LocalDate vencimiento = cuota.getFechaVencimiento().toLocalDate();
         LocalDate inicio = vencimiento;
         if (desde != null && desde.isAfter(inicio)) {
@@ -470,6 +482,7 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
         if (moraPagado > 0.0) {
             LocalDate ultimoCobro = null;
             List<PagoPrestamo> pagos = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
+            double capitalPagadoReal = com.saa.ejb.crd.service.CuotaDesdePagos.capitalPagado(pagos);
             if (pagos != null) {
                 for (PagoPrestamo pago : pagos) {
                     if (nvl(pago.getMoraPagada()) > 0.0 && pago.getFecha() != null
@@ -487,8 +500,13 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
             if (ultimoCobro.isAfter(inicio)) {
                 inicio = ultimoCobro;
             }
-            if (nvl(cuota.getCapital()) - nvl(cuota.getCapitalPagado()) <= 0.004) {
+            if (nvl(cuota.getCapital()) - capitalPagadoReal <= 0.004) {
                 return redondear(moraBase);
+            }
+            // C19 (P3-e1): con saa.mora.respetarMoraPagada (apagada) la mora pagada queda congelada a la fecha del pago y desde ahi corre solo sobre el capital PENDIENTE de la cuota.
+            if (com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.activa() && inicio.isBefore(fecha)) {
+                return com.saa.ejb.crd.service.ReglaMoraPagadaCongelada.moraTrasCobro(moraBase, nvl(cuota.getCapital()) - capitalPagadoReal, tasaDiaria,
+                    ChronoUnit.DAYS.between(inicio, fecha));
             }
         }
         if (!inicio.isBefore(fecha)) {
@@ -504,6 +522,8 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
         if (cuota == null || cuota.getFechaVencimiento() == null || fecha == null) {
             return 0.0;
         }
+        fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectivaCuota(fecha, cuota.getFechaVencimiento().toLocalDate(),
+            cuota.getPrestamo() != null ? cuota.getPrestamo().getFechaCongelamiento() : null, cuota.getPrestamo() != null ? cuota.getPrestamo().getFechaReanudacion() : null);
         long diasMora = ChronoUnit.DAYS.between(cuota.getFechaVencimiento().toLocalDate(), fecha);
         if (diasMora <= 0) {
             return 0.0;
@@ -598,9 +618,23 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
 
         double tasaDiaria = tasaDiariaDelPrestamo(prestamo, false);
 
-        List<DetallePrestamo> todas = detallePrestamoDaoService.selectByPrestamo(idPrestamo);
+        // Solo las no pagadas ni canceladas anticipadamente (el filtro va en el SELECT: las otras se descartaban abajo y quedaban administradas para nada).
+        List<DetallePrestamo> todas = detallePrestamoDaoService.selectNoPagadasByPrestamo(idPrestamo);
         List<Object[]> detalle = new ArrayList<>();
 
+        // Los PGPR vigentes del PRESTAMO en UNA consulta, agrupados por cuota en memoria (antes: una consulta por cuota no pagada).
+        java.util.Map<Long, List<PagoPrestamo>> pagosPorCuota = new java.util.HashMap<>();
+        if (todas != null && !todas.isEmpty()) {
+            for (PagoPrestamo pago : pagoPrestamoDaoService.selectVigentesByPrestamo(idPrestamo)) {
+                if (pago.getDetallePrestamo() != null && pago.getDetallePrestamo().getCodigo() != null) {
+                    pagosPorCuota.computeIfAbsent(pago.getDetallePrestamo().getCodigo(), k -> new ArrayList<PagoPrestamo>()).add(pago);
+                }
+            }
+        }
+
+        int revisadas = 0;
+        int cambiadas = 0;
+        double moraEliminada = 0.0;
         if (todas != null) {
             for (DetallePrestamo cuota : todas) {
                 Long estadoActual = cuota.getEstado();
@@ -619,61 +653,58 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
                 // pagó. Recalcularla acá la bajaría por debajo de lo que ese pago posterior ya
                 // cobró, y el tipo 3/tipo 6 reversarían de más. No hay bloqueo ni aviso: la
                 // cuota simplemente no entra al detalle devuelto.
-                boolean tienePagoPosterior = false;
-                for (PagoPrestamo pagoExistente : pagoPrestamoDaoService
-                        .selectVigentesByIdDetallePrestamo(cuota.getCodigo())) {
-                    if (pagoExistente.getFecha() != null
-                            && pagoExistente.getFecha().toLocalDate().isAfter(fechaPago)) {
-                        tienePagoPosterior = true;
-                        break;
-                    }
-                }
-                if (tienePagoPosterior) {
+                if (com.saa.ejb.crd.service.RecalculoMoraAFecha.tienePagoPosterior(pagosPorCuota.get(cuota.getCodigo()), fechaPago)) {
                     continue;
                 }
 
                 LocalDate vencimiento = cuota.getFechaVencimiento().toLocalDate();
+                boolean vencida = vencimiento.isBefore(fechaPago);
+                double moraCalculada = vencida ? calcularMoraCuota(cuota, tasaDiaria, fechaPago) : 0.0;
+                long diasVencida = vencida ? ChronoUnit.DAYS.between(vencimiento, fechaPago) : 0L;
 
-                double moraNueva;
-                long diasMora;
-                if (vencimiento.isBefore(fechaPago)) {
-                    moraNueva = calcularMoraCuota(cuota, tasaDiaria, fechaPago);
-                    diasMora = ChronoUnit.DAYS.between(vencimiento, fechaPago);
-                } else {
-                    moraNueva = 0.0;
-                    diasMora = 0L;
-                    if (estadoActual != null && estadoActual == EstadoCuotaPrestamo.EN_MORA) {
-                        cuota.setEstado((long) EstadoCuotaPrestamo.PENDIENTE);
-                        cuota.setIdEstado((long) EstadoCuotaPrestamo.PENDIENTE);
-                    }
-                    // PARCIAL(6) no cambia de estado — ya recibió un pago real, lo gobierna el motor.
+                // Mismo patrón idempotente que calcularMoraPrestamo: el total se recompone quitando la mora anterior y sumando la nueva.
+                com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada actual = new com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada();
+                actual.mora = cuota.getMora();
+                actual.moraCalculada = cuota.getMoraCalculada();
+                actual.diasMora = cuota.getDiasMora();
+                actual.total = cuota.getTotal();
+                actual.totalConSeguro = cuota.getTotalConSeguro();
+                actual.saldoMora = cuota.getSaldoMora();
+                actual.moraPagado = cuota.getMoraPagado();
+                actual.estado = cuota.getEstado();
+                actual.idEstado = cuota.getIdEstado();
+                com.saa.ejb.crd.service.RecalculoMoraAFecha.Salida nueva =
+                    com.saa.ejb.crd.service.RecalculoMoraAFecha.evaluar(actual, vencida, moraCalculada, diasVencida);
+
+                revisadas++;
+                if (nueva.cambia) {
+                    // Solo se graba lo que cambia: una cuota futura sin mora queda igual y no se vuelve a escribir.
+                    cuota.setMora(nueva.moraNueva);
+                    cuota.setMoraCalculada(nueva.moraNueva);
+                    cuota.setDiasMora(nueva.diasMora);
+                    cuota.setTotal(nueva.total);
+                    cuota.setTotalConSeguro(nueva.total);
+                    cuota.setSaldoMora(nueva.saldoMora);
+                    cuota.setEstado(nueva.estado);
+                    cuota.setIdEstado(nueva.idEstado);
+                    detallePrestamoService.saveSingle(cuota);
+                    cambiadas++;
                 }
+                moraEliminada += redondear(nueva.moraAnterior - nueva.moraNueva);
 
-                // Mismo patrón idempotente que calcularMoraPrestamo: el total se recompone
-                // quitando la mora anterior y sumando la nueva.
-                double moraAnterior = nvl(cuota.getMora());
-                double totalBase = redondear(nvl(cuota.getTotal()) - moraAnterior);
-                double totalNuevo = redondear(totalBase + moraNueva);
+                // La cuota entra al detalle aunque no cambie: la provision y el devengo por cobro tardio (tipo 3 / tipo 6) la leen por cuota.
+                detalle.add(new Object[]{cuota.getCodigo(), nueva.moraAnterior, nueva.moraNueva});
 
-                cuota.setMora(moraNueva);
-                cuota.setMoraCalculada(moraNueva);
-                cuota.setDiasMora(diasMora);
-                cuota.setTotal(totalNuevo);
-                cuota.setTotalConSeguro(totalNuevo);
-                cuota.setSaldoMora(Math.max(0, redondear(moraNueva - nvl(cuota.getMoraPagado()))));
-
-                detallePrestamoService.saveSingle(cuota);
-
-                detalle.add(new Object[]{cuota.getCodigo(), moraAnterior, moraNueva});
-
-                System.out.println("      [H42] Cuota #" + cuota.getNumeroCuota()
-                    + " (préstamo " + idPrestamo + ") recalculada a la fecha de pago " + fechaPago
-                    + " - Mora: $" + moraAnterior + " → $" + moraNueva + " - Días: " + diasMora);
+                if (nueva.moraAnterior != nueva.moraNueva) {
+                    System.out.println("      [H42] Cuota #" + cuota.getNumeroCuota()
+                        + " (préstamo " + idPrestamo + ") recalculada a la fecha de pago " + fechaPago
+                        + " - Mora: $" + nueva.moraAnterior + " → $" + nueva.moraNueva + " - Días: " + nueva.diasMora);
+                }
             }
         }
 
-        System.out.println("  [H42] Préstamo " + idPrestamo + " - cuotas recalculadas a la fecha de pago "
-            + fechaPago + ": " + detalle.size());
+        System.out.println("  [H42] Préstamo " + idPrestamo + " a la fecha de pago " + fechaPago + ": revisadas " + revisadas
+            + ", cambiadas " + cambiadas + ", mora eliminada $" + redondear(moraEliminada));
         return detalle;
     }
 

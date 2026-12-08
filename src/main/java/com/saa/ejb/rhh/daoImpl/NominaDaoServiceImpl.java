@@ -13,6 +13,7 @@ import java.util.List;
 import com.saa.basico.utilImpl.EntityDaoImpl;
 import com.saa.ejb.rhh.dao.NominaDaoService;
 import com.saa.model.rhh.Nomina;
+import com.saa.rubros.RhhEstadoNomina;
 
 import jakarta.ejb.Stateless;
 import jakarta.persistence.EntityManager;
@@ -94,5 +95,32 @@ public class NominaDaoServiceImpl extends EntityDaoImpl<Nomina>  implements Nomi
 		query.setParameter("idEmpleado", idEmpleado);
 		List<Nomina> encontrados = query.getResultList();
 		return (encontrados == null || encontrados.isEmpty()) ? null : encontrados.get(0);
+	}
+
+	/* (non-Javadoc)
+	 * @see com.saa.ejb.rhh.dao.NominaDaoService#sumasByPeriodo(java.lang.Long)
+	 */
+	@Override
+	public Object[] sumasByPeriodo(Long idPeriodo) throws Throwable {
+		System.out.println("Ingresa al metodo sumasByPeriodo de Nomina, periodo: " + idPeriodo);
+		Query query = em.createQuery(" select   coalesce(sum(t.totalIngresos), 0), "
+				+ "          coalesce(sum(t.totalDescuentos), 0), "
+				+ "          coalesce(sum(t.netoPagar), 0), "
+				+ "          coalesce(sum(t.totalPatronal), 0), "
+				+ "          count(t) "
+				+ " from     Nomina t "
+				+ " where    t.periodoNomina.codigo = :idPeriodo "
+				// Mismo criterio que cerrarPeriodo y PlanillaControlIessServiceImpl: una nomina EXCLUIDA o ANULADA no es un empleado de la nomina.
+				+ "          and (t.estado is null or t.estado not in (:excluida, :anulada)) ");
+		query.setParameter("idPeriodo", idPeriodo);
+		query.setParameter("excluida", Long.valueOf(RhhEstadoNomina.EXCLUIDA));
+		query.setParameter("anulada", Long.valueOf(RhhEstadoNomina.ANULADA));
+		Object[] fila = (Object[]) query.getSingleResult();
+		return new Object[] {
+				Double.valueOf(((Number) fila[0]).doubleValue()),
+				Double.valueOf(((Number) fila[1]).doubleValue()),
+				Double.valueOf(((Number) fila[2]).doubleValue()),
+				Double.valueOf(((Number) fila[3]).doubleValue()),
+				Long.valueOf(((Number) fila[4]).longValue()) };
 	}
 }

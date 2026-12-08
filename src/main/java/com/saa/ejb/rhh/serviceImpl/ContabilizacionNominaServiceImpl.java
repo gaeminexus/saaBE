@@ -48,6 +48,8 @@ import com.saa.rubros.RhhEstadoValorNoPagado;
 import com.saa.rubros.RhhLineaAsiento;
 import com.saa.rubros.RhhModoPeriodoNomina;
 import com.saa.rubros.RhhRolConceptoMotor;
+import com.saa.ejb.rhh.service.dto.ResultadoTopeProvision;
+import com.saa.ejb.rhh.util.TopeProvisionEmpleado;
 import com.saa.rubros.RhhTipoBeneficioSocial;
 import com.saa.rubros.RhhTipoConceptoNomina;
 import com.saa.rubros.RhhTipoProvision;
@@ -121,6 +123,10 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
 
     @EJB
     private ProvisionNominaDaoService provisionNominaDaoService;
+
+    /** N-10 / D-202: lectura aislada (REQUIRES_NEW, sin lanzar) del control de la baja de provision por empleado. */
+    @EJB
+    private com.saa.ejb.rhh.service.ControlBajaProvisionService controlBajaProvisionService;
 
     @EJB
     private ConfiguracionNominaDaoService configuracionNominaDaoService;
@@ -431,7 +437,7 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
         // el flujo completo (descontabilizar -> aprobar novedades pendientes -> recalcular ->
         // aprobar -> contabilizar) queda consistente con ese precedente.
         periodo.setEstado(Long.valueOf(RhhEstadoPeriodoNomina.CALCULADO));
-        periodo.setObservaciones("Descontabilizado por " + usuario + ": " + motivo);
+        periodo.setObservaciones(com.saa.ejb.rhh.util.ObservacionNomina.ajustar("Descontabilizado por " + usuario + ": " + motivo));
         periodoNominaDaoService.save(periodo, periodo.getCodigo());
 
         System.out.println("Periodo " + idPeriodoNomina + " descontabilizado, vuelve a CALCULADO.");
@@ -698,7 +704,6 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
         // la que TMLQ necesitaba CPNMCDGO: sin el concepto no hay forma de saber si un importe
         // es desahucio o vacaciones, y los dos van a cuentas distintas.
         Map<Integer, Double> importes = new LinkedHashMap<Integer, Double>();
-        Double descuentos = Double.valueOf(0D);
         for (DetalleLiquidacion rubro : rubros) {
             Double valor = rubro.getValor();
             if (valor == null || valor.doubleValue() == 0D) {
@@ -716,8 +721,17 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
                 suma(importes, LINEA_AJUSTE_DECIMO_ANTICIPADO, Double.valueOf(-valor.doubleValue()));
                 continue;
             }
+            // Cada descuento va a la linea que usa el rol para su concepto (quirografario, hipotecario, retencion judicial;
+            // el resto, cuentas por cobrar empleados).
             if (Long.valueOf(RhhTipoConceptoNomina.EGRESO).equals(rubro.getTipoConcepto())) {
-                descuentos = RedondeoNomina.suma(descuentos, valor);
+                // El aporte personal del finiquito (rol 31) va a la misma linea de IESS por pagar que el del rol.
+                suma(importes, esRol(rolAnticipo, RhhRolConceptoMotor.FINIQUITO_APORTE_PERSONAL)
+                        ? RhhLineaAsiento.IESS_POR_PAGAR_APORTE_PERSONAL : lineaDeDescuento(rolAnticipo), valor);
+                continue;
+            }
+            // El fondo de reserva que se acumula en el IESS es informativo: no entra al asiento del finiquito.
+            if (esRol(rolAnticipo, RhhRolConceptoMotor.FINIQUITO_FONDOS_DE_RESERVA)
+                    && Long.valueOf(RhhTipoConceptoNomina.INFORMATIVO).equals(rubro.getTipoConcepto())) {
                 continue;
             }
             // Jubilacion patronal y desahucio se reparten entre la provision acumulada y el
@@ -740,10 +754,7 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
             suma(importes, lineaDeRubroFiniquito(rubro), valor);
         }
 
-        // HABER: lo que se debe al trabajador y lo que se le cruza.
-        if (descuentos.doubleValue() != 0D) {
-            suma(importes, RhhLineaAsiento.CUENTAS_POR_COBRAR_EMPLEADOS, descuentos);
-        }
+        // HABER: lo que se debe al trabajador (lo que se le cruza ya entro arriba, por rubro).
         Double neto = liquidacion.getNeto() != null ? liquidacion.getNeto() : Double.valueOf(0D);
         if (neto.doubleValue() != 0D) {
             suma(importes, RhhLineaAsiento.LIQUIDACIONES_POR_PAGAR, neto);
@@ -797,6 +808,8 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
                 return RhhLineaAsiento.PROVISION_DECIMO_CUARTO_POR_PAGAR;
             case RhhRolConceptoMotor.FINIQUITO_VACACIONES:
                 return RhhLineaAsiento.PROVISION_VACACIONES_POR_PAGAR;
+            case RhhRolConceptoMotor.FINIQUITO_FONDOS_DE_RESERVA:
+                return RhhLineaAsiento.GASTO_FONDOS_DE_RESERVA;
             case RhhRolConceptoMotor.FINIQUITO_DESAHUCIO:
                 // Inalcanzable: el for de contabilizarLiquidacion intercepta este rol antes
                 // de llegar aca y llama a descargaProvisionActuarial. Se deja este case como
@@ -1019,6 +1032,27 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
     public Asiento contabilizarBajaProvisionBeneficioSocial(Long idEmpresa, int tipoBeneficio,
             List<Long> idsEmpleados, Double total, LocalDate fecha, String descripcion, String usuario)
             throws Throwable {
+        return contabilizarBajaProvisionBeneficioSocial(idEmpresa, tipoBeneficio, idsEmpleados, total, fecha, descripcion,
+                usuario, null);
+    }
+
+    /**
+     * N-10 / D-202. La baja sigue yendo INTEGRA contra la provision, sin tope contra {@code RHH.PVNM} (decision del usuario, 2026-09-08): este
+     * control NO topea ni cambia el asiento. En el modo por defecto (AVISO) solo deja dicho en la glosa cuantos empleados cobran mas que SU
+     * provision, y el detalle por codigo de empleado en el log. Propiedad {@code saa.rhh.bajaProvisionTopePorEmpleado}:
+     * {@code AVISO} (defecto), {@code RECHAZO} (no graba y responde con la lista) o {@code NO} (exactamente como antes, sin calcular).
+     *
+     * <p>La provision de un empleado es {@code PVNM productivo + SLAP aplicado - pagado antes}; ver {@link TopeProvisionEmpleado} por que.
+     * {@code SLAP} como pasivo es una suposicion que la medicion en la base confirma o desmiente. La lectura va en otro EJB, en su propia
+     * transaccion y sin lanzar: si falla, el pago NO se cae (en AVISO la glosa dice «aviso no calculado: motivo»; en RECHAZO se rechaza con ese
+     * motivo). Con {@code pagoPorEmpleado} nulo no se calcula nada.</p>
+     */
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public Asiento contabilizarBajaProvisionBeneficioSocial(Long idEmpresa, int tipoBeneficio,
+            List<Long> idsEmpleados, Double total, LocalDate fecha, String descripcion, String usuario,
+            Map<Long, Double> pagoPorEmpleado)
+            throws Throwable {
         // U-4: lo primero, el usuario existe; sin usuario válido no se hace nada.
         usuario = usuarioValidacionService.validar(usuario);
         System.out.println("Ingresa al metodo contabilizarBajaProvisionBeneficioSocial de"
@@ -1084,11 +1118,36 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
         // Sin comprobarCuadre: una sola linea DEBE (provision = valor) y una sola HABER
         // (banco = valor) cuadran trivialmente, por construccion.
 
+        // N-10 / D-202: control por empleado. NO cambia el asiento; solo la glosa (AVISO) o el rechazo (RECHAZO).
+        String glosaControl = null;
+        String modoTope = TopeProvisionEmpleado.modo();
+        if (pagoPorEmpleado != null && !pagoPorEmpleado.isEmpty() && !TopeProvisionEmpleado.NO.equals(modoTope)) {
+            ResultadoTopeProvision tope;
+            try {
+                tope = controlBajaProvisionService.evaluar(tipoBeneficio, pagoPorEmpleado);
+            } catch (Throwable e) {
+                tope = ResultadoTopeProvision.conError(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            }
+            if (tope.getError() != null) {
+                System.out.println("N-10 tope por empleado: no se pudo calcular (" + tope.getError() + ")");
+                if (TopeProvisionEmpleado.RECHAZO.equals(modoTope)) {
+                    throw new IncomeException("BAJA_PROVISION_SOBRE_TOPE: no se pudo verificar la provision por empleado: " + tope.getError());
+                }
+                glosaControl = TopeProvisionEmpleado.glosaNoCalculado(tope.getError());
+            } else if (!tope.getExcesos().isEmpty()) {
+                System.out.println("N-10 tope por empleado (" + modoTope + "): " + TopeProvisionEmpleado.detalle(tope.getExcesos()));
+                if (TopeProvisionEmpleado.RECHAZO.equals(modoTope)) {
+                    throw new IncomeException(TopeProvisionEmpleado.mensajeRechazo(tope.getExcesos()));
+                }
+                glosaControl = TopeProvisionEmpleado.glosaAviso(tope.getExcesos());
+            }
+        }
+
         Asiento asiento = asientoContableService.generarAsiento(
                 idEmpresa,
                 TipoAsientos.RECURSOS_HUMANOS,
                 fecha,
-                descripcion,
+                glosaControl != null ? descripcion + " | " + glosaControl : descripcion,
                 usuario,
                 lineas,
                 Long.valueOf(ModuloSistema.TESORERIA));
@@ -1729,6 +1788,50 @@ public class ContabilizacionNominaServiceImpl implements ContabilizacionNominaSe
                     + "» (" + cuentaProducto.getCuentaContable() + " (" + cuentaProducto.getNombre() + ")). El pago por"
                     + " empleado tiene que contabilizarse en la MISMA cuenta que el consolidado: corrija RHH.CFNM.CFNMPRPG"
                     + " o el grupo del producto.");
+        }
+        return idProducto;
+    }
+
+    @Override
+    public Long resolverProductoPagoFiniquito(Long idEmpresa) throws Throwable {
+        System.out.println("Ingresa al metodo resolverProductoPagoFiniquito, empresa: " + idEmpresa);
+        ConfiguracionNomina configuracion = idEmpresa != null ? configuracionNominaDaoService.selectByEmpresa(idEmpresa) : null;
+        if (configuracion == null) {
+            throw new IncomeException("No existe configuracion de nomina (RHH.CFNM) para la empresa " + idEmpresa + ".");
+        }
+        Long idPlantilla = resuelvePlantilla(configuracion.getPlantillaLiquidacion(), "liquidacion", idEmpresa);
+        Long marcadora = exigeCuentaMarcadora(configuracion);
+        DetallePlantilla linea = exigeLinea(idPlantilla, RhhLineaAsiento.LIQUIDACIONES_POR_PAGAR, "liquidacion");
+        exigeCuentaReal(linea, marcadora, "liquidacion");
+        PlanCuenta cuenta = linea.getPlanCuenta();
+        String cuentaTexto = cuenta.getCuentaContable() + " (" + cuenta.getNombre() + ")";
+        Long idProducto = configuracion.getProductoPagoLiquidacion();
+        if (idProducto == null) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: la configuracion de nomina de la empresa " + idEmpresa
+                    + " (RHH.CFNM) no tiene el producto de pago de los finiquitos (CFNMPRLQ). Debe ser un producto activo"
+                    + " cuyo grupo tenga la cuenta " + cuentaTexto + " (linea " + RhhLineaAsiento.LIQUIDACIONES_POR_PAGAR
+                    + " de la plantilla de liquidacion).");
+        }
+        com.saa.model.cxp.ProductoPago producto = em.find(com.saa.model.cxp.ProductoPago.class, idProducto);
+        if (producto == null) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: el producto de pago " + idProducto
+                    + " (RHH.CFNM.CFNMPRLQ) no existe en PGS.PRDP.");
+        }
+        if (producto.getEstado() == null || producto.getEstado().longValue() != com.saa.rubros.Estado.ACTIVO) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: el producto de pago " + idProducto + " «"
+                    + producto.getNombre() + "» no esta ACTIVO. Activelo en CXP o corrija RHH.CFNM.CFNMPRLQ.");
+        }
+        if (producto.getGrupoProducto() == null || producto.getGrupoProducto().getPlanCuenta() == null) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: el producto de pago " + idProducto + " «"
+                    + producto.getNombre() + "» no tiene grupo o el grupo no tiene cuenta contable.");
+        }
+        PlanCuenta cuentaProducto = producto.getGrupoProducto().getPlanCuenta();
+        if (cuentaProducto.getCodigo() == null || !cuentaProducto.getCodigo().equals(cuenta.getCodigo())) {
+            throw new IncomeException("PRODUCTO_PAGO_FINIQUITO_NO_RESUELTO: la cuenta de la linea "
+                    + RhhLineaAsiento.LIQUIDACIONES_POR_PAGAR + " de la plantilla de liquidacion (" + cuentaTexto
+                    + ") no coincide con la del grupo del producto de pago " + idProducto + " «" + producto.getNombre()
+                    + "» (" + cuentaProducto.getCuentaContable() + " (" + cuentaProducto.getNombre() + ")). Corrija"
+                    + " RHH.CFNM.CFNMPRLQ o el grupo del producto.");
         }
         return idProducto;
     }

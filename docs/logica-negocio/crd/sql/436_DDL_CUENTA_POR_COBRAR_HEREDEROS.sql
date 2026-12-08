@@ -1,0 +1,116 @@
+-- =====================================================================================
+-- 436 - DDL. omen-saa-1, 2026-11-29. Cuenta por cobrar a los herederos (DISENO-FALLECIMIENTO-PARTICIPE.md §6 y §6.1).
+-- AUTORIZADO por el lider el 2026-11-29 (script 436 reservado): CRD.CPHD, CRD.MVHD y la columna del tercer componente en la linea del cobro (CRD.DCBC.DCBCVLPC).
+-- NO EJECUTADO por el agente: lo corre el lider. ⛔ VA ANTES DEL EAR, como el 427, el 433 y el 435: el EAR mapea estas tablas y la columna, y Hibernate
+-- incluye toda columna mapeada en el SELECT (sin DCBCVLPC, TODO cobro de credito da ORA-00904, tambien con la propiedad apagada).
+-- Es aditivo: dos tablas nuevas, dos secuencias nuevas y UNA columna NULLABLE sin default en CRD.DCBC; no cambia ningun dato. El COMMIT va a mano.
+-- =====================================================================================
+
+-- BLOQUE 0 - CONTROL ANTES. ESPERADO: 0 filas en las tres primeras; la cuarta, 1 fila (la tabla de la linea del cobro existe).
+SELECT OWNER, TABLE_NAME FROM ALL_TABLES WHERE TABLE_NAME IN ('CPHD', 'MVHD');
+SELECT SEQUENCE_OWNER, SEQUENCE_NAME FROM ALL_SEQUENCES WHERE SEQUENCE_NAME IN ('SQ_CPHDCDGO', 'SQ_MVHDCDGO');
+SELECT COLUMN_NAME FROM ALL_TAB_COLUMNS WHERE OWNER = 'CRD' AND TABLE_NAME = 'DCBC' AND COLUMN_NAME = 'DCBCVLPC';
+SELECT OWNER, TABLE_NAME FROM ALL_TABLES WHERE OWNER = 'CRD' AND TABLE_NAME = 'DCBC';
+
+-- BLOQUE 1 - EL TERCER COMPONENTE EN LA LINEA DEL COBRO (precancelacion del fallecimiento: faltante sin dinero que pasa a la cuenta por cobrar).
+ALTER TABLE CRD.DCBC ADD (DCBCVLPC NUMBER(18,2));
+COMMENT ON COLUMN CRD.DCBC.DCBCVLPC IS 'Precancelacion del fallecimiento: faltante que pasa a la cuenta por cobrar a los herederos (sin dinero). NULL o 0 = ninguno.';
+
+-- BLOQUE 2 - CRD.CPHD: LA CUENTA POR COBRAR A LOS HEREDEROS (cabecera; una por registro de desgravamen con faltante).
+CREATE TABLE CRD.CPHD (
+    CPHDCDGO NUMBER NOT NULL,
+    DSFLCDGO NUMBER NOT NULL,
+    ENTDCDGO NUMBER NOT NULL,
+    PRSTCDGO NUMBER NOT NULL,
+    CPHDESTD NUMBER NOT NULL,
+    CPHDVLOR NUMBER(18,2) NOT NULL,
+    CPHDSLDO NUMBER(18,2) NOT NULL,
+    CPHDFCOR DATE NOT NULL,
+    CPHDEMPR NUMBER NOT NULL,
+    CPHDASNT NUMBER,
+    CPHDOBSR VARCHAR2(2000 CHAR),
+    CPHDUSRG VARCHAR2(100 CHAR) NOT NULL,
+    CPHDFCRG TIMESTAMP NOT NULL
+);
+ALTER TABLE CRD.CPHD ADD CONSTRAINT PK_CPHD PRIMARY KEY (CPHDCDGO);
+CREATE SEQUENCE CRD.SQ_CPHDCDGO START WITH 1 INCREMENT BY 1 NOCACHE;
+ALTER TABLE CRD.CPHD ADD CONSTRAINT FK_CPHD_DSFL FOREIGN KEY (DSFLCDGO) REFERENCES CRD.DSFL (DSFLCDGO);
+ALTER TABLE CRD.CPHD ADD CONSTRAINT FK_CPHD_ENTD FOREIGN KEY (ENTDCDGO) REFERENCES CRD.ENTD (ENTDCDGO);
+ALTER TABLE CRD.CPHD ADD CONSTRAINT FK_CPHD_PRST FOREIGN KEY (PRSTCDGO) REFERENCES CRD.PRST (PRSTCDGO);
+-- 1 VIGENTE (con saldo), 2 COBRADA (saldo 0 por pagos y compensaciones), 3 CASTIGADA (saldo 0 por castigo), 4 ANULADA (se anulo el registro de origen).
+ALTER TABLE CRD.CPHD ADD CONSTRAINT CK_CPHD_ESTADO CHECK (CPHDESTD IN (1, 2, 3, 4));
+ALTER TABLE CRD.CPHD ADD CONSTRAINT CK_CPHD_VALORES CHECK (CPHDVLOR > 0 AND CPHDSLDO >= 0 AND CPHDSLDO <= CPHDVLOR);
+-- Una sola cuenta por cobrar viva por registro de desgravamen (la anulada no cuenta).
+CREATE UNIQUE INDEX CRD.UX_CPHD_DSFL_VIVA ON CRD.CPHD (CASE WHEN CPHDESTD <> 4 THEN DSFLCDGO END);
+CREATE INDEX CRD.IDX_CPHD_ENTD ON CRD.CPHD (ENTDCDGO);
+CREATE INDEX CRD.IDX_CPHD_ESTD ON CRD.CPHD (CPHDESTD);
+COMMENT ON TABLE CRD.CPHD IS 'Cuenta por cobrar a los herederos del participe fallecido: el faltante que ni el desgravamen ni la cuenta individual cubrieron al cancelar el prestamo (sql/436, DISENO-FALLECIMIENTO-PARTICIPE.md §6).';
+COMMENT ON COLUMN CRD.CPHD.DSFLCDGO IS 'Registro de desgravamen (CRD.DSFL, tipo 1) que la origino.';
+COMMENT ON COLUMN CRD.CPHD.PRSTCDGO IS 'Prestamo que se cancelo con el faltante a esta cuenta.';
+COMMENT ON COLUMN CRD.CPHD.CPHDESTD IS '1 VIGENTE, 2 COBRADA, 3 CASTIGADA, 4 ANULADA.';
+COMMENT ON COLUMN CRD.CPHD.CPHDVLOR IS 'Valor original del faltante.';
+COMMENT ON COLUMN CRD.CPHD.CPHDSLDO IS 'Saldo pendiente = original - movimientos aprobados (pagos, compensaciones, castigos). Es cache recalculable desde CRD.MVHD.';
+COMMENT ON COLUMN CRD.CPHD.CPHDFCOR IS 'Fecha de origen: la del cobro de precancelacion. De aqui se calcula la antiguedad.';
+COMMENT ON COLUMN CRD.CPHD.CPHDEMPR IS 'Empresa contable (la de la cuenta bancaria del cobro de origen).';
+COMMENT ON COLUMN CRD.CPHD.CPHDASNT IS 'Asiento definitivo del cobro de origen (donde nacio la cuenta por cobrar).';
+
+-- BLOQUE 3 - CRD.MVHD: LOS MOVIMIENTOS DE LA CUENTA POR COBRAR (pagos de los herederos, compensaciones y castigos), cada uno con su aprobacion y su anulacion.
+CREATE TABLE CRD.MVHD (
+    MVHDCDGO NUMBER NOT NULL,
+    CPHDCDGO NUMBER NOT NULL,
+    MVHDTPMV NUMBER NOT NULL,
+    MVHDESTD NUMBER NOT NULL,
+    MVHDVLOR NUMBER(18,2) NOT NULL,
+    MVHDFCMV DATE NOT NULL,
+    CNBCCDGO NUMBER,
+    MVHDRFRN VARCHAR2(100 CHAR),
+    MVHDRTRS VARCHAR2(2000 CHAR),
+    TPAPCDGO NUMBER,
+    MVHDADJN NUMBER,
+    MVHDUSRS VARCHAR2(100 CHAR),
+    MVHDMTVO VARCHAR2(1000 CHAR),
+    MVHDASNT NUMBER,
+    MVHDUSRG VARCHAR2(100 CHAR) NOT NULL,
+    MVHDFCRG TIMESTAMP NOT NULL,
+    MVHDUSAP VARCHAR2(100 CHAR),
+    MVHDFCAP TIMESTAMP,
+    MVHDUSRC VARCHAR2(100 CHAR),
+    MVHDFCRC TIMESTAMP,
+    MVHDMTRC VARCHAR2(1000 CHAR),
+    MVHDUSAN VARCHAR2(100 CHAR),
+    MVHDFCAN TIMESTAMP,
+    MVHDMTAN VARCHAR2(1000 CHAR)
+);
+ALTER TABLE CRD.MVHD ADD CONSTRAINT PK_MVHD PRIMARY KEY (MVHDCDGO);
+CREATE SEQUENCE CRD.SQ_MVHDCDGO START WITH 1 INCREMENT BY 1 NOCACHE;
+ALTER TABLE CRD.MVHD ADD CONSTRAINT FK_MVHD_CPHD FOREIGN KEY (CPHDCDGO) REFERENCES CRD.CPHD (CPHDCDGO);
+ALTER TABLE CRD.MVHD ADD CONSTRAINT FK_MVHD_TPAP FOREIGN KEY (TPAPCDGO) REFERENCES CRD.TPAP (TPAPCDGO);
+-- 1 PAGO (los herederos pagan: banco contra la cuenta por cobrar), 2 COMPENSACION (contra lo que se les iba a entregar), 3 CASTIGO (incobrable, con decision escrita).
+ALTER TABLE CRD.MVHD ADD CONSTRAINT CK_MVHD_TIPO CHECK (MVHDTPMV IN (1, 2, 3));
+-- 1 REGISTRADO, 2 APROBADO, 3 RECHAZADO, 4 ANULADO.
+ALTER TABLE CRD.MVHD ADD CONSTRAINT CK_MVHD_ESTADO CHECK (MVHDESTD IN (1, 2, 3, 4));
+ALTER TABLE CRD.MVHD ADD CONSTRAINT CK_MVHD_VALOR CHECK (MVHDVLOR > 0);
+CREATE INDEX CRD.IDX_MVHD_CPHD ON CRD.MVHD (CPHDCDGO);
+CREATE INDEX CRD.IDX_MVHD_ESTD ON CRD.MVHD (MVHDESTD);
+COMMENT ON TABLE CRD.MVHD IS 'Movimientos de la cuenta por cobrar a los herederos: pagos, compensaciones y castigos; los registra credito/contabilidad y los aprueba contabilidad (sql/436).';
+COMMENT ON COLUMN CRD.MVHD.MVHDTPMV IS '1 PAGO, 2 COMPENSACION, 3 CASTIGO.';
+COMMENT ON COLUMN CRD.MVHD.MVHDESTD IS '1 REGISTRADO, 2 APROBADO, 3 RECHAZADO, 4 ANULADO.';
+COMMENT ON COLUMN CRD.MVHD.CNBCCDGO IS 'PAGO: cuenta bancaria donde entro el dinero (TSR.CNBC).';
+COMMENT ON COLUMN CRD.MVHD.MVHDRFRN IS 'PAGO: referencia del comprobante.';
+COMMENT ON COLUMN CRD.MVHD.MVHDRTRS IS 'PAGO: ruta del comprobante digitalizado.';
+COMMENT ON COLUMN CRD.MVHD.TPAPCDGO IS 'COMPENSACION: tipo de aporte por entregar contra el que se compensa (solo «EXCEDENTE DE DESGRAVAMEN POR ENTREGAR»; el sepelio no entra).';
+COMMENT ON COLUMN CRD.MVHD.MVHDADJN IS 'CASTIGO: adjunto (CRD.ADJN) de la decision escrita.';
+COMMENT ON COLUMN CRD.MVHD.MVHDUSRS IS 'CASTIGO: usuario responsable de la decision.';
+COMMENT ON COLUMN CRD.MVHD.MVHDMTVO IS 'CASTIGO: motivo de la decision.';
+COMMENT ON COLUMN CRD.MVHD.MVHDASNT IS 'Asiento que genero la aprobacion del movimiento.';
+
+-- BLOQUE 4 - CONTROL DESPUES. ESPERADO: 2 tablas, 2 secuencias, 1 columna.
+SELECT TABLE_NAME FROM ALL_TABLES WHERE OWNER = 'CRD' AND TABLE_NAME IN ('CPHD', 'MVHD');
+SELECT SEQUENCE_NAME FROM ALL_SEQUENCES WHERE SEQUENCE_OWNER = 'CRD' AND SEQUENCE_NAME IN ('SQ_CPHDCDGO', 'SQ_MVHDCDGO');
+SELECT COLUMN_NAME, DATA_TYPE, DATA_PRECISION, DATA_SCALE FROM ALL_TAB_COLUMNS WHERE OWNER = 'CRD' AND TABLE_NAME = 'DCBC' AND COLUMN_NAME = 'DCBCVLPC';
+-- Si cuadra: COMMIT;  (a mano)
+
+-- REVERSO (comentado; solo si no hay filas): primero MVHD, luego CPHD, luego la columna.
+-- DROP TABLE CRD.MVHD;  DROP SEQUENCE CRD.SQ_MVHDCDGO;
+-- DROP TABLE CRD.CPHD;  DROP SEQUENCE CRD.SQ_CPHDCDGO;
+-- ALTER TABLE CRD.DCBC DROP COLUMN DCBCVLPC;

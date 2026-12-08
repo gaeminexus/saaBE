@@ -16,6 +16,9 @@ public class FacturaCompraRest {
 	@EJB private FacturaCompraDaoService facturaCompraDaoService;
 	@EJB private FacturaCompraService facturaCompraService;
 	@EJB private SustentoTributarioService sustentoTributarioService;
+	/** N-8 (b): valida el centro de costo elegido (activo y de movimiento). */
+	@EJB private com.saa.ejb.cnt.service.CentroCostoService centroCostoService;
+	@EJB private com.saa.ejb.cxp.service.CentroCostoTributarioService centroCostoTributarioService;
 	@Context private UriInfo context;
 	public FacturaCompraRest() {}
 	@GET @Path("/getAll") @Produces(MediaType.APPLICATION_JSON)
@@ -234,11 +237,26 @@ public class FacturaCompraRest {
 	public Response registrarManual(SolicitudNotaVentaCompra solicitud) {
 		System.out.println("LLEGA AL SERVICIO POST FacturaCompra/manual");
 		try {
-			Map<String, Object> resultado = facturaCompraService.registrarNotaVentaManual(solicitud);
+			// N-8 (b2): centro de costo del documento; siempre se fija el contexto (aunque sea nulo).
+			Long idCentroCosto = solicitud != null ? solicitud.getIdCentroCosto() : null;
+			centroCostoService.validarSeleccionable(idCentroCosto);
+			String codigoSustento = solicitud != null && solicitud.getCodigoSustento() != null && !solicitud.getCodigoSustento().trim().isEmpty()
+					? solicitud.getCodigoSustento().trim() : null;
+			centroCostoTributarioService.validarEleccion(idCentroCosto, codigoSustento);
+			Map<String, Object> resultado;
+			com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(idCentroCosto, codigoSustento);
+			try {
+				resultado = facturaCompraService.registrarNotaVentaManual(solicitud);
+			} finally {
+				com.saa.ejb.cnt.util.ContextoCentroCosto.limpiar();
+			}
 			return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
 		} catch (IllegalArgumentException e) {
 			return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
 		} catch (Throwable e) {
+			if (com.saa.ejb.cnt.util.CentroCostoException.esDe(e)) {
+				return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+			}
 			return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al registrar la nota de venta: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
 		}
 	}

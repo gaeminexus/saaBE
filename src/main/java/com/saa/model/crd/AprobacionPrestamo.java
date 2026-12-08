@@ -130,4 +130,28 @@ public class AprobacionPrestamo implements Serializable {
     public void setUsuarioModificacion(String usuarioModificacion) { this.usuarioModificacion = usuarioModificacion; }
     public LocalDateTime getFechaModificacion() { return fechaModificacion; }
     public void setFechaModificacion(LocalDateTime fechaModificacion) { this.fechaModificacion = fechaModificacion; }
+
+    /** Solicitud de la que cuelga la fila (CRD.SLPR); nulo en lo que nació como préstamo. Mientras es solicitud, PRSTCDGO va vacío. */
+    @Basic
+    @Column(name = "SLPRCDGO")
+    private Long idSolicitud;
+
+    /** Número del acta en la que consta la decisión del nivel (obligatorio en las decisiones de una solicitud). */
+    @Basic
+    @Column(name = "APPRNMAC")
+    private String numeroActa;
+
+    /** Fecha del acta. */
+    @Basic
+    @Column(name = "APPRFCAC")
+    private java.time.LocalDate fechaActa;
+
+    public Long getIdSolicitud() { return idSolicitud; }
+    public void setIdSolicitud(Long idSolicitud) { this.idSolicitud = idSolicitud; }
+
+    public String getNumeroActa() { return numeroActa; }
+    public void setNumeroActa(String numeroActa) { this.numeroActa = numeroActa; }
+
+    public java.time.LocalDate getFechaActa() { return fechaActa; }
+    public void setFechaActa(java.time.LocalDate fechaActa) { this.fechaActa = fechaActa; }
 }

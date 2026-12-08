@@ -95,6 +95,7 @@ public class DetallePrestamoRest {
     public Response put(DetallePrestamo registro) {
         System.out.println("LLEGA AL SERVICIO PUT");
         try {
+            conservarEstado(registro);
             DetallePrestamo resultado = detallePrestamoService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
@@ -108,6 +109,7 @@ public class DetallePrestamoRest {
     public Response post(DetallePrestamo registro) {
         System.out.println("LLEGA AL SERVICIO");
         try {
+            conservarEstado(registro);
             DetallePrestamo resultado = detallePrestamoService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
@@ -155,4 +157,17 @@ public class DetallePrestamoRest {
         }
     }
 
+
+    /** saa.crd.estadoSoloPorAcciones (apagada): con la cuota ya existente, el estado del cuerpo (DTPRESTD y su espejo DTPRIDST) se ignora. */
+    private void conservarEstado(DetallePrestamo registro) throws Throwable {
+        if (registro == null || registro.getCodigo() == null || !com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
+            return;
+        }
+        DetallePrestamo guardado = detallePrestamoDaoService.find(new DetallePrestamo(), registro.getCodigo());
+        boolean existe = guardado != null;
+        registro.setEstado(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "DTPR", registro.getCodigo(), "estado", registro.getEstado(),
+            existe ? guardado.getEstado() : null));
+        registro.setIdEstado(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "DTPR", registro.getCodigo(), "idEstado", registro.getIdEstado(),
+            existe ? guardado.getIdEstado() : null));
+    }
 }

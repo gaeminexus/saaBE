@@ -270,6 +270,34 @@ public class ReporteServiceImpl implements ReporteService {
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public byte[] generarReporteDesdeColeccion(String modulo, String nombreReporte,
             Map<String, Object> parametros, List<?> datos, String formato) throws Exception {
+        return exportarReporte(llenarDesdeColeccion(modulo, nombreReporte, parametros, datos, formato), formato);
+    }
+
+    /**
+     * Varios reportes del mismo modulo, cada uno con sus parametros y su coleccion, en UN solo PDF y en el orden pedido (acta de comite con su
+     * anexo en hoja aparte). Cada uno se llena igual que {@link #generarReporteDesdeColeccion}; si uno falla, falla todo y el mensaje dice cual.
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public byte[] generarReportesDesdeColeccion(String modulo, List<String> nombres, List<Map<String, Object>> parametros,
+            List<List<?>> datos) throws Exception {
+        List<JasperPrint> impresos = new java.util.ArrayList<>();
+        for (int i = 0; i < nombres.size(); i++) {
+            try {
+                impresos.add(llenarDesdeColeccion(modulo, nombres.get(i), parametros.get(i), datos.get(i), "PDF"));
+            } catch (Exception e) {
+                throw new Exception("Fallo el reporte " + nombres.get(i) + " del conjunto: " + e.getMessage(), e);
+            }
+        }
+        ByteArrayOutputStream salida = new ByteArrayOutputStream();
+        JRPdfExporter exporter = new JRPdfExporter();
+        exporter.setExporterInput(SimpleExporterInput.getInstance(impresos));
+        exporter.setExporterOutput(new SimpleOutputStreamExporterOutput(salida));
+        exporter.exportReport();
+        return salida.toByteArray();
+    }
+
+    private JasperPrint llenarDesdeColeccion(String modulo, String nombreReporte,
+            Map<String, Object> parametros, List<?> datos, String formato) throws Exception {
 
         LOGGER.log(Level.INFO, "Generando reporte desde colección: modulo={0}, nombre={1}, formato={2}, filas={3}",
                    new Object[]{modulo, nombreReporte, formato, datos != null ? datos.size() : 0});
@@ -314,9 +342,7 @@ public class ReporteServiceImpl implements ReporteService {
         JRBeanCollectionDataSource dataSource =
             new JRBeanCollectionDataSource(datos != null ? datos : java.util.Collections.emptyList());
 
-        JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, parametros, dataSource);
-
-        return exportarReporte(jasperPrint, formato);
+        return JasperFillManager.fillReport(jasperReport, parametros, dataSource);
     }
 
     /**

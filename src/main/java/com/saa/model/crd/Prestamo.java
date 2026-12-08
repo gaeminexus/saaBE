@@ -599,5 +599,51 @@ public class Prestamo implements Serializable {
     public Long getIdPagoProgramado() { return idPagoProgramado; }
     public void setIdPagoProgramado(Long idPagoProgramado) { this.idPagoProgramado = idPagoProgramado; }
 
-}
 
+    /**
+     * PRSTFCCG: fecha de congelamiento del préstamo de un fallecido (la fecha del deceso); nula en todos los demás. La escribe
+     * {@code registrarFallecimiento}; solo la LEE el congelamiento, y solo con {@code saa.crd.fallecimiento.congelarPrestamos}
+     * encendida (DISENO-FALLECIMIENTO-PARTICIPE.md §2). Va como DDL {@code sql/433}, ANTES del EAR.
+     */
+    @Basic
+    @Column(name = "PRSTFCCG")
+    private java.time.LocalDate fechaCongelamiento;
+
+    /**
+     * PRSTFCRN: fecha de reanudación del devengo de un fallecido con saldo vivo a cargo del garante (DISENO §6.1, R1). El período [PRSTFCCG, PRSTFCRN) queda
+     * congelado para siempre; PRSTFCCG nunca se borra. Solo la LEE el congelamiento y solo con {@code saa.crd.fallecimiento.garanteSaldoVivo}. DDL
+     * {@code sql/437}, ANTES del EAR.
+     */
+    @Basic
+    @Column(name = "PRSTFCRN")
+    private java.time.LocalDate fechaReanudacion;
+
+    /**
+     * PRSTFCFP / PRSTUSFP / PRSTFRFP: firma del pagare (fecha, quien la registro y cuando). Las escribe solo {@code PagareFirmadoService}; con
+     * {@code saa.crd.pagareAntesDeDesembolso} Tesoreria no paga el desembolso sin PRSTFCFP. DDL {@code sql/447}, ANTES del EAR.
+     */
+    @Basic
+    @Column(name = "PRSTFCFP")
+    private java.time.LocalDate fechaFirmaPagare;
+
+    @Basic
+    @Column(name = "PRSTUSFP", length = 100)
+    private String usuarioFirmaPagare;
+
+    @Basic
+    @Column(name = "PRSTFRFP")
+    private LocalDateTime fechaRegistroFirmaPagare;
+
+    public java.time.LocalDate getFechaFirmaPagare() { return fechaFirmaPagare; }
+    public void setFechaFirmaPagare(java.time.LocalDate fechaFirmaPagare) { this.fechaFirmaPagare = fechaFirmaPagare; }
+    public String getUsuarioFirmaPagare() { return usuarioFirmaPagare; }
+    public void setUsuarioFirmaPagare(String usuarioFirmaPagare) { this.usuarioFirmaPagare = usuarioFirmaPagare; }
+    public LocalDateTime getFechaRegistroFirmaPagare() { return fechaRegistroFirmaPagare; }
+    public void setFechaRegistroFirmaPagare(LocalDateTime fechaRegistroFirmaPagare) { this.fechaRegistroFirmaPagare = fechaRegistroFirmaPagare; }
+
+    public java.time.LocalDate getFechaReanudacion() { return fechaReanudacion; }
+    public void setFechaReanudacion(java.time.LocalDate fechaReanudacion) { this.fechaReanudacion = fechaReanudacion; }
+
+    public java.time.LocalDate getFechaCongelamiento() { return fechaCongelamiento; }
+    public void setFechaCongelamiento(java.time.LocalDate fechaCongelamiento) { this.fechaCongelamiento = fechaCongelamiento; }
+}

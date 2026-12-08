@@ -46,8 +46,9 @@ public class FacturaCompraDaoServiceImpl extends EntityDaoImpl<FacturaCompra> im
 	public List<FacturaCompra> selectActivasByTitular(Long idTitular) throws Throwable {
 		TypedQuery<FacturaCompra> query = em.createQuery(
 				"select f from FacturaCompra f where f.titular.codigo = :idTitular "
-				+ "and f.estado = :estado and (f.estadoEmision is null or f.estadoEmision <> 3) "
+				+ "and f.estado = :estado and (f.estadoEmision is null or f.estadoEmision <> :anulada) "
 				+ "order by f.fecha", FacturaCompra.class);
+		query.setParameter("anulada", Long.valueOf(com.saa.rubros.EstadoEmisionFacturaCompra.ANULADA));
 		query.setParameter("idTitular", idTitular);
 		query.setParameter("estado", Long.valueOf(Estado.ACTIVO));
 		return query.getResultList();

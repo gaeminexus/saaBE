@@ -58,12 +58,12 @@ public class NotaDebitoCompraDaoServiceImpl extends EntityDaoImpl<NotaDebitoComp
 				" where  n.titular.codigo = :idTitular " +
 				" and    n.empresa.codigo = :idEmpresa " +
 				" and    n.estado = :activo " +
-				" and    coalesce(n.estadoEmision, 0) <> 3 " +
+				" and    coalesce(n.estadoEmision, 0) <> :anulada " +
 				" and    n.asiento is not null " +
 				" and    coalesce(n.estadoSeguro, 0) <> :bloqueado " +
 				" and    f.titular.codigo = n.titular.codigo " +
 				" and    f.empresa.codigo = n.empresa.codigo " +
-				" and    coalesce(f.estadoEmision, 0) <> 3 " +
+				" and    coalesce(f.estadoEmision, 0) <> :anulada " +
 				" and    FUNCTION('replace', f.numero, '-', '') = FUNCTION('replace', n.numDocModificado, '-', '') " +
 				" order by n.fecha asc, n.id asc");
 		query.setParameter("aplicacionActiva", Long.valueOf(com.saa.rubros.EstadoAplicacionPago.ACTIVO));
@@ -71,6 +71,7 @@ public class NotaDebitoCompraDaoServiceImpl extends EntityDaoImpl<NotaDebitoComp
 		query.setParameter("idEmpresa", idEmpresa);
 		query.setParameter("activo", Long.valueOf(Estado.ACTIVO));
 		query.setParameter("bloqueado", Long.valueOf(com.saa.rubros.EstadoSeguroDocumentoCxp.BLOQUEADO));
+		query.setParameter("anulada", Long.valueOf(com.saa.rubros.EstadoEmisionFacturaCompra.ANULADA));
 		return query.getResultList();
 	}
 }

@@ -48,6 +48,15 @@ public interface PrestamoCanceladoDaoService {
     long contarSinFecha(Long idProducto, Long idFilial, List<Long> estados);
 
     /**
+     * TODOS los préstamos en estado terminal que pasan los demás filtros, con su fecha y origen derivados (§3), en UNA sola consulta: lo que antes
+     * se calculaba dos veces ({@link #candidatos} y {@link #contarSinFecha}). El servicio parte el resultado: los de fecha en el rango son los candidatos y los de fecha nula son
+     * los «sin fecha». Mismo cálculo de la fecha y del origen; las subconsultas que no se usan para el estado de cada préstamo no se ejecutan (CASE).
+     *
+     * @return filas {@code [PRSTCDGO, PRSTIDST, fecha (DATE truncada o null), origen ('SUSTITUCION'|'EVENTO'|'PAGO'|'CUOTA' o null)]}, ordenadas por PRSTCDGO.
+     */
+    List<Object[]> derivadas(Long idProducto, Long idFilial, List<Long> estados);
+
+    /**
      * Nombre de un producto, para el encabezado del PDF.
      *
      * @param idProducto {@code PRDC.PRDCCDGO}
@@ -136,9 +145,16 @@ public interface PrestamoCanceladoDaoService {
      *
      * @param idsPago códigos de PGPR
      * @return filas {@code [PGPRCDGO, PGPRTPOO, PGPRFCHA, valor de la operación, PGPRUSRG, PGPROBSR,
-     *         CRARCDGO, FLLLCDGO de la carga (null si no hay carga), PGPRASNT]}
+     *         CRARCDGO, FLLLCDGO de la carga (null si no hay carga), PGPRASNT, SUM(PGPRCPPG) de la operación, capital futuro
+     *         (SUM(PGPRSLOT) con PGPRCPPG = 0 y tipo PRECANCELACION/ABONO_CAPITAL)]}
      */
     List<Object[]> detallePagosSinEvento(List<Long> idsPago);
+
+    /**
+     * Capital cobrado por cada evento (PGPR vigentes): columnas EVPRCDGO, SUM(PGPRCPPG), capital futuro (SUM(PGPRSLOT) de los PGPR con PGPRCPPG = 0 y tipo
+     * PRECANCELACION o ABONO_CAPITAL). Un evento sin PGPR vigentes no aparece. Alimenta {@code capitalOperacionFinal}.
+     */
+    List<Object[]> capitalPorEvento(List<Long> idsEvento);
 
     /**
      * El cobro de caja de cada evento ({@code DCBC.EVPRCDGO} → {@code CBCR}).

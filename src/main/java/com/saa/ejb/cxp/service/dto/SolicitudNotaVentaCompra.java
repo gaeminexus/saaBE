@@ -221,6 +221,31 @@ public class SolicitudNotaVentaCompra {
         this.detalles = detalles;
     }
 
+    /**
+     * N-8 (b2): centro de costo del documento (activo y de movimiento). Se aplica a las lineas del asiento cuya cuenta maneja centro de
+     * costo. Opcional; con {@code saa.cxp.centroCostoObligatorio} encendida lo exige el asiento.
+     */
+    private Long idCentroCosto;
+
+    /** Sustento tributario (ATS Tabla 5) escogido en la cabecera; con saa.cxp.sustentoPorCentroCosto debe ser uno de los del centro. Opcional. */
+    private String codigoSustento;
+
+    public String getCodigoSustento() {
+        return codigoSustento;
+    }
+
+    public void setCodigoSustento(String codigoSustento) {
+        this.codigoSustento = codigoSustento;
+    }
+
+    public Long getIdCentroCosto() {
+        return idCentroCosto;
+    }
+
+    public void setIdCentroCosto(Long idCentroCosto) {
+        this.idCentroCosto = idCentroCosto;
+    }
+
     public List<SolicitudNotaVentaCompraFormaPago> getFormasPago() {
         return formasPago;
     }

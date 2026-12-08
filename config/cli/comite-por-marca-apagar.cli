@@ -1,0 +1,5 @@
+# Apaga saa.crd.comitePorMarca: se quita la propiedad (por defecto, apagada = el ruteo vuelve a ser solo por monto, tipo, plazo y operacion).
+# Ejecutar: jboss-cli.bat --connect --file=config/cli/comite-por-marca-apagar.cli
+# Control: /system-property=saa.crd.comitePorMarca:read-resource  (esperado: no existe).
+/system-property=saa.crd.comitePorMarca:remove
+/system-property=saa.crd.comitePorMarca:read-resource

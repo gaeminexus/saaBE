@@ -21,6 +21,8 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
     private static final Long EJRC_EN_PROCESO    = 1L;
     private static final Long EJRC_CON_NOVEDADES = 2L;
     private static final Long EJRC_COMPLETO      = 3L;
+    /** L-3: todos los reportes se generaron, pero la validación previa dio algún ERROR o no se pudo correr. */
+    private static final Long EJRC_CON_ERRORES_VALIDACION = 4L;
 
     // Estados EJRD
     private static final Long EJRD_OK            = 1L;
@@ -39,6 +41,8 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
     @EJB private com.saa.ejb.cnt.service.EstadoCierreService estadoCierreService;
     /** C39: validación previa de las G (lo que la Super rechazaría) al terminar la generación. */
     @EJB private com.saa.ejb.rpr.service.ValidacionEstructurasGService validacionService;
+    /** L-6: datos del partícipe que faltan en las G generadas (se miran en su origen). */
+    @EJB private com.saa.ejb.rpr.service.DatosFaltantesGService datosFaltantesService;
 
     /** C50: dice si la ultima ejecucion del mes sigue valiendo (corrida de cartera vigente, asientos posteriores). */
     @EJB private com.saa.ejb.rpr.service.ActualizacionEjecucionGService actualizacionService;
@@ -84,6 +88,16 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
                 System.out.println("C50: " + avisoRegeneracionAutomatica);
                 regenerar = true;
             }
+        }
+
+        // L-3: una ejecucion en 4 (CON ERRORES DE VALIDACION) se regenera entera sin pedirlo: corregir el dato del
+        // participe no cambia las tablas CGxx ya grabadas, asi que volver a validar sin regenerar daria el mismo error.
+        if (!ejecucionesExistentes.isEmpty() && !regenerar
+                && EJRC_CON_ERRORES_VALIDACION.equals(ejecucionesExistentes.get(0).getEstado())) {
+            avisoRegeneracionAutomatica = "REGENERADA SIN PEDIRLO: la ejecucion " + ejecucionesExistentes.get(0).getCodigo()
+                    + " tenia errores de validacion. ";
+            System.out.println("L-3: " + avisoRegeneracionAutomatica);
+            regenerar = true;
         }
 
         if (!ejecucionesExistentes.isEmpty() && !regenerar) {
@@ -183,17 +197,36 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
         // ESTA corrida — es autoritativa: todo EJRD que no entró en ejrdsAProcesar ya estaba
         // OK antes de esta llamada y sigue igual.
         if (reportesConNovedades.isEmpty()) {
-            ejrc.setEstado(EJRC_COMPLETO);
-            // C39 (23-nov-2026): la validación previa no cambia el estado (los archivos se generaron), pero su resumen
-            // queda en las observaciones para que nadie descargue y presente sin verlo. Si la validación falla, no se
-            // pierde la generación.
+            // C39 (23-nov-2026): el resumen de la validación previa queda en las observaciones para que nadie descargue y
+            // presente sin verlo. L-3: además, la validación decide el estado: algún ERROR, o que no se haya podido correr,
+            // deja la ejecución en 4 (CON ERRORES DE VALIDACIÓN) y no en 3; la generación no se pierde en ningún caso.
             String validacion;
+            boolean conErrores;
             try {
-                validacion = validacionService.resumen(validacionService.validar(ejrc.getCodigo()));
+                List<com.saa.ejb.rpr.service.dto.ObservacionValidacionG> observacionesG = validacionService.validar(ejrc.getCodigo());
+                validacion = validacionService.resumen(observacionesG);
+                conErrores = observacionesG.stream()
+                        .anyMatch(o -> com.saa.ejb.rpr.service.dto.ObservacionValidacionG.ERROR.equals(o.getNivel()));
             } catch (Throwable e) {
                 validacion = "no se pudo correr la validación previa: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+                conErrores = true;
             }
-            ejrc.setObservaciones(truncar((avisoRegeneracionAutomatica != null ? avisoRegeneracionAutomatica : "") + "Todos los reportes G40-G51 generados correctamente; " + validacion, LIMITE_OBSERVACIONES_EJRC));
+            // L-6: ninguna G sale COMPLETA mientras falte un dato del partícipe. Con faltantes, o si no se pudo verificar (falla
+            // cerrado), la ejecución queda en 4 aunque la validación dé 0 errores.
+            String faltantes = "";
+            boolean conFaltantes;
+            try {
+                com.saa.ejb.rpr.service.dto.ResultadoFaltantesG rf = datosFaltantesService.listar(ejrc.getCodigo());
+                conFaltantes = rf.getTotalCampos() > 0;
+                if (conFaltantes) {
+                    faltantes = DatosFaltantesG.textoObservaciones(rf);
+                }
+            } catch (Throwable e) {
+                conFaltantes = true;
+                faltantes = DatosFaltantesG.textoNoVerificado(e);
+            }
+            ejrc.setEstado((conErrores || conFaltantes) ? EJRC_CON_ERRORES_VALIDACION : EJRC_COMPLETO);
+            ejrc.setObservaciones(truncar((avisoRegeneracionAutomatica != null ? avisoRegeneracionAutomatica : "") + "Todos los reportes G40-G51 generados correctamente; " + faltantes + validacion, LIMITE_OBSERVACIONES_EJRC));
         } else {
             ejrc.setEstado(EJRC_CON_NOVEDADES);
             // Con nombre y mensaje — antes decía "N reporte(s) con novedades: ver detalle en
@@ -215,11 +248,11 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
     }
 
     /**
-     * Límite de {@code EjecucionReporte.observaciones} — sale de {@code @Column(length = 500)}
-     * en la entidad (columna {@code EJRCOBSR}). Si esa columna se agranda algún día, este
-     * número también hay que tocarlo.
+     * Límite de {@code EjecucionReporte.observaciones} (columna {@code EJRCOBSR}), en BYTES UTF-8, no en caracteres: la columna mide 500
+     * BYTES y un texto con tildes ocupa más bytes que caracteres (ORA-12899 en la regresión de prod-1130). 490 deja margen. Si esa columna se
+     * agranda algún día, este número también hay que tocarlo.
      */
-    private static final int LIMITE_OBSERVACIONES_EJRC = 500;
+    private static final int LIMITE_OBSERVACIONES_EJRC = 490;
 
     /**
      * Trunca {@code texto} a {@code limite} caracteres dejando el corte VISIBLE (termina en
@@ -228,9 +261,7 @@ public class GeneracionReportesServiceImpl implements GeneracionReportesService 
      * columna. {@code null} o ya corto se devuelve tal cual.
      */
     private String truncar(String texto, int limite) {
-        if (texto == null || texto.length() <= limite) {
-            return texto;
-        }
-        return texto.substring(0, limite - 3) + "...";
+        // Por BYTES UTF-8, sin cortar un caracter multibyte por la mitad: ver TextoBytes.
+        return com.saa.ejb.rpr.util.TextoBytes.truncarBytes(texto, limite);
     }
 }

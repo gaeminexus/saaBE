@@ -387,7 +387,8 @@ public class AsoprepGenerales {
     @Path("/aplicarPagosArchivoPetro/{idCargaArchivo}")
     @Produces(MediaType.APPLICATION_JSON)
     public Response aplicarPagosArchivoPetro(@PathParam("idCargaArchivo") Long idCargaArchivo,
-            @QueryParam("usuario") String usuario) {
+            @QueryParam("usuario") String usuario,
+            @QueryParam("motivoExcepcionAlerta") String motivoExcepcionAlerta) {
         System.out.println("========================================");
         System.out.println("REST: APLICAR PAGOS ARCHIVO PETRO");
         System.out.println("ID Carga Archivo: " + idCargaArchivo + " - usuario: " + usuario);
@@ -403,7 +404,7 @@ public class AsoprepGenerales {
             
             // Aplicar pagos con el servicio. B6-b: el servicio valida el usuario LO PRIMERO (query param
             // obligatorio, API-PROCESAR-CARGA-CON-USUARIO.md); sin usuario válido no procesa nada.
-            String resumen = cargaArchivoPetroService.aplicarPagosArchivoPetro(idCargaArchivo, usuario);
+            String resumen = cargaArchivoPetroService.aplicarPagosArchivoPetro(idCargaArchivo, usuario, motivoExcepcionAlerta);
 
             System.out.println("Aplicación de pagos completada exitosamente");
             System.out.println(resumen);
@@ -433,6 +434,17 @@ public class AsoprepGenerales {
                     .entity(new FileResponse(false, "Error al aplicar pagos: " + e.getMessage(), null))
                     .build();
         }
+    }
+
+    /**
+     * Avance EN VIVO de la aplicación de pagos de una carga (pantalla «procesar archivo Petro»). Se lee directamente del registro en memoria: no abre transacción
+     * ni espera al bean que procesa. 200 siempre; {@code estado = SIN_PROCESO} si en este arranque del servidor no se procesó esa carga. Ver REGLAS-CARGA-PETRO.md.
+     */
+    @GET
+    @Path("/avanceAplicacionPetro/{idCargaArchivo}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response avanceAplicacionPetro(@PathParam("idCargaArchivo") Long idCargaArchivo) {
+        return Response.ok(com.saa.ejb.asoprep.service.RegistroAvanceAplicacionPetro.leer(idCargaArchivo)).build();
     }
 
     /**

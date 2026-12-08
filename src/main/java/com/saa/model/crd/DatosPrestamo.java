@@ -149,5 +149,12 @@ public class DatosPrestamo implements Serializable {
     public void setEstado(Long estado) {
         this.estado = estado;
     }
-}
 
+    /** Solicitud de la que cuelga la fila (CRD.SLPR); nulo en lo que nació como préstamo. Mientras es solicitud, PRSTCDGO va vacío. */
+    @Basic
+    @Column(name = "SLPRCDGO")
+    private Long idSolicitud;
+
+    public Long getIdSolicitud() { return idSolicitud; }
+    public void setIdSolicitud(Long idSolicitud) { this.idSolicitud = idSolicitud; }
+}

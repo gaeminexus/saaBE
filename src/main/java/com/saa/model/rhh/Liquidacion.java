@@ -2,6 +2,7 @@ package com.saa.model.rhh;
 
 import java.io.Serializable;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 import com.saa.basico.util.EntidadAuditableFecha;
 
@@ -16,6 +17,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.NamedQueries;
 import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 
 /**
  * Liquidación de salida del empleado (finiquito).
@@ -195,9 +197,86 @@ public class Liquidacion implements Serializable, EntidadAuditableFecha {
     @Column(name = "LQDCUSAP", length = 60)
     private String usuarioAprueba;
 
+    /** Pago en la bandeja de Tesoreria (PGS.PGTR), sin FK. Nulo si no se ha pedido el pago o si se rechazo/anulo. */
+    @Basic
+    @Column(name = "LQDCPGTR")
+    private Long idPago;
+
+    /** Fecha del pago confirmado por Tesoreria. */
+    @Basic
+    @Column(name = "LQDCFCPG")
+    private LocalDate fechaPago;
+
+    /** Usuario que anulo el finiquito. */
+    @Basic
+    @Column(name = "LQDCUSAN", length = 60)
+    private String usuarioAnulacion;
+
+    /** Fecha y hora de la anulacion. */
+    @Basic
+    @Column(name = "LQDCFCAN")
+    private LocalDateTime fechaAnulacion;
+
+    /** Motivo de la anulacion. */
+    @Basic
+    @Column(name = "LQDCMTAN", length = 500)
+    private String motivoAnulacion;
+
+    /** Estado (texto) del pago de {@link #idPago}; no se persiste, se llena al consultar. */
+    @Transient
+    private String estadoPago;
+
     // =============================
     // Getters y Setters
     // =============================
+
+    public Long getIdPago() {
+        return idPago;
+    }
+
+    public void setIdPago(Long idPago) {
+        this.idPago = idPago;
+    }
+
+    public LocalDate getFechaPago() {
+        return fechaPago;
+    }
+
+    public void setFechaPago(LocalDate fechaPago) {
+        this.fechaPago = fechaPago;
+    }
+
+    public String getUsuarioAnulacion() {
+        return usuarioAnulacion;
+    }
+
+    public void setUsuarioAnulacion(String usuarioAnulacion) {
+        this.usuarioAnulacion = usuarioAnulacion;
+    }
+
+    public LocalDateTime getFechaAnulacion() {
+        return fechaAnulacion;
+    }
+
+    public void setFechaAnulacion(LocalDateTime fechaAnulacion) {
+        this.fechaAnulacion = fechaAnulacion;
+    }
+
+    public String getMotivoAnulacion() {
+        return motivoAnulacion;
+    }
+
+    public void setMotivoAnulacion(String motivoAnulacion) {
+        this.motivoAnulacion = motivoAnulacion;
+    }
+
+    public String getEstadoPago() {
+        return estadoPago;
+    }
+
+    public void setEstadoPago(String estadoPago) {
+        this.estadoPago = estadoPago;
+    }
 
     public Long getCodigo() {
         return codigo;

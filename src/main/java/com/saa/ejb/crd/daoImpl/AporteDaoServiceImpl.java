@@ -1332,6 +1332,24 @@ public class AporteDaoServiceImpl extends EntityDaoImpl<Aporte> implements Aport
 	}
 
 	@Override
+	public java.time.LocalDate selectFechaPrimerAporte(Long codigoEntidad) {
+		System.out.println("AporteDaoServiceImpl.selectFechaPrimerAporte - Entidad: " + codigoEntidad);
+		try {
+			// Mismo criterio de vigencia y misma columna de fecha que las sumas de la G42 (selectSumaPersonalPorEntidad y hermanas).
+			Query query = em.createQuery(
+				" select min(a.fechaTransaccion) from Aporte a " +
+				" where  a.entidad.codigo = :codigoEntidad " +
+				"   and  " + VIGENTE_JPQL);
+			query.setParameter("codigoEntidad", codigoEntidad);
+			List<?> resultado = query.getResultList();
+			return resultado.isEmpty() || resultado.get(0) == null ? null : ((LocalDateTime) resultado.get(0)).toLocalDate();
+		} catch (Exception e) {
+			System.out.println("AporteDaoServiceImpl.selectFechaPrimerAporte - error absorbido: " + e.getMessage());
+			return null;
+		}
+	}
+
+	@Override
 	public LocalDateTime selectFechaPrimerAporteVigente(Long idEntidad) throws Throwable {
 		System.out.println("AporteDaoServiceImpl.selectFechaPrimerAporteVigente - Entidad: " + idEntidad);
 		Query query = em.createQuery(
@@ -1341,6 +1359,33 @@ public class AporteDaoServiceImpl extends EntityDaoImpl<Aporte> implements Aport
 		query.setParameter("idEntidad", idEntidad);
 		List<?> resultado = query.getResultList();
 		return resultado.isEmpty() ? null : (LocalDateTime) resultado.get(0);
+	}
+
+	@Override
+	public boolean participeTieneTipoAporte(Long idEntidad, Long idTipoAporte) throws Throwable {
+		System.out.println("AporteDaoServiceImpl.participeTieneTipoAporte - Entidad: " + idEntidad + " - tipo: " + idTipoAporte);
+		if (idEntidad == null || idTipoAporte == null) {
+			return false;
+		}
+		Query vigencias = em.createQuery(
+			" select count(v.codigo) from VigenciaContrato v " +
+			" where  v.contrato.entidad.codigo = :idEntidad " +
+			"   and  v.tipoAporte.codigo = :idTipoAporte ");
+		vigencias.setParameter("idEntidad", idEntidad);
+		vigencias.setParameter("idTipoAporte", idTipoAporte);
+		List<?> r1 = vigencias.getResultList();
+		if (!r1.isEmpty() && r1.get(0) != null && ((Number) r1.get(0)).longValue() > 0L) {
+			return true;
+		}
+		Query aportes = em.createQuery(
+			" select count(a.codigo) from Aporte a " +
+			" where  a.entidad.codigo = :idEntidad " +
+			"   and  a.tipoAporte.codigo = :idTipoAporte " +
+			"   and  (a.estado is null or a.estado <> 0) ");
+		aportes.setParameter("idEntidad", idEntidad);
+		aportes.setParameter("idTipoAporte", idTipoAporte);
+		List<?> r2 = aportes.getResultList();
+		return !r2.isEmpty() && r2.get(0) != null && ((Number) r2.get(0)).longValue() > 0L;
 	}
 
 }

@@ -204,8 +204,12 @@ public class ControlAportesServiceImpl implements ControlAportesService {
             b.setValor(Double.valueOf(r.getDiferencias().size()));
             b.setEsperado(Double.valueOf(0));
             b.setDiferencia(Double.valueOf(dif));
-            b.setEstado(tb == null ? ControlCierre.OK : ControlCierre.ERROR);
-            b.setDetalle(tb == null ? "La 2.1 contable coincide con los aportes vigentes del modulo, por cuenta y en total." : tb);
+            // Fix prod-1130: la lectura del modulo (suma neta de todos los tipos de aporte) NO es la de la G42 (solo patronal/personal/voluntario/rendimiento, con cada saldo por entidad
+            // limitado a >= 0): en julio v9 dio -2.650.332,78 con 2.1 = G42 al centavo. Hasta calibrarlo contra la G42 sale ADVERTENCIA (no entra al candado C51); con
+            // saa.aportes.control21NivelError=true vuelve a ERROR.
+            b.setEstado(tb == null ? ControlCierre.OK : (Boolean.getBoolean("saa.aportes.control21NivelError") ? ControlCierre.ERROR : ControlCierre.ADVERTENCIA));
+            b.setDetalle(tb == null ? "La 2.1 contable coincide con los aportes vigentes del modulo, por cuenta y en total."
+                    : tb + " (ADVERTENCIA: la lectura del modulo aun no esta calibrada contra la G42; no bloquea el cierre.)");
         } catch (Throwable e) {
             String motivo = "No se pudo medir: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
             a.setEstado(ControlCierre.ADVERTENCIA);

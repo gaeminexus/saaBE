@@ -38,6 +38,12 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
     private static final String ESTADOS_PAGO =
         EstadoPrestamo.CANCELADO + ", " + EstadoPrestamo.CANCELADO_ANTICIPADO;
 
+    /** Tipos de PGPR cuyo PGPRSLOT (con PGPRCPPG = 0) es capital futuro cobrado: precancelacion y abono a capital. En DEP (migracion) PGPRSLOT es otra cosa. */
+    private static final String TIPOS_CAPITAL_FUTURO = "'PRECANCELACION', 'ABONO_CAPITAL'";
+
+    /** Las cuotas del prestamo al que pertenece el pago g (para sumar los pagos sin evento del mismo prestamo). */
+    private static final String MISMO_PRESTAMO = "SELECT d3.DTPRCDGO FROM CRD.DTPR d3 WHERE d3.PRSTCDGO = (SELECT d4.PRSTCDGO FROM CRD.DTPR d4 WHERE d4.DTPRCDGO = g.DTPRCDGO)";
+
     @PersistenceContext
     EntityManager em;
 
@@ -76,6 +82,52 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
             + "  WHEN b.est IN (" + ESTADOS_PAGO + ") AND b.f_pago IS NOT NULL THEN 'PAGO'"
             + "  WHEN b.f_cuota IS NOT NULL THEN 'CUOTA' END AS origen"
             + " FROM (" + sqlBase(idProducto, idFilial) + ") b";
+    }
+
+    /**
+     * La misma regla de fecha y origen que {@link #sqlDerivada}, pero cada subconsulta correlacionada se evalúa SOLO donde su resultado se usa (CASE por estado):
+     * f_sust solo en 5/13 (en 3/4 nunca entra a la fecha ni al origen); f_evento y f_pago solo en 3/4; f_cuota solo cuando ninguna de las anteriores dio fecha
+     * (5/13 sin evento de sustitución; 3/4 sin evento ni pago). Oracle evalúa la subconsulta escalar de un CASE solo si la rama se toma.
+     */
+    private static String sqlDerivadaPerezosa(Long idProducto, Long idFilial) {
+        String cuota = "(SELECT MAX(d.DTPRFCPG) FROM CRD.DTPR d WHERE d.PRSTCDGO = b.prst AND d.DTPRESTD IN (4, 7))";
+        return "SELECT b.prst, b.est,"
+            + " CASE"
+            + "  WHEN b.est IN (" + ESTADOS_SUSTITUCION + ") AND b.f_sust IS NOT NULL THEN TRUNC(b.f_sust)"
+            + "  WHEN b.est IN (" + ESTADOS_PAGO + ") AND (b.f_evento IS NOT NULL OR b.f_pago IS NOT NULL)"
+            + "       THEN TRUNC(GREATEST(NVL(b.f_evento, DATE '1900-01-01'), NVL(b.f_pago, DATE '1900-01-01')))"
+            + "  ELSE TRUNC(" + cuota + ") END AS fecha,"
+            + " CASE"
+            + "  WHEN b.est IN (" + ESTADOS_SUSTITUCION + ") AND b.f_sust IS NOT NULL THEN 'SUSTITUCION'"
+            + "  WHEN b.est IN (" + ESTADOS_PAGO + ") AND b.f_evento IS NOT NULL"
+            + "       AND (b.f_pago IS NULL OR b.f_evento >= b.f_pago) THEN 'EVENTO'"
+            + "  WHEN b.est IN (" + ESTADOS_PAGO + ") AND b.f_pago IS NOT NULL THEN 'PAGO'"
+            + "  WHEN " + cuota + " IS NOT NULL THEN 'CUOTA' END AS origen"
+            + " FROM (SELECT p.PRSTCDGO AS prst, p.PRSTIDST AS est,"
+            + " CASE WHEN p.PRSTIDST IN (" + ESTADOS_SUSTITUCION + ") THEN (SELECT MAX(e.EVPRFCHA) FROM CRD.EVPR e WHERE e.PRSTCDGO = p.PRSTCDGO AND e.EVPRESTD = 1"
+            + "   AND e.EVPRTPOO IN ('" + NOVACION + "', '" + REESTRUCTURACION + "')) END AS f_sust,"
+            + " CASE WHEN p.PRSTIDST IN (" + ESTADOS_PAGO + ") THEN (SELECT MAX(e.EVPRFCHA) FROM CRD.EVPR e WHERE e.PRSTCDGO = p.PRSTCDGO AND e.EVPRESTD = 1"
+            + "   AND e.EVPRTPOO NOT IN ('" + NOVACION + "', '" + REESTRUCTURACION + "')) END AS f_evento,"
+            + " CASE WHEN p.PRSTIDST IN (" + ESTADOS_PAGO + ") THEN (SELECT MAX(g.PGPRFCHA) FROM CRD.PGPR g WHERE g.DTPRCDGO IN (SELECT d2.DTPRCDGO FROM CRD.DTPR d2 WHERE d2.PRSTCDGO = p.PRSTCDGO)"
+            + "   AND g.EVPRCDGO IS NULL AND NVL(g.PGPRANUL, 0) = 0) END AS f_pago"
+            + " FROM CRD.PRST p WHERE p.PRSTIDST IN (:estados)"
+            + (idProducto != null ? " AND p.PRDCCDGO = :idProducto" : "")
+            + (idFilial != null ? " AND p.FLLLCDGO = :idFilial" : "")
+            + ") b";
+    }
+
+    @Override
+    public List<Object[]> derivadas(Long idProducto, Long idFilial, List<Long> estados) {
+        System.out.println("PrestamoCanceladoDaoService.derivadas");
+        Query q = em.createNativeQuery("SELECT d.prst, d.est, d.fecha, d.origen FROM (" + sqlDerivadaPerezosa(idProducto, idFilial) + ") d ORDER BY d.prst");
+        q.setParameter("estados", estados);
+        if (idProducto != null) {
+            q.setParameter("idProducto", idProducto);
+        }
+        if (idFilial != null) {
+            q.setParameter("idFilial", idFilial);
+        }
+        return q.getResultList();
     }
 
     @Override
@@ -241,9 +293,21 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
         return porLotes("SELECT g.PGPRCDGO, g.PGPRTPOO, g.PGPRFCHA,"
             + " (SELECT NVL(SUM(h.PGPRVLRR), 0) FROM CRD.PGPR h WHERE h.DTPRCDGO IN (SELECT d3.DTPRCDGO FROM CRD.DTPR d3 WHERE d3.PRSTCDGO = (SELECT d4.PRSTCDGO FROM CRD.DTPR d4 WHERE d4.DTPRCDGO = g.DTPRCDGO))"
             + "   AND h.PGPRFCHA = g.PGPRFCHA AND h.EVPRCDGO IS NULL AND NVL(h.PGPRANUL, 0) = 0),"
-            + " g.PGPRUSRG, g.PGPROBSR, g.CRARCDGO, c.FLLLCDGO, g.PGPRASNT"
+            + " g.PGPRUSRG, g.PGPROBSR, g.CRARCDGO, c.FLLLCDGO, g.PGPRASNT,"
+            + " (SELECT SUM(h.PGPRCPPG) FROM CRD.PGPR h WHERE h.DTPRCDGO IN (" + MISMO_PRESTAMO + ")"
+            + "   AND h.PGPRFCHA = g.PGPRFCHA AND h.EVPRCDGO IS NULL AND NVL(h.PGPRANUL, 0) = 0),"
+            + " (SELECT SUM(CASE WHEN NVL(h.PGPRCPPG, 0) = 0 AND h.PGPRTPOO IN (" + TIPOS_CAPITAL_FUTURO + ") THEN h.PGPRSLOT ELSE 0 END) FROM CRD.PGPR h WHERE h.DTPRCDGO IN (" + MISMO_PRESTAMO + ")"
+            + "   AND h.PGPRFCHA = g.PGPRFCHA AND h.EVPRCDGO IS NULL AND NVL(h.PGPRANUL, 0) = 0)"
             + " FROM CRD.PGPR g LEFT JOIN CRD.CRAR c ON c.CRARCDGO = g.CRARCDGO"
             + " WHERE g.PGPRCDGO IN (:ids)", idsPago);
+    }
+
+    @Override
+    public List<Object[]> capitalPorEvento(List<Long> idsEvento) {
+        System.out.println("PrestamoCanceladoDaoService.capitalPorEvento - " + tam(idsEvento));
+        return porLotes("SELECT g.EVPRCDGO, SUM(g.PGPRCPPG),"
+            + " SUM(CASE WHEN NVL(g.PGPRCPPG, 0) = 0 AND g.PGPRTPOO IN (" + TIPOS_CAPITAL_FUTURO + ") THEN g.PGPRSLOT ELSE 0 END)"
+            + " FROM CRD.PGPR g WHERE g.EVPRCDGO IN (:ids) AND NVL(g.PGPRANUL, 0) = 0 GROUP BY g.EVPRCDGO", idsEvento);
     }
 
     @Override

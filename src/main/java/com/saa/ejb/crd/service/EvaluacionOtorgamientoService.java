@@ -44,6 +44,13 @@ public interface EvaluacionOtorgamientoService {
     EvaluacionOtorgamiento evaluar(Long idEntidad, Double monto, Double cuotaNueva, Long idPrestamoActual,
             Long idPrestamoOriginal, String codigoPetroNuevo) throws Throwable;
 
+    /**
+     * Igual que la anterior y, con {@code saa.crd.reglasOtorgamiento} encendida y un contexto, evalúa también las reglas activas de CRD.TPRQ y lee el porcentaje de la capacidad
+     * de la tabla. Cada regla incumplida entra a {@code mensajes} (bloquea como la capacidad) y todas quedan en {@code reglas}. Con la propiedad apagada o contexto {@code null}: idéntica.
+     */
+    EvaluacionOtorgamiento evaluar(Long idEntidad, Double monto, Double cuotaNueva, Long idPrestamoActual, Long idPrestamoOriginal,
+            String codigoPetroNuevo, com.saa.ejb.crd.service.dto.ContextoReglas contexto) throws Throwable;
+
     /** Evalúa un préstamo guardado: monto, cuota 1 de su tabla (si ya la tiene) y su original. Siempre informa. */
     EvaluacionOtorgamiento evaluarPrestamo(Long idPrestamo) throws Throwable;
 

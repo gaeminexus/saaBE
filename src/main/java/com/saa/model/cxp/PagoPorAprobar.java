@@ -25,6 +25,9 @@ public class PagoPorAprobar implements Serializable {
 
     private Long id;
     private String origen;
+    /** Clave del origen externo (p. ej. CRD_DESEMBOLSO_PRESTAMO) y el id del documento en su modulo; nulos si el pago es propio de CXP. */
+    private String origenExterno;
+    private Long idOrigen;
     private String beneficiario;
     private String concepto;
     private Double valor;
@@ -36,6 +39,10 @@ public class PagoPorAprobar implements Serializable {
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
+    public String getOrigenExterno() { return origenExterno; }
+    public void setOrigenExterno(String origenExterno) { this.origenExterno = origenExterno; }
+    public Long getIdOrigen() { return idOrigen; }
+    public void setIdOrigen(Long idOrigen) { this.idOrigen = idOrigen; }
     public String getOrigen() { return origen; }
     public void setOrigen(String origen) { this.origen = origen; }
 

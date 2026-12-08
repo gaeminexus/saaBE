@@ -44,6 +44,15 @@ public class EntidadRest {
     @EJB
     private EntidadService entidadService;
 
+    @EJB
+    private com.saa.ejb.crd.service.CesantiaParticipeService cesantiaService;
+
+    @EJB
+    private com.saa.ejb.crd.service.FallecimientoParticipeService fallecimientoService;
+
+    @EJB
+    private com.saa.ejb.crd.service.DescuentoPostDecesoService descuentoPostDecesoService;
+
     @Context
     private UriInfo context;
 
@@ -167,12 +176,16 @@ public class EntidadRest {
         System.out.println("LLEGA AL SERVICIO PUT");
         Response respuesta = null;
         try {
-            respuesta = Response.status(Response.Status.OK).entity(entidadService.saveSingle(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
+            conservarEstado(registro);
+            respuesta = Response.status(Response.Status.OK).entity(entidadService.saveFicha(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
             // U-2: usuario faltante o inexistente -> 400; no se procesó nada.
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.ejb.crd.util.DatosObligatoriosParticipeException eDatos) {
+            // L-4: faltan datos obligatorios de la ficha o la identificacion no vale / ya existe -> 400 con el texto tal cual.
+            return Response.status(Response.Status.BAD_REQUEST).entity(eDatos.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             respuesta = Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
@@ -191,12 +204,16 @@ public class EntidadRest {
         System.out.println("LLEGA AL POST");
         Response respuesta = null;
         try {
-            respuesta = Response.status(Response.Status.OK).entity(entidadService.saveSingle(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
+            conservarEstado(registro);
+            respuesta = Response.status(Response.Status.OK).entity(entidadService.saveFicha(registro, usuario)).type(MediaType.APPLICATION_JSON).build();
         } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
             // U-2: usuario faltante o inexistente -> 400; no se procesó nada.
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.ejb.crd.util.DatosObligatoriosParticipeException eDatos) {
+            // L-4: faltan datos obligatorios de la ficha o la identificacion no vale / ya existe -> 400 con el texto tal cual.
+            return Response.status(Response.Status.BAD_REQUEST).entity(eDatos.getMessage()).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             respuesta = Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
@@ -453,4 +470,230 @@ public class EntidadRest {
         }
     }
 
+
+    /** saa.crd.estadoSoloPorAcciones (apagada): con el partícipe ya existente, el estado del cuerpo (ENTDIDST) se ignora. */
+    private void conservarEstado(Entidad registro) throws Throwable {
+        if (registro == null || registro.getCodigo() == null || !com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
+            return;
+        }
+        Entidad guardado = entidadDaoService.find(new Entidad(), registro.getCodigo());
+        boolean existe = guardado != null;
+        registro.setIdEstado(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "ENTD", registro.getCodigo(), "idEstado", registro.getIdEstado(),
+            existe ? guardado.getIdEstado() : null));
+    }
+
+    /** Estados a los que se puede pasar un partícipe a mano (propiedad saa.crd.estadosParticipeManuales): [{codigo, nombre}]. */
+    @GET
+    @Path("/estadosManuales")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response estadosManuales() {
+        System.out.println("LLEGA AL SERVICIO GET - ENTD estadosManuales");
+        try {
+            return Response.ok(entidadService.estadosManuales()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al obtener los estados manuales: " + e.getMessage())
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** Cuerpo de cambiarEstadoManual. */
+    public static class CambioEstadoManual {
+        public Long idEstado;
+        public String motivo;
+        public String usuario;
+    }
+
+    /**
+     * Cambio manual de estado: 200 con la entidad; 409 {@code ESTADO_NO_MANUAL} (el destino no está en la lista o el estado
+     * actual tiene salida propia); 400 si falta el motivo o el usuario no es válido.
+     */
+    @POST
+    @Path("/{id}/cambiarEstadoManual")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response cambiarEstadoManual(@PathParam("id") Long id, CambioEstadoManual cuerpo) {
+        System.out.println("LLEGA AL SERVICIO POST - ENTD cambiarEstadoManual: " + id);
+        try {
+            CambioEstadoManual c = cuerpo != null ? cuerpo : new CambioEstadoManual();
+            return Response.ok(entidadService.cambiarEstadoManual(id, c.idEstado, c.motivo, c.usuario)).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException e) {
+            return respuestaEstadoManual(Response.Status.BAD_REQUEST.getStatusCode(), "No se puede procesar sin un usuario válido: " + e.getMotivo(), "USUARIO_INVALIDO");
+        } catch (com.saa.basico.util.IncomeException e) {
+            String mensaje = e.getMessage() != null ? e.getMessage() : "Error inesperado";
+            String codigo = mensaje.contains(":") ? mensaje.substring(0, mensaje.indexOf(':')).trim() : "";
+            int status = 422;
+            if ("PARAMETRO_INVALIDO".equals(codigo)) {
+                status = Response.Status.BAD_REQUEST.getStatusCode();
+            } else if ("ESTADO_NO_MANUAL".equals(codigo)) {
+                status = Response.Status.CONFLICT.getStatusCode();
+            } else if ("PARTICIPE_NO_ENCONTRADO".equals(codigo)) {
+                status = Response.Status.NOT_FOUND.getStatusCode();
+            }
+            return respuestaEstadoManual(status, mensaje, codigo);
+        } catch (Throwable e) {
+            return respuestaEstadoManual(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), "Error al cambiar el estado: " + e.getMessage(), "");
+        }
+    }
+
+    private Response respuestaEstadoManual(int status, String mensaje, String codigo) {
+        java.util.Map<String, Object> cuerpo = new java.util.LinkedHashMap<>();
+        cuerpo.put("exito", Boolean.FALSE);
+        cuerpo.put("mensaje", mensaje);
+        cuerpo.put("error", codigo != null && !codigo.isEmpty() ? codigo : mensaje);
+        return Response.status(status).entity(cuerpo).type(MediaType.APPLICATION_JSON).build();
+    }
+
+    // ------------------------------------------------------------------ cesante (saa.crd.accionesCesante)
+
+    /** Solo lectura: los préstamos vigentes (operación, saldo, cuota) y los aportes que Petro dejaría de descontar. */
+    @GET
+    @Path("/{id}/previaCesante")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response previaCesante(@PathParam("id") Long id) {
+        System.out.println("LLEGA AL SERVICIO GET - ENTD previaCesante: " + id);
+        try {
+            return Response.ok(cesantiaService.previaCesante(id)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCesantia(e);
+        }
+    }
+
+    /**
+     * Pasa al partícipe a CESANTE. Multipart: {@code archivo} (PDF o imagen, obligatorio), {@code archivoNombre},
+     * {@code fechaSalida} (yyyy-MM-dd, obligatoria, no futura), {@code observaciones}, {@code confirmar} (true si tiene préstamos
+     * vigentes) y {@code usuario}. 200 con {@code { entidad, documento, estadoAnterior, estadoNuevo, prestamosVigentes }}.
+     */
+    @POST
+    @Path("/{id}/pasarACesante")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response pasarACesante(@PathParam("id") Long id,
+            @jakarta.ws.rs.FormParam("archivo") java.io.InputStream archivo,
+            @jakarta.ws.rs.FormParam("archivoNombre") String archivoNombre,
+            @jakarta.ws.rs.FormParam("fechaSalida") String fechaSalida,
+            @jakarta.ws.rs.FormParam("observaciones") String observaciones,
+            @jakarta.ws.rs.FormParam("confirmar") String confirmar,
+            @jakarta.ws.rs.FormParam("usuario") String usuario) {
+        System.out.println("LLEGA AL SERVICIO POST - ENTD pasarACesante: " + id);
+        try {
+            return Response.ok(cesantiaService.pasarACesante(id, fecha(fechaSalida), observaciones,
+                confirmar != null && Boolean.parseBoolean(confirmar.trim()), archivo, nombre(archivoNombre), usuario))
+                .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCesantia(e);
+        }
+    }
+
+    /**
+     * Reintegra al partícipe CESANTE a ACTIVO (o ACTIVO EN MORA si tiene cuotas en mora). Multipart: {@code archivo},
+     * {@code archivoNombre}, {@code fechaReingreso} (yyyy-MM-dd), {@code motivo} y {@code usuario}.
+     */
+    @POST
+    @Path("/{id}/reintegrarActivo")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response reintegrarActivo(@PathParam("id") Long id,
+            @jakarta.ws.rs.FormParam("archivo") java.io.InputStream archivo,
+            @jakarta.ws.rs.FormParam("archivoNombre") String archivoNombre,
+            @jakarta.ws.rs.FormParam("fechaReingreso") String fechaReingreso,
+            @jakarta.ws.rs.FormParam("motivo") String motivo,
+            @jakarta.ws.rs.FormParam("usuario") String usuario) {
+        System.out.println("LLEGA AL SERVICIO POST - ENTD reintegrarActivo: " + id);
+        try {
+            return Response.ok(cesantiaService.reintegrarActivo(id, fecha(fechaReingreso), motivo, archivo, nombre(archivoNombre), usuario))
+                .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCesantia(e);
+        }
+    }
+
+    private static java.time.LocalDate fecha(String valor) {
+        if (valor == null || valor.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return java.time.LocalDate.parse(valor.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    private static String nombre(String valor) {
+        return valor == null ? null : java.net.URLDecoder.decode(valor, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private Response respuestaCesantia(Throwable e) {
+        if (e instanceof com.saa.basico.util.UsuarioInvalidoException) {
+            return respuestaEstadoManual(Response.Status.BAD_REQUEST.getStatusCode(),
+                "No se puede procesar sin un usuario válido: " + ((com.saa.basico.util.UsuarioInvalidoException) e).getMotivo(), "USUARIO_INVALIDO");
+        }
+        if (e instanceof com.saa.basico.util.IncomeException) {
+            String mensaje = e.getMessage() != null ? e.getMessage() : "Error inesperado";
+            String codigo = mensaje.contains(":") ? mensaje.substring(0, mensaje.indexOf(':')).trim() : "";
+            int status = 422;
+            if (java.util.Arrays.asList("PARAMETRO_INVALIDO", "DOCUMENTO_OBLIGATORIO", "FECHA_INVALIDA", "EXTENSION_NO_PERMITIDA",
+                    "ARCHIVO_VACIO", "ARCHIVO_MUY_GRANDE").contains(codigo)) {
+                status = Response.Status.BAD_REQUEST.getStatusCode();
+            } else if (java.util.Arrays.asList("YA_CESANTE", "YA_FALLECIDO", "ESTADO_NO_PERMITE", "CONFIRMACION_REQUERIDA", "ACCION_NO_HABILITADA").contains(codigo)) {
+                status = Response.Status.CONFLICT.getStatusCode();
+            } else if ("PARTICIPE_NO_ENCONTRADO".equals(codigo)) {
+                status = Response.Status.NOT_FOUND.getStatusCode();
+            }
+            return respuestaEstadoManual(status, mensaje, codigo);
+        }
+        return respuestaEstadoManual(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), "Error en la acción de cesantía: " + e.getMessage(), "");
+    }
+
+    // ------------------------------------------------------------------ fallecimiento (saa.crd.accionFallecimiento)
+
+    /** Solo lectura: préstamos vivos con su saldo a la fecha del deceso, aportes por tipo y beneficiarios. {@code ?fechaDeceso=yyyy-MM-dd} (por defecto hoy). */
+    @GET
+    @Path("/{id}/previaFallecimiento")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response previaFallecimiento(@PathParam("id") Long id, @jakarta.ws.rs.QueryParam("fechaDeceso") String fechaDeceso) {
+        System.out.println("LLEGA AL SERVICIO GET - ENTD previaFallecimiento: " + id);
+        try {
+            return Response.ok(fallecimientoService.previaFallecimiento(id, fecha(fechaDeceso))).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCesantia(e);
+        }
+    }
+
+    /**
+     * Registra el fallecimiento: pasa al partícipe a CESANTE_FALLECIDO (5). Multipart: {@code archivo} (acta de defunción, PDF o
+     * imagen, obligatoria), {@code archivoNombre}, {@code fechaDeceso} (yyyy-MM-dd, obligatoria, no futura), {@code causa},
+     * {@code observaciones} y {@code usuario}.
+     */
+    @POST
+    @Path("/{id}/registrarFallecimiento")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response registrarFallecimiento(@PathParam("id") Long id,
+            @jakarta.ws.rs.FormParam("archivo") java.io.InputStream archivo,
+            @jakarta.ws.rs.FormParam("archivoNombre") String archivoNombre,
+            @jakarta.ws.rs.FormParam("fechaDeceso") String fechaDeceso,
+            @jakarta.ws.rs.FormParam("causa") String causa,
+            @jakarta.ws.rs.FormParam("observaciones") String observaciones,
+            @jakarta.ws.rs.FormParam("usuario") String usuario) {
+        System.out.println("LLEGA AL SERVICIO POST - ENTD registrarFallecimiento: " + id);
+        try {
+            return Response.ok(fallecimientoService.registrarFallecimiento(id, fecha(fechaDeceso), causa, observaciones, archivo,
+                nombre(archivoNombre), usuario)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCesantia(e);
+        }
+    }
+
+    /** Solo lectura (saa.crd.accionFallecimiento): los pagos y aportes de carga Petro con fecha posterior al día del deceso. */
+    @GET
+    @Path("/{id}/descuentosPostDeceso")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response descuentosPostDeceso(@PathParam("id") Long id) {
+        System.out.println("LLEGA AL SERVICIO GET - ENTD descuentosPostDeceso: " + id);
+        try {
+            return Response.ok(descuentoPostDecesoService.detectar(id)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaCesantia(e);
+        }
+    }
 }

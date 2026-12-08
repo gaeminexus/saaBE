@@ -224,4 +224,17 @@ public interface PrestamoService extends EntityService<Prestamo>{
      */
     Prestamo anular(Long idPrestamo, String usuario, String motivo, Long idEmpresa, Long idUsuario)
             throws Throwable;
+
+    /**
+     * Módulo de solicitudes (DISENO-MODULO-SOLICITUDES.md §4.4): crea el préstamo (PRST) de una solicitud y su tabla real, en
+     * GENERADO (1). Misma transacción que la aprobación.
+     */
+    Prestamo crearDesdeSolicitud(Prestamo nuevo, Long tieneCuotaCero) throws Throwable;
+
+    /** Aprueba el préstamo nacido de una solicitud: el aprobar de siempre sin repetir los niveles ni la evaluación (ya resueltos en la solicitud). */
+    com.saa.ejb.crd.service.dto.ResultadoAprobacionPrestamo aprobarDesdeSolicitud(Long idPrestamo, String usuario,
+            String observacion, Long idEmpresa, java.time.LocalDate fechaContable) throws Throwable;
+
+    /** La tabla que generaría el generador real para estos datos, sin guardar nada (la simulación de la solicitud). */
+    java.util.List<com.saa.ejb.crd.service.dto.CuotaProyectada> simularTabla(Prestamo prestamo, Long tieneCuotaCero) throws Throwable;
 }

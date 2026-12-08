@@ -98,6 +98,9 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
     private com.saa.ejb.crd.dao.TipoAporteDaoService tipoAporteDaoService;
 
     @EJB
+    private com.saa.ejb.crd.dao.EntidadDaoService entidadDaoService;
+
+    @EJB
     private com.saa.ejb.crd.service.ContabilizacionIndividualCreditoService contabilizacionIndividualCreditoService;
 
     @EJB
@@ -217,7 +220,25 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
         // persistir nada — ver validarSplitAportesDeposito.
         double valorPagarAportes = redondear(nvl(solicitud.getValorPagarAportes()));
         double valorPagarDeposito = redondear(nvl(solicitud.getValorPagarDeposito()));
-        validarSplitAportesDeposito(solicitud, prestamo.getEntidad(), totalPagar, valorPagarAportes,
+        // D15 (b) (P3-e1): con saa.acuerdo.vigentesYGarante los aportes pueden ser de un GARANTE registrado y activo de ESTE prestamo, con su documento de aceptacion; sin la propiedad, un idGarante se rechaza.
+        Entidad titularAportes = prestamo.getEntidad();
+        String errorGarante = com.saa.ejb.crd.service.ReglaAcuerdoGarante.errorDeSolicitud(solicitud.getIdGarante(), solicitud.getRutaDocumentoGarante(), valorPagarAportes,
+                TOLERANCIA, com.saa.ejb.crd.service.ReglaAcuerdoVigentes.activa());
+        if (errorGarante != null) {
+            throw new IncomeException(errorGarante);
+        }
+        if (solicitud.getIdGarante() != null) {
+            titularAportes = procesoPagoPrestamoService.validarGaranteParaAcuerdo(solicitud.getIdGarante(), solicitud.getRutaDocumentoGarante(), prestamo);
+            if (!com.saa.ejb.crd.service.ReglaAcuerdoGarante.aportesNoPasanDelPago(valorPagarAportes, totalPagar, TOLERANCIA)) {
+                throw new IncomeException("Los aportes del garante ($" + valorPagarAportes + ") no pueden pasar de lo que se paga en el acuerdo ($" + totalPagar + ").");
+            }
+            acuerdo.setIdGarante(solicitud.getIdGarante());
+            acuerdo.setIdEntidadTitularAportes(titularAportes.getCodigo());
+            acuerdo.setUsuarioAutorizaGarante(solicitud.getUsuario());
+            acuerdo.setFechaAutorizaGarante(LocalDateTime.now());
+            acuerdo.setRutaDocumentoGarante(solicitud.getRutaDocumentoGarante().trim());
+        }
+        validarSplitAportesDeposito(solicitud, titularAportes, totalPagar, valorPagarAportes,
                 valorPagarDeposito);
 
         acuerdo.setEmpresa(empresaDaoService.selectById(solicitud.getIdEmpresa(),
@@ -451,7 +472,7 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
         // de lo cobrado, tipo 2, por su pago; el tipo 9 no tiene pago y se busca por origen e idOrigen).
         if (acuerdo.getEmpresa() != null) {
             provisionInteresService.reProvisionarCondonacion(idAcuerdo, acuerdo.getEmpresa().getCodigo(),
-                    fecha != null ? fecha.toLocalDate() : LocalDate.now(), usuario);
+                    com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(fecha != null ? fecha.toLocalDate() : null, "la reapertura del acuerdo por reverso"), usuario);
         }
         acuerdo.setEstado(Long.valueOf(CrdEstadoAcuerdoCondonacion.VIGENTE));
         // Desenganchar el evento aplicado (aplicarAcuerdo:588 lo enlaza) — ese evento queda
@@ -636,7 +657,7 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
             }
             String glosaAportes = "Acuerdo " + idAcuerdo + " - Evento " + evento.getCodigo();
             try {
-                procesoPagoPrestamoService.consumirAportes(acuerdo.getEntidad(), aportes, fechaHora, usuario,
+                procesoPagoPrestamoService.consumirAportes(titularDeAportes(acuerdo), aportes, fechaHora, usuario,
                         glosaAportes, pago, acuerdo.getCobroCredito() != null
                                 ? acuerdo.getCobroCredito().getRutaRespaldo() : null);
             } catch (IncomeException e) {
@@ -1117,6 +1138,11 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
                     + " | Nombre: " + (acuerdo.getEntidad().getRazonSocial() != null
                     ? acuerdo.getEntidad().getRazonSocial() : "-");
         }
+        // D15 (b): los aportes son del garante: el asiento lo dice (titular y autorizacion), sin cambiar el resto.
+        if (acuerdo.getIdEntidadTitularAportes() != null) {
+            observacionCruce += " | APORTES DEL GARANTE (entidad " + acuerdo.getIdEntidadTitularAportes() + ", GRPR " + acuerdo.getIdGarante()
+                    + ", autoriza " + acuerdo.getUsuarioAutorizaGarante() + ")";
+        }
         if (prestamo != null && prestamo.getIdAsoprep() != null) {
             observacionCruce += " | idAsoprep: " + prestamo.getIdAsoprep();
         }
@@ -1168,6 +1194,18 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
     // Validaciones
     // =====================================================================
 
+    /** D15 (b): el titular de los aportes del acuerdo: el garante si el acuerdo lo registro, si no el prestatario de siempre. */
+    private Entidad titularDeAportes(AcuerdoCondonacion acuerdo) throws Throwable {
+        if (acuerdo.getIdEntidadTitularAportes() != null) {
+            Entidad titular = entidadDaoService.find(new Entidad(), acuerdo.getIdEntidadTitularAportes());
+            if (titular == null) {
+                throw new IncomeException("No existe el titular " + acuerdo.getIdEntidadTitularAportes() + " de los aportes del acuerdo " + acuerdo.getCodigo());
+            }
+            return titular;
+        }
+        return acuerdo.getEntidad();
+    }
+
     private Prestamo validar(SolicitudRegistroAcuerdo solicitud) throws Throwable {
         if (solicitud == null) {
             throw new IncomeException("La solicitud de registro del acuerdo es obligatoria");
@@ -1184,7 +1222,14 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
 
         // K7: universo del acuerdo, decidido por PRSTIDST — nunca ESPSCDGO.
         Long idEstado = prestamo.getIdEstado();
-        if (idEstado == null || (idEstado != EstadoPrestamo.EN_MORA
+        if (com.saa.ejb.crd.service.ReglaAcuerdoVigentes.esVigenteAdmitido(idEstado, com.saa.ejb.crd.service.ReglaAcuerdoVigentes.activa())) {
+            // D15 (a) (P3-e1): con saa.acuerdo.vigentesYGarante el acuerdo tambien aplica a un prestamo VIGENTE, con motivo obligatorio y marca de rastro en la observacion.
+            String errorMotivo = com.saa.ejb.crd.service.ReglaAcuerdoVigentes.errorDeMotivo(solicitud.getObservacion());
+            if (errorMotivo != null) {
+                throw new IncomeException(errorMotivo);
+            }
+            solicitud.setObservacion(com.saa.ejb.crd.service.ReglaAcuerdoVigentes.observacionMarcada(solicitud.getObservacion()));
+        } else if (idEstado == null || (idEstado != EstadoPrestamo.EN_MORA
                 && idEstado != EstadoPrestamo.DE_PLAZO_VENCIDO)) {
             throw new IncomeException("El préstamo " + solicitud.getIdPrestamo() + " está en estado "
                     + idEstado + "; un acuerdo de condonación solo aplica a préstamos EN_MORA ("

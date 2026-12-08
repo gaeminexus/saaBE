@@ -17,4 +17,16 @@ public interface PlantillasContabilidad {
     int CONTRA_PASIVO_DEUDOR = 3;
     /** Papel 4 (HABER), aux2 = 0: contrapartida sugerida de un activo con saldo acreedor (se reclasifica a un pasivo). */
     int CONTRA_ACTIVO_ACREEDOR = 4;
+
+    /** N-1: «CNT CIERRE DEL EJERCICIO»: cuentas del cierre del ejercicio y del traslado del resultado (alterno 41; semilla cnt/sql/416). */
+    int CIERRE_EJERCICIO = 41;
+
+    /**
+     * N-13b: «CNT CUENTAS DE CONTROL DEL SEMAFORO»: cuentas que los controles del semaforo /prdo/controlCierre leen por plantilla (alterno 42; semilla cnt/sql/417).
+     * Una cuenta de control nueva va como papel nuevo en esta misma plantilla, nunca como numero en el codigo.
+     */
+    int CUENTAS_CONTROL_SEMAFORO = 42;
+
+    /** Papel 1 (aux2 = 0) de la plantilla 42: cuenta de los jubilados (2.1.02.25.01, pensiones complementarias por pagar), contra el CJBM y la G44. */
+    int CONTROL_CUENTA_JUBILADOS = 1;
 }

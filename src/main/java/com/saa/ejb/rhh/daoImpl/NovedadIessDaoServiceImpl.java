@@ -112,6 +112,33 @@ public class NovedadIessDaoServiceImpl extends EntityDaoImpl<NovedadIess> implem
 		return query.getResultList();
 	}
 
+	@SuppressWarnings("unchecked")
+	@Override
+	public Object[] selectDetalleRubro(int rubro, int detalle) throws Throwable {
+		Query query = em.createQuery(" select   t.valorNumerico, t.valorAlfanumerico "
+				+ " from     DetalleRubro t "
+				+ " where    t.rubro.codigoAlterno = :rubro "
+				+ "          and t.codigoAlterno = :detalle ");
+		query.setParameter("rubro", Long.valueOf(rubro));
+		query.setParameter("detalle", Long.valueOf(detalle));
+		List<Object[]> filas = query.getResultList();
+		if (filas == null || filas.size() != 1) {
+			return null;
+		}
+		Object[] f = filas.get(0);
+		Double numerico = f[0] != null ? Double.valueOf(((Number) f[0]).doubleValue()) : null;
+		return new Object[] { numerico, f[1] != null ? f[1].toString() : null };
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public NovedadIess selectByIdONulo(Long id) throws Throwable {
+		Query query = em.createQuery(" select t from NovedadIess t where t.codigo = :id ");
+		query.setParameter("id", id);
+		List<NovedadIess> filas = query.getResultList();
+		return (filas == null || filas.isEmpty()) ? null : filas.get(0);
+	}
+
 	/* (non-Javadoc)
 	 * @see com.saa.ejb.rhh.dao.NovedadIessDaoService#selectByContratoTipoEnVentana(java.lang.Long, java.lang.Long, java.time.LocalDate, java.time.LocalDate)
 	 */

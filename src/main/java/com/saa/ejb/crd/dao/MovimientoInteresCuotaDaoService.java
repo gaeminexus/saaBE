@@ -108,6 +108,12 @@ public interface MovimientoInteresCuotaDaoService extends EntityDao<MovimientoIn
     java.util.Map<Long, List<Object[]>> selectDevengoMoraDatadoPorCuotas(List<Long> idsCuota) throws Throwable;
 
     /**
+     * N-3b: la mora que el ⑩ (devengo de mora del cierre, origen CIERRE, MVIC tipo 5 vigente) devengo en cada cuota con fecha contable hasta {@code hasta} inclusive: la que esta en 1.4.02.
+     * No cuenta el excedente que un cobro reconocio directo a ingreso (origen COBRO).
+     */
+    java.util.Map<Long, Double> selectDevengoMoraCierreHasta(List<Long> idsCuota, java.time.LocalDate hasta) throws Throwable;
+
+    /**
      * Lote 15 (D-196 a): la mora contabilizada pendiente de UN préstamo a una fecha, la misma regla por préstamo del lote 7b (sin piso por cuota):
      * {@code devengo MVIC 5 - 6 (fecha contable <= fecha) - mora cobrada vigente (<= fecha) - mora condonada de los acuerdos APLICADOS con fecha <= fecha
      * (menos el acuerdo excluido)}. Puede ser negativa; el llamador aplica el piso.

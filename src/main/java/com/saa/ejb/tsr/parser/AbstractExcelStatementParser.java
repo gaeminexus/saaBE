@@ -68,6 +68,21 @@ import com.saa.model.tsr.DetalleExtractoBancario;
  */
 public abstract class AbstractExcelStatementParser implements BankStatementParser {
 
+	/** DEXBDSCR mide 500 BYTES. */
+	public static final int LIMITE_DESCRIPCION_DEXB = 500;
+
+	/**
+	 * P3-e2 G11: la descripcion de cada linea del extracto se trunca por BYTES UTF-8 (500, DEXBDSCR) para que un concepto largo con tildes no haga
+	 * fallar el INSERT con ORA-12899. Si corta, el original va al log.
+	 */
+	public static String descripcionDeExtracto(String descripcion) {
+		String ajustada = com.saa.ejb.rpr.util.TextoBytes.truncarBytes(descripcion, LIMITE_DESCRIPCION_DEXB);
+		if (ajustada != descripcion) {
+			System.out.println("Extracto: descripcion truncada a " + LIMITE_DESCRIPCION_DEXB + " bytes. Original: " + descripcion);
+		}
+		return ajustada;
+	}
+
     protected final DataFormatter dataFormatter = new DataFormatter();
 
     @Override
@@ -92,7 +107,13 @@ public abstract class AbstractExcelStatementParser implements BankStatementParse
                 if (row == null) {
                     continue;
                 }
-                DetalleExtractoBancario detalle = parseRow(row);
+                DetalleExtractoBancario detalle;
+                try {
+                    detalle = parseRow(row);
+                } catch (ExtractoFormatoException e) {
+                    // N-9 (b): el helper que detecto la fecha mala no sabe en que fila esta; aqui si (base 1, como la ve el usuario).
+                    throw e.conUbicacion(Long.valueOf(row.getRowNum() + 1L), null);
+                }
                 if (detalle == null) {
                     // La subclase descarto la fila (no es una transaccion real:
                     // fila vacia, "Saldo inicial"/"Saldo Final" de JEP, etc.)
@@ -464,20 +485,91 @@ public abstract class AbstractExcelStatementParser implements BankStatementParse
      * "03/06/2026" es ambiguo con dd/mm/yyyy.
      */
     protected LocalDate parseFechaMDY(String texto) {
-        if (texto == null || texto.isBlank()) {
-            return null;
+        return fechaDeTexto(texto, PARSER_MDY);
+    }
+
+    /** Igual que {@link #parseFechaMDY(String)}; si la fecha no sirve, el error dice la columna (letra de Excel). */
+    protected LocalDate parseFechaMDY(String texto, int col) {
+        try {
+            return fechaDeTexto(texto, PARSER_MDY);
+        } catch (ExtractoFormatoException e) {
+            throw e.conUbicacion(null, letraColumna(col));
         }
-        return LocalDate.parse(texto.trim(), FORMATO_MDY);
     }
 
     /**
      * Fecha en texto dd/mm/yyyy (Banco Pacifico).
      */
     protected LocalDate parseFechaDMY(String texto) {
+        return fechaDeTexto(texto, PARSER_DMY);
+    }
+
+    /** Igual que {@link #parseFechaDMY(String)}; si la fecha no sirve, el error dice la columna (letra de Excel). */
+    protected LocalDate parseFechaDMY(String texto, int col) {
+        try {
+            return fechaDeTexto(texto, PARSER_DMY);
+        } catch (ExtractoFormatoException e) {
+            throw e.conUbicacion(null, letraColumna(col));
+        }
+    }
+
+    /**
+     * N-9 (b): para LEER. Cada uno conserva su ORDEN FIJO (dia/mes o mes/dia), pero acepta 1 o 2 digitos: {@code 6/1/2026} y
+     * {@code 06/01/2026}. {@link #FORMATO_DMY} y {@link #FORMATO_MDY} siguen siendo los de ESCRIBIR (dos digitos): no cambian lo que ya se
+     * imprime, por ejemplo la «Fecha real» que anexa Pacifico a la descripcion.
+     */
+    protected static final DateTimeFormatter PARSER_MDY = DateTimeFormatter.ofPattern("M/d/yyyy");
+    protected static final DateTimeFormatter PARSER_DMY = DateTimeFormatter.ofPattern("d/M/yyyy");
+
+    /**
+     * Anio minimo y maximo que se aceptan para un serial de Excel: 2000-01-01 a 2100-12-31, seriales 36526 a 73415 (fuera de ahi casi
+     * seguro es otro numero, no una fecha: un "2026" suelto daria 1905).
+     */
+    protected static final int ANIO_MINIMO_SERIAL = 2000;
+    protected static final int ANIO_MAXIMO_SERIAL = 2100;
+
+    /** Un entero o un decimal sin signo ni separadores ("45991", "45991.0"): se lee como serial de Excel, no como dia/mes/anio. */
+    protected static boolean esSerialTexto(String t) {
+        return t != null && t.matches("\\d+(\\.\\d+)?");
+    }
+
+    /**
+     * Fecha de un serial de Excel con {@link DateUtil} de POI (la misma conversion que ya usa la fecha nativa), solo entre los anios
+     * {@link #ANIO_MINIMO_SERIAL} y {@link #ANIO_MAXIMO_SERIAL}; fuera de ahi lanza {@link ExtractoFormatoException} sin ubicacion.
+     */
+    protected static LocalDate fechaDeSerial(double serial, String textoOriginal) {
+        LocalDateTime fechaHora = DateUtil.isValidExcelDate(serial) ? DateUtil.getLocalDateTime(serial) : null;
+        if (fechaHora == null || fechaHora.getYear() < ANIO_MINIMO_SERIAL || fechaHora.getYear() > ANIO_MAXIMO_SERIAL) {
+            throw new ExtractoFormatoException(null, null, "numero que no es una fecha de Excel valida (anios " + ANIO_MINIMO_SERIAL
+                    + " a " + ANIO_MAXIMO_SERIAL + ")", textoOriginal);
+        }
+        return fechaHora.toLocalDate();
+    }
+
+    /**
+     * Fecha de un texto con el orden FIJO del formato dado (nunca inferido de la forma del texto: «03/06/2026» es ambiguo), o un serial
+     * de Excel si el texto es un entero o decimal. Nulo o en blanco da {@code null}. Lo que no sea ninguna de las dos lanza
+     * {@link ExtractoFormatoException} sin ubicacion.
+     */
+    protected static LocalDate fechaDeTexto(String texto, DateTimeFormatter formato) {
         if (texto == null || texto.isBlank()) {
             return null;
         }
-        return LocalDate.parse(texto.trim(), FORMATO_DMY);
+        String t = texto.trim();
+        if (esSerialTexto(t)) {
+            return fechaDeSerial(Double.parseDouble(t), t);
+        }
+        try {
+            return LocalDate.parse(t, formato);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new ExtractoFormatoException(null, null, "no es una fecha valida (se esperaba " + (formato == PARSER_DMY
+                    ? "dia/mes/anio" : formato == PARSER_MDY ? "mes/dia/anio" : "el formato del banco") + " o un numero de fecha de Excel)", t);
+        }
+    }
+
+    /** Letra de columna de Excel (0 = A). */
+    protected static String letraColumna(int col) {
+        return org.apache.poi.ss.util.CellReference.convertNumToColString(col);
     }
 
     /**
@@ -514,14 +606,20 @@ public abstract class AbstractExcelStatementParser implements BankStatementParse
         if (cell == null || cell.getCellType() == CellType.BLANK) {
             return null;
         }
-        if (cell.getCellType() == CellType.NUMERIC) {
-            LocalDateTime fechaHora = DateUtil.getLocalDateTime(cell.getNumericCellValue());
-            return fechaHora.toLocalDate();
+        // N-9 (b): las constantes FORMATO_* son las de ESCRIBIR; para leer se usa el equivalente de 1 o 2 digitos, mismo orden fijo.
+        DateTimeFormatter paraLeer = formato == FORMATO_DMY ? PARSER_DMY : formato == FORMATO_MDY ? PARSER_MDY : formato;
+        try {
+            if (cell.getCellType() == CellType.NUMERIC) {
+                double serial = cell.getNumericCellValue();
+                return fechaDeSerial(serial, String.valueOf(serial));
+            }
+            String texto = getCellString(cell);
+            if (texto.isEmpty()) {
+                return null;
+            }
+            return fechaDeTexto(texto, paraLeer);
+        } catch (ExtractoFormatoException e) {
+            throw e.conUbicacion(Long.valueOf(row.getRowNum() + 1L), letraColumna(col));
         }
-        String texto = getCellString(cell);
-        if (texto.isEmpty()) {
-            return null;
-        }
-        return LocalDate.parse(texto.trim(), formato);
     }
 }

@@ -163,18 +163,12 @@ public class AplicacionPagoCxpDaoServiceImpl extends EntityDaoImpl<AplicacionPag
         // '001001000000123'): se comparan ambos sin guiones.
         String numeroNormalizado = numeroDocumento.trim().replace("-", "");
 
-        StringBuilder jpql = new StringBuilder(
-                " select f from FacturaCompra f " +
-                " where  FUNCTION('replace', f.numero, '-', '') = :numero ");
-        if (idTitular != null) {
-            jpql.append(" and f.titular.codigo = :idTitular ");
-        }
-        if (idEmpresa != null) {
-            jpql.append(" and f.empresa.codigo = :idEmpresa ");
-        }
-
-        Query query = em.createQuery(jpql.toString());
+        Query query = em.createQuery(jpqlFacturaByNumero(idTitular != null, idEmpresa != null));
         query.setParameter("numero", numeroNormalizado);
+        // G05: solo la factura VIGENTE (activa y no anulada en la emision), el mismo criterio de selectCarteraFacturasCompra. Antes una anulada y una
+        // vigente con el mismo numero daban «mas de una factura».
+        query.setParameter("activo", Long.valueOf(Estado.ACTIVO));
+        query.setParameter("anulada", ESTADO_EMISION_ANULADA);
         if (idTitular != null) {
             query.setParameter("idTitular", idTitular);
         }
@@ -182,6 +176,22 @@ public class AplicacionPagoCxpDaoServiceImpl extends EntityDaoImpl<AplicacionPag
             query.setParameter("idEmpresa", idEmpresa);
         }
         return query.getResultList();
+    }
+
+    /** El JPQL de {@code selectFacturaByNumero} (visible para la prueba): numero sin guiones, vigente, y titular/empresa si se piden. */
+    static String jpqlFacturaByNumero(boolean conTitular, boolean conEmpresa) {
+        StringBuilder jpql = new StringBuilder(
+                " select f from FacturaCompra f " +
+                " where  FUNCTION('replace', f.numero, '-', '') = :numero " +
+                " and    f.estado = :activo " +
+                " and    (f.estadoEmision is null or f.estadoEmision <> :anulada) ");
+        if (conTitular) {
+            jpql.append(" and f.titular.codigo = :idTitular ");
+        }
+        if (conEmpresa) {
+            jpql.append(" and f.empresa.codigo = :idEmpresa ");
+        }
+        return jpql.toString();
     }
 
     @Override
@@ -284,11 +294,9 @@ public class AplicacionPagoCxpDaoServiceImpl extends EntityDaoImpl<AplicacionPag
     // Cartera por pagar (docs/logica-negocio/cxp/API-CARTERA-CXP-CXC.md §3.2, P1-P4)
     // =====================================================================
 
-    // ESTADOEMISION = 3 (ANULADA) del lado compra -- mismo literal que usa
-    // GeneradorAtsServiceImpl.anuladosDe para las 4 entidades de venta/compra; no hay una
-    // interfaz de rubros para el lado compra (CriterioVentaVigente es explícitamente del lado
-    // venta, con otro significado de "estado").
-    private static final Long ESTADO_EMISION_ANULADA = Long.valueOf(3L);
+    // ESTADOEMISION = 3 (ANULADA) del lado compra -- mismo valor que usa GeneradorAtsServiceImpl.anuladosDe para las 4 entidades de venta/compra.
+    // Vive en el rubro com.saa.rubros.EstadoEmisionFacturaCompra (CriterioVentaVigente es del lado venta, con otro significado de "estado").
+    private static final Long ESTADO_EMISION_ANULADA = Long.valueOf(com.saa.rubros.EstadoEmisionFacturaCompra.ANULADA);
 
     @Override
     public List<Object[]> selectCarteraFacturasCompra(Long idEmpresa, LocalDateTime corteMasUnDia,

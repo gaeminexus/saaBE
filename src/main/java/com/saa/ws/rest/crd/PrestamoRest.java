@@ -77,9 +77,15 @@ public class PrestamoRest {
     
     @EJB
     private PrestamoDaoService prestamoDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.service.DesgravamenFallecimientoService desgravamenFallecimientoService;
     
     @EJB
     private PrestamoService prestamoService;
+
+    @EJB
+    private com.saa.ejb.crd.service.PagareFirmadoService pagareFirmadoService;
 
     /** C15 / D-018: listado de préstamos aprobados sin asiento de entrega. */
     @EJB
@@ -89,11 +95,17 @@ public class PrestamoRest {
     private com.saa.ejb.crd.service.SustitucionPrestamoService sustitucionPrestamoService;
 
     @EJB
+    private com.saa.ejb.crd.service.GarantiaOrdenPrestamoService garantiaOrdenPrestamoService;
+
+    @EJB
     private ProcesoPagoPrestamoService procesoPagoPrestamoService;
 
     /** C17: mes cerrado para cartera / contabilidad (CIERRES-BLOQUEANTES.md). */
     @EJB
     private com.saa.ejb.cnt.service.EstadoCierreService estadoCierreService;
+
+    @EJB
+    private com.saa.ejb.crd.service.VistaPreviaCascadaService vistaPreviaCascadaService;
 
     @EJB
     private AbonoCapitalPrestamoService abonoCapitalPrestamoService;
@@ -117,9 +129,6 @@ public class PrestamoRest {
     private DetalleCobroCreditoDaoService detalleCobroCreditoDaoService;
 
     /** C31c: sincronización explícita de la garantía en cuentas de orden ({@code /sincronizarGarantia}). */
-    @EJB
-    private com.saa.ejb.crd.service.GarantiaOrdenPrestamoService garantiaOrdenPrestamoService;
-
     @Context
     private UriInfo context;
     
@@ -274,6 +283,7 @@ public class PrestamoRest {
     public Response put(Prestamo registro) {
         System.out.println("LLEGA AL SERVICIO PUT DE Prestamo");
         try {
+            conservarEstado(registro);
             Prestamo resultado = prestamoService.saveSingle(registro);
             return Response.status(Response.Status.OK)
                     .entity(resultado)
@@ -306,6 +316,7 @@ public class PrestamoRest {
     public Response post(Prestamo registro) {
         System.out.println("LLEGA AL SERVICIO POST DE Prestamo");
         try {
+            conservarEstado(registro);
             Prestamo resultado = prestamoService.saveSingle(registro);
             return Response.status(Response.Status.CREATED)
                     .entity(resultado)
@@ -678,13 +689,97 @@ public class PrestamoRest {
     }
 
     /**
+     * saa.crd.estadoSoloPorAcciones (apagada): con el prestamo ya existente, el estado (PRSTIDST, ESPSCDGO) y el idAsoprep del
+     * cuerpo se ignoran y se conserva lo guardado; el estado cambia por aprobar, rechazar, anular, desembolsar, cobros o mora.
+     */
+    private void conservarEstado(Prestamo registro) throws Throwable {
+        if (registro == null || registro.getCodigo() == null || !com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.activa()) {
+            return;
+        }
+        Prestamo guardado = prestamoDaoService.find(new Prestamo(), registro.getCodigo());
+        boolean existe = guardado != null;
+        registro.setIdEstado(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "PRST", registro.getCodigo(), "idEstado", registro.getIdEstado(),
+            existe ? guardado.getIdEstado() : null));
+        registro.setEstadoPrestamo(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "PRST", registro.getCodigo(), "estadoPrestamo",
+            registro.getEstadoPrestamo(), existe ? guardado.getEstadoPrestamo() : null));
+        registro.setIdAsoprep(com.saa.ejb.crd.service.ReglaEstadoSoloPorAcciones.conservar(true, existe, "PRST", registro.getCodigo(), "idAsoprep", registro.getIdAsoprep(),
+            existe ? guardado.getIdAsoprep() : null));
+    }
+
+    /**
      * Un préstamo que sustituye a otro (idPrestamoOriginal) rechazado por una regla de negocio:
      * 422 con {@code mensaje} (API-REESTRUCTURACION-NOVACION.md §3). El resto de los guardados
      * conserva su comportamiento de siempre.
      */
+    /**
+     * Fallecimiento (saa.crd.accionFallecimiento, apagada): cómo se repartiría lo que paga la aseguradora sobre este préstamo. Solo lectura.
+     * {@code ?valor=} es lo recibido (opcional): contra el saldo a la fecha del deceso, el faltante desde cesantía y jubilación, la
+     * condonación y el exceso con sus destinos.
+     */
+    @GET
+    @Path("/{id}/previaDesgravamen")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response previaDesgravamen(@PathParam("id") Long id, @QueryParam("valor") Double valor) {
+        System.out.println("LLEGA AL SERVICIO GET prst/previaDesgravamen - préstamo: " + id);
+        try {
+            return Response.ok(desgravamenFallecimientoService.previaDesgravamen(id, valor)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
     private boolean esRechazoDeSustitucion(Prestamo registro, Throwable e) {
         return registro != null && registro.getIdPrestamoOriginal() != null
-                && e instanceof com.saa.basico.util.IncomeException;
+                && e instanceof com.saa.basico.util.IncomeException
+                && !(e.getMessage() != null && e.getMessage().startsWith(com.saa.ejb.crd.service.ReglaSolicitud.CODIGO_USAR_SOLICITUDES));
+    }
+
+    /**
+     * D11 (P3-e1, fase 1): GET /prst/reversoCascada/vistaPrevia/{idEvento}?idEmpresa=. SOLO LECTURA: el evento a reversar y los posteriores vigentes con cuales serian re-aplicables y cual lo impide.
+     */
+    @GET
+    @Path("/reversoCascada/vistaPrevia/{idEvento}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response vistaPreviaReversoCascada(@PathParam("idEvento") Long idEvento, @QueryParam("idEmpresa") Long idEmpresa) {
+        System.out.println("VISTA PREVIA REVERSO CASCADA - evento: " + idEvento);
+        try {
+            return Response.ok(vistaPreviaCascadaService.reversoEnCascada(idEvento, idEmpresa)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /**
+     * D16 (P3-e1, fase 1): GET /prst/abono/vistaPreviaPosteriores/{idPrestamo}?fecha=yyyy-MM-dd&idEmpresa=. SOLO LECTURA: los pagos vigentes posteriores a la fecha del abono.
+     */
+    @GET
+    @Path("/abono/vistaPreviaPosteriores/{idPrestamo}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response vistaPreviaAbonoPosteriores(@PathParam("idPrestamo") Long idPrestamo, @QueryParam("fecha") String fecha,
+            @QueryParam("idEmpresa") Long idEmpresa) {
+        System.out.println("VISTA PREVIA ABONO POSTERIORES - prestamo: " + idPrestamo + " - fecha: " + fecha);
+        try {
+            java.time.LocalDate f = (fecha == null || fecha.trim().isEmpty()) ? null : java.time.LocalDate.parse(fecha.trim());
+            return Response.ok(vistaPreviaCascadaService.abonoConPosteriores(idPrestamo, f, idEmpresa)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /**
+     * K01 (P3-e1): GET /prst/garantiaSustitucion/{idOriginal}. Lo que la pantalla de novacion/reestructuracion precarga: el valor de la garantia del bien del ORIGINAL, que pasa al
+     * prestamo nuevo y que el usuario confirma o cambia (reavaluo) en el campo {@code valorGarantia} del nuevo. Respuesta {@code {aplica, familia, valorAnterior, propiedadEncendida}}.
+     */
+    @GET
+    @Path("/garantiaSustitucion/{idOriginal}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response garantiaSustitucion(@PathParam("idOriginal") Long idOriginal) {
+        System.out.println("GARANTIA SUSTITUCION - original: " + idOriginal);
+        try {
+            return Response.ok(garantiaOrdenPrestamoService.valorGarantiaParaSustitucion(idOriginal)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
     }
 
     /**
@@ -696,14 +791,16 @@ public class PrestamoRest {
     @GET
     @Path("/sustituibles/{idEntidad}")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response sustituibles(@PathParam("idEntidad") Long idEntidad, @QueryParam("tipo") String tipo) {
+    public Response sustituibles(@PathParam("idEntidad") Long idEntidad, @QueryParam("tipo") String tipo,
+            @QueryParam("idSolicitud") Long idSolicitud) {
         System.out.println("SUSTITUIBLES - Entidad: " + idEntidad + ", tipo: " + tipo);
         if (!"REESTRUCTURACION".equals(tipo) && !"NOVACION".equals(tipo)) {
             return respuestaFallo(Response.Status.BAD_REQUEST.getStatusCode(), ETAPA_VALIDACION,
                     "tipo debe ser REESTRUCTURACION o NOVACION", "PARAMETRO_INVALIDO");
         }
         try {
-            return Response.ok(sustitucionPrestamoService.sustituibles(idEntidad, tipo))
+            // idSolicitud (opcional): la solicitud que se está abriendo no cuenta como «solicitud en curso» que cancela el original.
+            return Response.ok(sustitucionPrestamoService.sustituibles(idEntidad, tipo, idSolicitud))
                     .type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return respuestaErrorNegocio(e);
@@ -800,6 +897,74 @@ public class PrestamoRest {
                 return respuestaFallo(Response.Status.NOT_FOUND.getStatusCode(), ETAPA_VALIDACION,
                         "Préstamo con ID " + id + " no encontrado", "");
             }
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    // ---- Pagare firmado (sql/447, contrato crd/API-PAGARE-FIRMADO.md) ----
+
+    /** Registra la firma del pagare: body {usuario, fechaFirma "yyyy-MM-dd"}. 422 con el motivo si no se puede. */
+    @POST
+    @Path("/{id}/pagareFirmado")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response registrarPagareFirmado(@PathParam("id") Long id, Map<String, Object> cuerpo) {
+        System.out.println("REGISTRAR PAGARE FIRMADO - PRESTAMO: " + id);
+        try {
+            Object usuario = cuerpo != null ? cuerpo.get("usuario") : null;
+            Object fecha = cuerpo != null ? cuerpo.get("fechaFirma") : null;
+            java.time.LocalDate fechaFirma = null;
+            if (fecha != null && !fecha.toString().trim().isEmpty()) {
+                try {
+                    fechaFirma = java.time.LocalDate.parse(fecha.toString().trim().substring(0, Math.min(10, fecha.toString().trim().length())));
+                } catch (java.time.format.DateTimeParseException ex) {
+                    return respuestaFallo(Response.Status.BAD_REQUEST.getStatusCode(), ETAPA_VALIDACION, "fechaFirma debe ser yyyy-MM-dd.", "PARAMETRO_INVALIDO");
+                }
+            }
+            return Response.ok(pagareFirmadoService.registrar(id, usuario != null ? usuario.toString() : null, fechaFirma)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /** Anula el registro mientras la orden de desembolso no este pagada: body {usuario, motivo}. */
+    @POST
+    @Path("/{id}/pagareFirmado/anular")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response anularPagareFirmado(@PathParam("id") Long id, Map<String, Object> cuerpo) {
+        System.out.println("ANULAR PAGARE FIRMADO - PRESTAMO: " + id);
+        try {
+            Object usuario = cuerpo != null ? cuerpo.get("usuario") : null;
+            Object motivo = cuerpo != null ? cuerpo.get("motivo") : null;
+            return Response.ok(pagareFirmadoService.anular(id, usuario != null ? usuario.toString() : null, motivo != null ? motivo.toString() : null))
+                .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /** Lo mismo que POST anular, con usuario y motivo en la URL: DELETE /rest/prst/{id}/pagareFirmado?usuario=..&motivo=.. */
+    @jakarta.ws.rs.DELETE
+    @Path("/{id}/pagareFirmado")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response anularPagareFirmadoPorDelete(@PathParam("id") Long id, @QueryParam("usuario") String usuario, @QueryParam("motivo") String motivo) {
+        System.out.println("ANULAR PAGARE FIRMADO (DELETE) - PRESTAMO: " + id);
+        try {
+            return Response.ok(pagareFirmadoService.anular(id, usuario, motivo)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /** {registrado, fechaFirma, usuario, fechaRegistro, idAdjunto, nombreArchivo}. */
+    @GET
+    @Path("/{id}/pagareFirmado")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response consultarPagareFirmado(@PathParam("id") Long id) {
+        try {
+            return Response.ok(pagareFirmadoService.consultar(id)).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
             return respuestaErrorNegocio(e);
         }
     }
@@ -2072,7 +2237,8 @@ public class PrestamoRest {
 
     /** Códigos de negocio que se responden como 409 CONFLICT */
     private static final List<String> CODIGOS_409 = Arrays.asList(
-        "ESTADO_NO_PERMITE", "EVENTO_YA_ANULADO", "EVENTO_POSTERIOR_VIGENTE", "PAGOS_SOBRE_TABLA_RECALCULADA");
+        "ESTADO_NO_PERMITE", "EVENTO_YA_ANULADO", "EVENTO_POSTERIOR_VIGENTE", "PAGO_POSTERIOR_VIGENTE", "PAGOS_SOBRE_TABLA_RECALCULADA", "ACCION_NO_HABILITADA",
+        "USAR_SOLICITUDES", "INTERES_MORA_PENDIENTE");
 
     /** Códigos de negocio que se responden como 400 BAD REQUEST */
     private static final List<String> CODIGOS_400 = Arrays.asList(
@@ -2154,6 +2320,45 @@ public class PrestamoRest {
         
         public void setFileName(String fileName) {
             this.fileName = fileName;
+        }
+    }
+    @jakarta.ejb.EJB
+    private com.saa.ejb.crd.service.NormalizacionSaldoOtrosService normalizacionSaldoOtrosService;
+
+    /**
+     * N-5: POST /prst/normalizarSaldoOtros?idEmpresa=&anio=&mes=&usuario=&motivo=&simular=true|false — lista (simular, por defecto) o normaliza el DTPRSLOT sin respaldo del mes
+     * con la misma consulta que bloquea el cierre de cartera (C35-02). Aplicar exige motivo y usuario; es idempotente; con la cartera del mes cerrada no. Rastro en CRD.HDTP.
+     */
+    @POST
+    @Path("/normalizarSaldoOtros")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response normalizarSaldoOtros(@QueryParam("idEmpresa") Long idEmpresa, @QueryParam("anio") Long anio, @QueryParam("mes") Long mes,
+            @QueryParam("usuario") String usuario, @QueryParam("motivo") String motivo, @QueryParam("simular") Boolean simular) {
+        System.out.println("LLEGA AL SERVICIO POST normalizarSaldoOtros - PRST - " + anio + "-" + mes);
+        try {
+            return Response.ok(normalizacionSaldoOtrosService.normalizar(idEmpresa, anio, mes, usuario, motivo, simular == null || simular.booleanValue()), MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST).entity("No se puede normalizar sin un usuario válido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(e instanceof com.saa.basico.util.IncomeException ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al normalizar el saldo otros: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /** N-5: POST /prst/reversarNormalizacionSaldoOtros?idEmpresa=&idPrestamo=&usuario=&motivo=&simular= — restaura DTPRSLOT desde CRD.HDTP (C35-02b) de un préstamo. Por defecto simula. */
+    @POST
+    @Path("/reversarNormalizacionSaldoOtros")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response reversarNormalizacionSaldoOtros(@QueryParam("idEmpresa") Long idEmpresa, @QueryParam("idPrestamo") Long idPrestamo,
+            @QueryParam("usuario") String usuario, @QueryParam("motivo") String motivo, @QueryParam("simular") Boolean simular) {
+        System.out.println("LLEGA AL SERVICIO POST reversarNormalizacionSaldoOtros - PRST - préstamo " + idPrestamo);
+        try {
+            return Response.ok(normalizacionSaldoOtrosService.reversar(idEmpresa, idPrestamo, usuario, motivo, simular == null || simular.booleanValue()), MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST).entity("No se puede revertir sin un usuario válido: " + eUsuario.getMotivo()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(e instanceof com.saa.basico.util.IncomeException ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al revertir la normalización: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
 }

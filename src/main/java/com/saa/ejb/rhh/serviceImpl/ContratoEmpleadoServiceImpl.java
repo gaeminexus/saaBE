@@ -155,9 +155,10 @@ public class ContratoEmpleadoServiceImpl implements ContratoEmpleadoService {
 			if (contratoEmpleado.getFechaRegistro() == null) {
 				contratoEmpleado.setFechaRegistro(LocalDate.now());
 			}
-			// VCN #23: las banderas que decide la nomina (aporte IESS, derecho a decimo cuarto, retencion en la fuente) nacen NULAS desde la ficha
-			// y la nomina trata el nulo como «N» (no aporta, no paga decimo, no retiene) sin avisar. Una alta sin ellas toma el valor de un empleado en
-			// relacion de dependencia («S»); un contrato de servicios profesionales se manda con «N» desde la pantalla.
+			// RRHH #23 (VCN #23): las banderas que decide la nomina (aporte IESS, derecho a decimo cuarto, retencion en la fuente) nacen NULAS desde la
+			// ficha y la nomina trata el nulo como «N» (no aporta, no paga decimo, no retiene) sin avisar. Una alta sin ellas toma el valor de un empleado
+			// en relacion de dependencia («S»); un contrato de servicios profesionales se manda con «N» desde la pantalla. Solo en el alta: un contrato
+			// existente con la bandera nula sigue nulo.
 			if (esBlanco(contratoEmpleado.getAportaIess())) {
 				contratoEmpleado.setAportaIess("S");
 			}

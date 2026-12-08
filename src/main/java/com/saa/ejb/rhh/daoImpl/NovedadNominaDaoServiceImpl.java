@@ -83,6 +83,40 @@ public class NovedadNominaDaoServiceImpl extends EntityDaoImpl<NovedadNomina> im
 	}
 
 	/* (non-Javadoc)
+	 * @see com.saa.ejb.rhh.dao.NovedadNominaDaoService#selectByIdONulo(java.lang.Long)
+	 */
+	@SuppressWarnings("unchecked")
+	@Override
+	public NovedadNomina selectByIdONulo(Long id) throws Throwable {
+		Query query = em.createQuery(" select   t "
+				+ " from     NovedadNomina t "
+				+ " where    t.codigo = :id ");
+		query.setParameter("id", id);
+		List<NovedadNomina> encontradas = query.getResultList();
+		return (encontradas == null || encontradas.isEmpty()) ? null : encontradas.get(0);
+	}
+
+	/* (non-Javadoc)
+	 * @see com.saa.ejb.rhh.dao.NovedadNominaDaoService#selectDetalleRubro(int, int)
+	 */
+	@SuppressWarnings("unchecked")
+	@Override
+	public String[] selectDetalleRubro(int rubro, int detalle) throws Throwable {
+		Query query = em.createQuery(" select   t.valorAlfanumerico, t.descripcion "
+				+ " from     DetalleRubro t "
+				+ " where    t.rubro.codigoAlterno = :rubro "
+				+ "          and t.codigoAlterno = :detalle ");
+		query.setParameter("rubro", Long.valueOf(rubro));
+		query.setParameter("detalle", Long.valueOf(detalle));
+		List<Object[]> filas = query.getResultList();
+		if (filas == null || filas.size() != 1) {
+			return null;
+		}
+		Object[] f = filas.get(0);
+		return new String[] { f[0] != null ? f[0].toString() : null, f[1] != null ? f[1].toString() : null };
+	}
+
+	/* (non-Javadoc)
 	 * @see com.saa.ejb.rhh.dao.NovedadNominaDaoService#selectPorDescripcion(java.lang.Long, java.lang.Long, java.lang.String)
 	 */
 	@SuppressWarnings("unchecked")

@@ -45,6 +45,9 @@ public class DetalleLiquidacionDaoServiceImpl extends EntityDaoImpl<DetalleLiqui
 							"baseCalculo",
 							"dias",
 							"orden",
+							"manual",
+							"valorCalculado",
+							"motivoAjuste",
 							"usuarioRegistro"};
 	}
 	
@@ -57,6 +60,17 @@ public class DetalleLiquidacionDaoServiceImpl extends EntityDaoImpl<DetalleLiqui
 				+ idLiquidacion);
 		Query query = em.createQuery(" delete from DetalleLiquidacion t "
 				+ " where  t.liquidacion.codigo = :idLiquidacion ");
+		query.setParameter("idLiquidacion", idLiquidacion);
+		return query.executeUpdate();
+	}
+
+	@Override
+	public int eliminaCalculadosByLiquidacion(Long idLiquidacion) throws Throwable {
+		System.out.println("Ingresa al metodo eliminaCalculadosByLiquidacion de DetalleLiquidacion, liquidacion: "
+				+ idLiquidacion);
+		Query query = em.createQuery(" delete from DetalleLiquidacion t "
+				+ " where  t.liquidacion.codigo = :idLiquidacion "
+				+ "        and (t.manual is null or t.manual <> 'S') ");
 		query.setParameter("idLiquidacion", idLiquidacion);
 		return query.executeUpdate();
 	}

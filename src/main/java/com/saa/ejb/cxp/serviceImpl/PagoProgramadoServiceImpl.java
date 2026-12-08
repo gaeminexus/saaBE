@@ -106,6 +106,9 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 	@EJB
 	private com.saa.ejb.crd.service.PrestamoService prestamoService;
 
+	@EJB
+	private com.saa.ejb.crd.service.PagareFirmadoService pagareFirmadoService;
+
 	/** Hook del reverso de un pago de pensión de jubilados (DISENO-PENSION-RETENIDA-SIN-CUENTA.md §3.4). */
 	@EJB
 	private com.saa.ejb.crd.service.PagoPensionComplementariaService pagoPensionComplementariaService;
@@ -1371,6 +1374,8 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 			PagoPorAprobar dto = new PagoPorAprobar();
 			dto.setId(pago.getId());
 			dto.setOrigen(origenDe(pago));
+			dto.setOrigenExterno(pago.getOrigenExterno());
+			dto.setIdOrigen(pago.getIdOrigen());
 			dto.setBeneficiario(pago.getTitular() != null ? pago.getTitular().getNombre()
 					: pago.getBeneficiarioNombre());
 			dto.setConcepto(conceptoDe(pago));
@@ -1496,6 +1501,11 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 					|| pago.getEstado().intValue() != EstadoPagoProgramado.POR_APROBAR) {
 				noAprobables.add("Pago " + pago.getId() + " está en estado " + pago.getEstado()
 						+ ", no POR_APROBAR.");
+			}
+			// saa.crd.pagareAntesDeDesembolso: el candado tambien aqui, para no girar cheque ni dejar el pago listo para un archivo bancario.
+			String sinPagare = errorPagareParaDesembolso(pago);
+			if (sinPagare != null) {
+				noAprobables.add("Pago " + pago.getId() + ": " + sinPagare);
 			}
 			total += (pago.getValor() != null ? pago.getValor().doubleValue() : 0.0);
 		}
@@ -1921,6 +1931,11 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 				throw new IncomeException("El pago " + pago.getId() + " se pagó con cheque: "
 						+ "el cheque ya se giró y no debe enviarse en el archivo de pagos.");
 			}
+			// saa.crd.pagareAntesDeDesembolso: el archivo bancario mueve el dinero fuera del sistema; sin firma no sale.
+			String sinPagare = errorPagareParaDesembolso(pago);
+			if (sinPagare != null) {
+				throw new IncomeException("El pago " + pago.getId() + ": " + sinPagare);
+			}
 			if (pago.getEstado() == null
 					|| pago.getEstado().intValue() != EstadoPagoProgramado.REGISTRADO) {
 				throw new IncomeException("El pago " + pago.getId() + " ya no está disponible: "
@@ -2079,7 +2094,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		// C6 (FECHA-CONTABLE-REPROCESO.md): la fecha de respuesta del banco es la fecha contable
 		// del pago (asiento y movimiento bancario salen de PGTRFRSP en contabilizarSegunOrigen).
 		// Por defecto hoy; explícita para re-procesar un lote de un mes pasado. Nunca futura.
-		LocalDate fechaRespuestaEfectiva = (fechaRespuesta != null) ? fechaRespuesta : LocalDate.now();
+		LocalDate fechaRespuestaEfectiva = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(fechaRespuesta, "la respuesta del banco");
 		if (fechaRespuestaEfectiva.isAfter(LocalDate.now())) {
 			throw new IncomeException("FECHA_CONTABLE_FUTURA: la fecha de respuesta del banco "
 					+ fechaRespuestaEfectiva + " es futura.");
@@ -3069,13 +3084,23 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 
 	private Asiento contabilizarPagoEgreso(PagoProgramado pago, Long idUsuario, boolean emitirMovimientoCheque)
 			throws Throwable {
+		// N-8 (b2): el centro de costo del egreso (guardado al registrarlo) va al contexto del asiento; se limpia siempre.
+		com.saa.ejb.cnt.util.ContextoCentroCosto.fijar(pago.getEgreso() != null ? pago.getEgreso().getCentroCosto() : null);
+		try {
+			return contabilizarPagoEgresoSinContexto(pago, idUsuario, emitirMovimientoCheque);
+		} finally {
+			com.saa.ejb.cnt.util.ContextoCentroCosto.limpiar();
+		}
+	}
+
+	private Asiento contabilizarPagoEgresoSinContexto(PagoProgramado pago, Long idUsuario, boolean emitirMovimientoCheque)
+			throws Throwable {
 
 		Egreso egreso = pago.getEgreso();
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
 		Long idCuentaBancaria = (pago.getCuentaBancaria() != null)
 				? pago.getCuentaBancaria().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null)
-				? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 		Cheque cheque = pago.getCheque();
 		String notaCheque = (cheque != null)
@@ -3274,6 +3299,12 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		// del pago (primero entra la cartera —D cartera / H socios por pagar— y después sale el dinero —D socios por pagar /
 		// H banco—), con la misma fecha PGTRFRSP. Idempotente; un préstamo que no está en APROBADO no se toca.
 		if (com.saa.rubros.OrigenPagoExterno.CRD_DESEMBOLSO_PRESTAMO.equals(pago.getOrigenExterno())) {
+			// saa.crd.pagareAntesDeDesembolso: ANTES de activar el prestamo y de generar asiento o movimiento. Es el embudo de todas las vias que
+			// confirman (registro con debito o cheque, aprobar con cheque, respuesta del banco, confirmacion manual): lanza y se revierte la transaccion.
+			String sinPagare = errorPagareParaDesembolso(pago);
+			if (sinPagare != null) {
+				throw new IncomeException(sinPagare);
+			}
 			activarPrestamoPorDesembolso(pago, idUsuario);
 		}
 
@@ -3288,8 +3319,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		}
 
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null)
-				? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 
 		// Sin desglose no hay contabilidad, y no es un error: es el caso previsto en el que la
@@ -3413,7 +3443,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 			throws Throwable {
 
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null) ? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 
 		com.saa.model.tsr.MovimientoCajaChica movimiento =
@@ -3501,7 +3531,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 			boolean emitirMovimientoCheque) throws Throwable {
 
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null) ? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 
 		com.saa.model.rhh.AnticipoEmpleado anticipo =
@@ -3689,7 +3719,8 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		if (com.saa.rubros.OrigenPagoExterno.CRD_PAGO_PENSION_COMPLEMENTARIA.equals(pago.getOrigenExterno())
 				&& pago.getIdOrigen() != null) {
 			// C45: con la fecha del reverso, para que el contra-movimiento del aporte no quede con la de hoy.
-			pagoPensionComplementariaService.volverAPendienteSiReversada(pago.getIdOrigen(), pago.getId(), fechaReverso);
+			// N-7 (a): con el usuario que reversa, para el asiento de reverso del devengo (si la propiedad esta encendida).
+			pagoPensionComplementariaService.volverAPendienteSiReversada(pago.getIdOrigen(), pago.getId(), fechaReverso, usuarioAnula);
 		}
 
 		Long idAsiento = (pago.getAsiento() != null) ? pago.getAsiento().getCodigo() : null;
@@ -3729,12 +3760,20 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 	 * Activa el préstamo de un pago de desembolso que se está confirmando. La advertencia (si la hay) queda en el pago
 	 * (transitoria, para la respuesta, y en su observación) y en el log: el pago se confirma igual, el dinero ya salió.
 	 */
+	private String errorPagareParaDesembolso(PagoProgramado pago) throws Throwable {
+		if (!com.saa.ejb.crd.service.ReglaPagareFirmado.activa()
+				|| !com.saa.rubros.OrigenPagoExterno.CRD_DESEMBOLSO_PRESTAMO.equals(pago.getOrigenExterno())) {
+			return null;
+		}
+		return pagareFirmadoService.errorParaDesembolso(pago.getIdOrigen());
+	}
+
 	private void activarPrestamoPorDesembolso(PagoProgramado pago, Long idUsuario) throws Throwable {
 		if (pago.getIdOrigen() == null) {
 			return;
 		}
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null) ? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		String advertencia = prestamoService.activarPorDesembolso(pago.getIdOrigen(), fecha, idEmpresa,
 				usuarioNombre(idUsuario));
 		if (advertencia != null) {
@@ -3964,8 +4003,7 @@ public class PagoProgramadoServiceImpl implements PagoProgramadoService {
 		Long idEmpresa = (pago.getEmpresa() != null) ? pago.getEmpresa().getCodigo() : null;
 		Long idCuentaBancaria = (pago.getCuentaBancaria() != null)
 				? pago.getCuentaBancaria().getCodigo() : null;
-		LocalDate fecha = (pago.getFechaRespuesta() != null)
-				? pago.getFechaRespuesta() : LocalDate.now();
+		LocalDate fecha = com.saa.ejb.cnt.service.FechaContableNegocio.deNegocioOHoy(pago.getFechaRespuesta(), "la contabilizacion del pago");
 		boolean debitoAutomatico = esDebitoAutomatico(pago);
 		Cheque cheque = pago.getCheque();
 		String notaCheque = (cheque != null)

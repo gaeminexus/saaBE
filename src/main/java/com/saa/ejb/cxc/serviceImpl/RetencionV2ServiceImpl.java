@@ -406,6 +406,12 @@ public class RetencionV2ServiceImpl implements RetencionV2Service {
 		writer.writeStartElement("docsSustento");
 		writer.writeCharacters("\n");
 
+		// N-8 (c): con saa.sri.retencionSustentoDeLaFactura, codSustento sale del sustento guardado del documento sustento (proveedor y
+		// empresa de la retencion). Solo el XML que se genera de aqui en adelante; las retenciones ya autorizadas no se tocan.
+		final boolean sustentoDeLaFactura = com.saa.ejb.cxc.util.SustentoRetencion.activa();
+		Long idProveedorSustento = (retencion.getProveedor() != null) ? retencion.getProveedor().getCodigo() : null;
+		Long idEmpresaSustento = (retencion.getFacturador() != null && retencion.getFacturador().getEmpresa() != null)
+				? retencion.getFacturador().getEmpresa().getCodigo() : null;
 		for (Object[] doc : documentos) {
 			String  tipoDocReten           = (String)  doc[0];
 			String  numDocReten            = (String)  doc[1];
@@ -421,7 +427,17 @@ public class RetencionV2ServiceImpl implements RetencionV2Service {
 			writer.writeStartElement("docSustento");
 			writer.writeCharacters("\n");
 
-			writeElement(writer, "codSustento",              "02", 6); // Tabla 5 ATS: 02=Factura
+			String codSustento = "02"; // Tabla 5 ATS: 02=Factura (valor fijo de siempre)
+			if (sustentoDeLaFactura) {
+				String guardado = aplicacionPagoCxpService.sustentoDelDocumentoSustento(tipoDocReten, numDocReten,
+						idProveedorSustento, idEmpresaSustento);
+				codSustento = com.saa.ejb.cxc.util.SustentoRetencion.codigoSustento(true, guardado);
+				if (guardado == null || !guardado.trim().equals(codSustento)) {
+					System.out.println("Retencion " + retencion.getId() + ": el documento sustento no tiene sustento guardado (o no se"
+							+ " pudo ubicar): codSustento 02, como siempre.");
+				}
+			}
+			writeElement(writer, "codSustento",              codSustento, 6);
 			writeElement(writer, "codDocSustento",           nvl(tipoDocReten, ""), 6);
 			writeElement(writer, "numDocSustento",
 					com.saa.ejb.cxc.util.NumeroDocumentoSri.normalizarA15(numDocReten), 6);

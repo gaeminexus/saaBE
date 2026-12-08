@@ -48,7 +48,13 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
     private static final double TOLERANCIA_MONTO = 0.01;
 
     @EJB
+    private com.saa.ejb.crd.service.GarantiaOrdenPrestamoService garantiaOrdenPrestamoService;
+
+    @EJB
     private PrestamoDaoService prestamoDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.SolicitudPrestamoDaoService solicitudPrestamoDaoService;
 
     @EJB
     private ProductoDaoService productoDaoService;
@@ -85,6 +91,11 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
 
     @Override
     public List<SustituiblePrestamo> sustituibles(Long idEntidad, String tipo) throws Throwable {
+        return sustituibles(idEntidad, tipo, null);
+    }
+
+    @Override
+    public List<SustituiblePrestamo> sustituibles(Long idEntidad, String tipo, Long idSolicitudExcluida) throws Throwable {
         System.out.println("SustitucionPrestamoService.sustituibles - entidad: " + idEntidad + " - tipo: " + tipo);
         if (idEntidad == null) {
             throw new IncomeException("PARAMETRO_INVALIDO: idEntidad es obligatorio");
@@ -105,14 +116,14 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
                     && estado != EstadoPrestamo.VIGENTE_POR_REVISAR && estado != EstadoPrestamo.EN_MORA)) {
                 continue;
             }
-            resultado.add(filaDe(prestamo, novacion, hoy));
+            resultado.add(filaDe(prestamo, novacion, hoy, idSolicitudExcluida));
         }
         return resultado;
     }
 
     /** La fila del listado de un préstamo: evalúa y arma el DTO (una sola fuente para el listado y B6). */
-    private SustituiblePrestamo filaDe(Prestamo prestamo, boolean novacion, LocalDate hoy) throws Throwable {
-        Evaluacion ev = evaluar(prestamo, novacion, hoy, null, null);
+    private SustituiblePrestamo filaDe(Prestamo prestamo, boolean novacion, LocalDate hoy, Long idSolicitudExcluida) throws Throwable {
+        Evaluacion ev = evaluar(prestamo, novacion, hoy, null, null, idSolicitudExcluida);
         SustituiblePrestamo fila = new SustituiblePrestamo();
         fila.setIdPrestamo(prestamo.getCodigo());
         fila.setIdAsoprep(prestamo.getIdAsoprep());
@@ -144,6 +155,11 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
 
     @Override
     public SustituiblePrestamo evaluarOriginal(Long idPrestamo, String tipo) throws Throwable {
+        return evaluarOriginal(idPrestamo, tipo, null);
+    }
+
+    @Override
+    public SustituiblePrestamo evaluarOriginal(Long idPrestamo, String tipo, Long idSolicitudExcluida) throws Throwable {
         System.out.println("SustitucionPrestamoService.evaluarOriginal - préstamo: " + idPrestamo + " - tipo: " + tipo);
         if (idPrestamo == null) {
             throw new IncomeException("PARAMETRO_INVALIDO: idPrestamo es obligatorio");
@@ -152,7 +168,7 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
         if (prestamo == null) {
             throw new IncomeException("PRESTAMO_NO_ENCONTRADO: no existe el préstamo " + idPrestamo);
         }
-        return filaDe(prestamo, esTipoNovacion(tipo), LocalDate.now());
+        return filaDe(prestamo, esTipoNovacion(tipo), LocalDate.now(), idSolicitudExcluida);
     }
 
     @Override
@@ -174,13 +190,22 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
 
     @Override
     public void validarAlGuardar(Prestamo nuevo) throws Throwable {
+        validarAlGuardar(nuevo, null);
+    }
+
+    @Override
+    public void validarAlGuardarSolicitud(Prestamo nuevo, Long idSolicitudExcluida) throws Throwable {
+        validarAlGuardar(nuevo, idSolicitudExcluida);
+    }
+
+    private void validarAlGuardar(Prestamo nuevo, Long idSolicitudExcluida) throws Throwable {
         System.out.println("SustitucionPrestamoService.validarAlGuardar - original: "
             + (nuevo != null ? nuevo.getIdPrestamoOriginal() : null));
         Prestamo original = cargarOriginal(nuevo);
         Producto producto = cargarProductoDe(nuevo);
         boolean novacion = tipoDeProducto(producto);
 
-        Evaluacion ev = evaluar(original, novacion, LocalDate.now(), producto, nuevo.getCodigo());
+        Evaluacion ev = evaluar(original, novacion, LocalDate.now(), producto, nuevo.getCodigo(), idSolicitudExcluida);
         if (ev.motivo != null) {
             throw new IncomeException(ev.motivo);
         }
@@ -319,8 +344,15 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
         // un mes pasado): ahora la fecha de negocio del asiento; hoy solo si no llega o es la de hoy.
         evento.setFecha(fechaEvento == null || !fechaEvento.isBefore(java.time.LocalDate.now())
             ? LocalDateTime.now() : fechaEvento.atStartOfDay());
+        // K01 (P3-e1): con saa.garantia.pasaAlNuevoEnSustitucion (apagada) la garantia del bien pasa al nuevo: constancia del valor anterior y nuevo y ajuste de las cuentas de orden.
+        // El nuevo ya trae esNovacion/reestructurado al terminar este metodo; aqui se marca antes para que el asiento diga la operacion correcta.
+        if (contexto.isNovacion()) {
+            nuevo.setEsNovacion(1L);
+        }
+        String constanciaGarantia = garantiaOrdenPrestamoService.ajustarGarantiaPorSustitucion(original, nuevo, fechaEvento, usuario);
         evento.setObservacion("Sustituido por el préstamo nuevo " + nuevo.getCodigo()
-            + (nuevo.getIdAsoprep() != null ? " (N° " + nuevo.getIdAsoprep() + ")" : ""));
+            + (nuevo.getIdAsoprep() != null ? " (N° " + nuevo.getIdAsoprep() + ")" : "")
+            + (constanciaGarantia != null ? " " + constanciaGarantia : ""));
         evento.setUsuario(usuario);
         evento.setFechaRegistro(LocalDateTime.now());
         evento.setEstado(1L);
@@ -355,6 +387,11 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
      */
     private Evaluacion evaluar(Prestamo original, boolean novacion, LocalDate hoy, Producto productoElegido,
             Long idNuevoExcluido) throws Throwable {
+        return evaluar(original, novacion, hoy, productoElegido, idNuevoExcluido, null);
+    }
+
+    private Evaluacion evaluar(Prestamo original, boolean novacion, LocalDate hoy, Producto productoElegido,
+            Long idNuevoExcluido, Long idSolicitudExcluida) throws Throwable {
         Evaluacion ev = new Evaluacion();
         ev.familia = familiaDe(original.getProducto());
 
@@ -380,6 +417,19 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
             return ev;
         }
 
+        // Modulo de solicitudes (apagado): una solicitud en 1, 2 o 3 que ya cancela este original tambien es una sustitucion en curso.
+        if (com.saa.ejb.crd.service.ReglaSolicitud.activa()) {
+            List<com.saa.model.crd.SolicitudPrestamo> solicitudes =
+                solicitudPrestamoDaoService.selectEnCursoByOriginal(original.getCodigo(), idSolicitudExcluida);
+            if (solicitudes != null && !solicitudes.isEmpty()) {
+                com.saa.model.crd.SolicitudPrestamo otra = solicitudes.get(0);
+                ev.motivo = "El préstamo " + original.getCodigo() + " ya tiene la solicitud " + otra.getCodigo() + " ("
+                    + com.saa.ejb.crd.service.ReglaSolicitud.nombreEstado(otra.getEstado())
+                    + ") que lo cancela; termínela o desístala primero.";
+                return ev;
+            }
+        }
+
         // Cobro en trámite (REGISTRADO o APROBADO): el dinero está en camino y el VS no lo ve.
         int enTramite = 0;
         for (DetalleCobroCredito detalle : detalleCobroCreditoDaoService.selectByPrestamo(original.getCodigo())) {
@@ -402,6 +452,17 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
         ev.valorSustitucion = redondear(desglose.getCapitalPendiente() + desglose.getInteresPendiente()
             + desglose.getMoraPendiente() + desglose.getDesgravamenPendiente()
             + desglose.getSeguroIncendioPendiente());
+
+        // Opcion A del lider (saa.crd.reestructuracionSoloCapital, apagada): la reestructuracion no lleva interes ni mora.
+        if (!novacion) {
+            String conInteres = com.saa.ejb.crd.service.ReglaSolicitud.errorDeInteresMora(
+                com.saa.ejb.crd.service.ReglaSolicitud.soloCapitalActiva(), desglose.getInteresPendiente(),
+                desglose.getMoraPendiente(), desglose.getDesgravamenPendiente() + desglose.getSeguroIncendioPendiente());
+            if (conInteres != null) {
+                ev.motivo = conInteres;
+                return ev;
+            }
+        }
 
         // Días de la cuota pendiente más antigua con vencimiento anterior a la fecha de la operación.
         long dias = diasVencidoMasAntiguo(original, hoy);

@@ -748,17 +748,18 @@ public class ContabilizacionIndividualCreditoServiceImpl implements Contabilizac
     @Override
     public List<DetalleAsiento> haberDesdePagos(List<PagoPrestamo> pagos, Long idEmpresa,
             Long idPlantillaAplicacion, LocalDate fechaCorte, String prefijoDescripcion, String usuario) throws Throwable {
-        return construirHaberDesdePagos(pagos, idEmpresa, idPlantillaAplicacion, fechaCorte, prefijoDescripcion, usuario, true);
+        return construirHaberDesdePagos(pagos, idEmpresa, idPlantillaAplicacion, fechaCorte, prefijoDescripcion, usuario, null);
     }
 
     @Override
-    public List<DetalleAsiento> haberReclasificacion(List<PagoPrestamo> pagos, Long idEmpresa,
-            Long idPlantillaAplicacion, LocalDate fechaCorte, String prefijoDescripcion) throws Throwable {
-        return construirHaberDesdePagos(pagos, idEmpresa, idPlantillaAplicacion, fechaCorte, prefijoDescripcion, null, false);
+    public List<DetalleAsiento> haberReclasificacion(List<PagoPrestamo> pagos, Long idEmpresa, Long idPlantillaAplicacion,
+            LocalDate fechaCorte, String prefijoDescripcion, double moraAIngreso) throws Throwable {
+        return construirHaberDesdePagos(pagos, idEmpresa, idPlantillaAplicacion, fechaCorte, prefijoDescripcion, null, Double.valueOf(moraAIngreso));
     }
 
+    /** {@code moraIngresoFija} nulo = el asiento del cobro (separa la mora no devengada y escribe MVIC); con valor = sin efectos, N-3. */
     private List<DetalleAsiento> construirHaberDesdePagos(List<PagoPrestamo> pagos, Long idEmpresa,
-            Long idPlantillaAplicacion, LocalDate fechaCorte, String prefijoDescripcion, String usuario, boolean separarMora) throws Throwable {
+            Long idPlantillaAplicacion, LocalDate fechaCorte, String prefijoDescripcion, String usuario, Double moraIngresoFija) throws Throwable {
         List<DetalleAsiento> lineas = new ArrayList<>();
         if (pagos == null) {
             return lineas;
@@ -771,7 +772,7 @@ public class ContabilizacionIndividualCreditoServiceImpl implements Contabilizac
         Long idTipoPrestamo = null;
 
         for (PagoPrestamo pago : pagos) {
-            if (pago.getAnulado() != null && pago.getAnulado() == 1L) {
+            if (moraIngresoFija == null && pago.getAnulado() != null && pago.getAnulado() == 1L) {
                 continue;
             }
             DetallePrestamo cuota = pago.getDetallePrestamo();
@@ -853,7 +854,9 @@ public class ContabilizacionIndividualCreditoServiceImpl implements Contabilizac
         // C15 / D-017 (H4): la mora cobrada que no estaba devengada para su cuota (la del mes en
         // curso) va directo a ingreso; solo la ya devengada cancela 1.4.02.xx.
         double totalMoraIngreso = 0.0;
-        if (separarMora) {
+        if (moraIngresoFija != null) {
+            totalMoraIngreso = Math.max(0.0, Math.min(moraIngresoFija.doubleValue(), redondear(totalMora)));
+        } else {
             for (Double excedente : provisionInteresService.separarMoraNoDevengada(pagos, usuario).values()) {
                 totalMoraIngreso += nvl(excedente);
             }
@@ -1079,6 +1082,13 @@ public class ContabilizacionIndividualCreditoServiceImpl implements Contabilizac
      * lo rechaza (ver {@code CobroCreditoServiceImpl#esTipoAporteContabilizable}). Si llega,
      * es un tipo nuevo sin parametrizar — falla fuerte, no se adivina la cuenta. */
     private int aux1ParaTipoAporte(Long idTipoAporte) throws Throwable {
+        // E04 (P3-e1): con saa.aportes.cruceMapaUnico (apagada) el cruce usa el mapa unico de CrdLineaAsiento (acepta tambien el tipo 12 y el 24); apagada, el de abajo, como hoy.
+        if (com.saa.ejb.crd.service.MapaTipoAporteCruce.activa()) {
+            Integer aux1 = CrdLineaAsiento.aux1ParaTipoAporteCruce(idTipoAporte);
+            if (aux1 != null) {
+                return aux1.intValue();
+            }
+        }
         if (idTipoAporte != null && idTipoAporte == TIPO_APORTE_CESANTIA) {
             return CrdLineaAsiento.APORTES_CESANTIA;
         }
