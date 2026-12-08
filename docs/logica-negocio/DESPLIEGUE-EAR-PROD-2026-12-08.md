@@ -105,3 +105,17 @@ Armado por omen-saa-1-arb a pedido del líder.
 - **Antes del EAR:** `crd/sql/457` (columna). Llenado desde el histórico: `crd/sql/458` (ya corrido por el líder: 209 entidades) o `POST /rest/entd/poblarFechaJubilacionDesdeHistorico`.
 - **Vuelta atrás:** prod-1208e (la columna puede quedar).
 - **No verificado:** sin prueba contra la base ni en WildFly ni en navegador.
+
+---
+
+# prod-1208g (2026-12-08, encima de prod-1208f)
+
+Armado por omen-saa-1-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1208g\SaaEAR.ear`, SHA-256 `3545b4578435c8f1194dcefd6a966896927911a593fa2e504887252e40fa557d`. Zip (EAR + LEEME) partido en `prod-1208g\partes` (3 partes).
+- **De dónde sale:** saaBE `c25df552` y saaFE `cf8af9a` (origin/main).
+- **Qué trae:**
+  - Carga Petro: cruce entre las cuentas por aplicar en el mismo asiento de aplicación cuando un valor se aplica a otro concepto que el repartido (caso carga 512 de noviembre, `petro/REGLAS-CARGA-PETRO.md`).
+  - Archivos de la Superintendencia solo con el período contable cerrado: 409 en `POST /esrp/archivo` y `POST /dtmt/generarArchivo`; el FE bloquea B17, Q01 y G40–G51 (que arma él) consultando `/prdo/estado`.
+- **Sin scripts ni propiedades.** Vuelta atrás: prod-1208f.
+- **No verificado:** sin prueba contra la base, en WildFly ni en navegador.
