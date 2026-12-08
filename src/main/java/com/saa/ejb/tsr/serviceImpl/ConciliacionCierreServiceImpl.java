@@ -14,6 +14,8 @@ import com.saa.basico.util.IncomeException;
 import com.saa.ejb.cnt.service.PeriodoService;
 import com.saa.ejb.cnt.service.PlanCuentaService;
 import com.saa.ejb.cxp.dao.PagoProgramadoDaoService;
+import com.saa.ejb.tsr.util.EcuacionCierreTransito;
+import com.saa.ejb.tsr.util.ReglaGrupoAjuste;
 import com.saa.ejb.tsr.dao.ConciliacionContableDaoService;
 import com.saa.ejb.tsr.dao.ConciliacionDaoService;
 import com.saa.ejb.tsr.dao.CuentaBancariaDaoService;
@@ -126,7 +128,9 @@ public class ConciliacionCierreServiceImpl implements ConciliacionCierreService 
         resultado.setIdCuentaBancaria(idCuentaBancaria);
         resultado.setIdPeriodo(idPeriodo);
 
-        resultado.setConciliadosDelMes(obtenerConciliadosDelMes(idCuentaBancaria, idPeriodo));
+        List<GrupoConciliadoResumen> conciliados = obtenerConciliadosDelMes(idCuentaBancaria, idPeriodo);
+        resultado.setConciliadosDelMes(conciliados);
+        resultado.setAvisos(avisosDeAjuste(conciliados));
 
         List<DetalleExtractoBancario> pendientesExtracto = grupoConciliacionExtractoDaoService
                 .selectPendientes(idCuentaBancaria, idPeriodo);
@@ -265,9 +269,27 @@ public class ConciliacionCierreServiceImpl implements ConciliacionCierreService 
             dto.setValorAsiento(grupo.getValorAsiento());
             dto.setFechaConciliacion(grupo.getFechaConciliacion());
             dto.setUsuarioConcilia(grupo.getUsuarioConcilia());
+            dto.setTipoGrupo(grupo.getTipoGrupo() != null ? grupo.getTipoGrupo() : ReglaGrupoAjuste.TIPO_NORMAL);
+            if (ReglaGrupoAjuste.esAjuste(grupo)) {
+                dto.setMotivo(grupo.getMotivoAjuste());
+                dto.setReferencia(grupo.getReferenciaAjuste());
+                dto.setLineasAsiento(grupoConciliacionAsientoDaoService.selectByGrupo(grupo.getCodigo()).size());
+            }
             resultado.add(dto);
         }
         return resultado;
+    }
+
+    /** Un aviso por grupo de ajuste: «N lineas conciliadas como ajuste por X (motivo; referencia)». No bloquea nada. */
+    private List<String> avisosDeAjuste(List<GrupoConciliadoResumen> conciliados) {
+        List<String> avisos = new ArrayList<>();
+        for (GrupoConciliadoResumen g : conciliados) {
+            if (g.getTipoGrupo() != null && g.getTipoGrupo().longValue() == ReglaGrupoAjuste.TIPO_AJUSTE) {
+                avisos.add(ReglaGrupoAjuste.aviso(g.getLineasAsiento() != null ? g.getLineasAsiento() : 0, g.getUsuarioConcilia(), g.getMotivo(),
+                        g.getReferencia()));
+            }
+        }
+        return avisos;
     }
 
     // =====================================================================
@@ -375,6 +397,15 @@ public class ConciliacionCierreServiceImpl implements ConciliacionCierreService 
         resultado.setFechaCierre(cierre.getFechaCierre());
         resultado.setUsuarioCierre(usuario);
         resultado.setPartidasDeclaradas(nuevas.size());
+        // Grupos de ajuste (script 462): sus lineas ya cuentan como cubiertas (no son pendientes) y no entran a t1..t4; solo se avisa.
+        List<GrupoConciliadoResumen> ajustes = new ArrayList<>();
+        for (GrupoConciliadoResumen g : obtenerConciliadosDelMes(idCuentaBancaria, idPeriodo)) {
+            if (g.getTipoGrupo() != null && g.getTipoGrupo().longValue() == ReglaGrupoAjuste.TIPO_AJUSTE) {
+                ajustes.add(g);
+            }
+        }
+        resultado.setGruposAjuste(ajustes);
+        resultado.setAvisos(avisosDeAjuste(ajustes));
         System.out.println("Cierre de transito creado: id=" + cierre.getCodigo() + ", diferencia=" + diferencia);
         return resultado;
     }
@@ -596,7 +627,7 @@ public class ConciliacionCierreServiceImpl implements ConciliacionCierreService 
      */
     private double saldoExtractoEsperado(double saldoLibros, double sumaTipo1, double sumaTipo2,
             double sumaTipo3, double sumaTipo4) {
-        return saldoLibros - sumaTipo1 + sumaTipo2 + sumaTipo3 - sumaTipo4;
+        return EcuacionCierreTransito.saldoExtractoEsperado(saldoLibros, sumaTipo1, sumaTipo2, sumaTipo3, sumaTipo4);
     }
 
     private MovimientoBanco movimientoDeLaCuenta(Long idAsiento, Long idCuentaBancaria) throws Throwable {

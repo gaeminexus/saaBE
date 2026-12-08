@@ -17,6 +17,12 @@ public class GrupoConciliadoResumen implements Serializable {
     private Double valorAsiento;
     private LocalDateTime fechaConciliacion;
     private String usuarioConcilia;
+    /** 1 = normal, 2 = ajuste (solo contabilidad, sin extracto). */
+    private Long tipoGrupo;
+    private String motivo;
+    private String referencia;
+    /** Lineas de asiento del grupo (solo se llena en los de ajuste). */
+    private Integer lineasAsiento;
 
     public Long getIdGrupo() { return idGrupo; }
     public void setIdGrupo(Long idGrupo) { this.idGrupo = idGrupo; }
@@ -32,4 +38,16 @@ public class GrupoConciliadoResumen implements Serializable {
 
     public String getUsuarioConcilia() { return usuarioConcilia; }
     public void setUsuarioConcilia(String usuarioConcilia) { this.usuarioConcilia = usuarioConcilia; }
+
+    public Long getTipoGrupo() { return tipoGrupo; }
+    public void setTipoGrupo(Long tipoGrupo) { this.tipoGrupo = tipoGrupo; }
+
+    public String getMotivo() { return motivo; }
+    public void setMotivo(String motivo) { this.motivo = motivo; }
+
+    public String getReferencia() { return referencia; }
+    public void setReferencia(String referencia) { this.referencia = referencia; }
+
+    public Integer getLineasAsiento() { return lineasAsiento; }
+    public void setLineasAsiento(Integer lineasAsiento) { this.lineasAsiento = lineasAsiento; }
 }

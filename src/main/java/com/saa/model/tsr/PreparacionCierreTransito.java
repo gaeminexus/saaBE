@@ -16,6 +16,8 @@ public class PreparacionCierreTransito implements Serializable {
     private Long idCuentaBancaria;
     private Long idPeriodo;
     private List<GrupoConciliadoResumen> conciliadosDelMes;
+    /** Avisos no bloqueantes de los grupos de ajuste del mes. */
+    private List<String> avisos = new java.util.ArrayList<>();
     private List<PendienteExtractoTransito> pendientesExtracto;
     private List<PendienteAsientoTransito> pendientesAsiento;
 
@@ -54,4 +56,7 @@ public class PreparacionCierreTransito implements Serializable {
 
     public Double getDiferenciaSugerida() { return diferenciaSugerida; }
     public void setDiferenciaSugerida(Double diferenciaSugerida) { this.diferenciaSugerida = diferenciaSugerida; }
+
+    public List<String> getAvisos() { return avisos; }
+    public void setAvisos(List<String> avisos) { this.avisos = avisos; }
 }

@@ -38,6 +38,7 @@ import com.saa.ejb.tsr.service.DetalleExtractoBancarioService;
 import com.saa.ejb.tsr.service.GrupoConciliacionAsientoService;
 import com.saa.ejb.tsr.service.GrupoConciliacionContableService;
 import com.saa.ejb.tsr.service.GrupoConciliacionExtractoService;
+import com.saa.ejb.tsr.util.ReglaGrupoAjuste;
 import com.saa.ejb.tsr.util.ReglasD054;
 import com.saa.ejb.tsr.util.ReglasD054.OrigenLinea;
 import com.saa.model.cnt.DetalleAsiento;
@@ -306,6 +307,7 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
         grupo.setUsuarioConcilia(usuario);
         grupo.setFechaConciliacion(LocalDateTime.now());
         grupo.setEstado((long) Estado.ACTIVO);
+        grupo.setTipoGrupo(ReglaGrupoAjuste.TIPO_NORMAL);
         GrupoConciliacionContable grupoGuardado = grupoConciliacionContableService.saveSingle(grupo);
 
         for (DetalleExtractoBancario detalle : detallesExtracto) {
@@ -342,6 +344,104 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
         // que no se tocan): es solo el registro de que esa partida ya encontró su contraparte.
         saldarPartidasTransitoDeclaradas(detallesExtracto, idsAsiento);
 
+        conciliacionContableService.recalcularContadores(conciliacion.getCodigo());
+        return grupoGuardado;
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public GrupoConciliacionContable conciliarAjuste(Long idCuentaBancaria, Long idPeriodo, List<Long> idsDetalleAsiento,
+            String motivo, String referencia, String usuario) throws Throwable {
+        usuario = usuarioValidacionService.validar(usuario);
+        System.out.println("Ingresa al metodo conciliarAjuste con idCuentaBancaria: " + idCuentaBancaria + ", idPeriodo: " + idPeriodo
+                + ", asiento: " + idsDetalleAsiento);
+        if (idsDetalleAsiento == null || idsDetalleAsiento.isEmpty()) {
+            throw new IncomeException("Debe seleccionar al menos una linea de contabilidad para conciliar como ajuste");
+        }
+        if (new java.util.HashSet<>(idsDetalleAsiento).size() != idsDetalleAsiento.size()) {
+            throw new IncomeException("Hay lineas de asiento repetidas en la seleccion");
+        }
+        motivo = ReglaGrupoAjuste.textoObligatorio(motivo, "motivo", ReglaGrupoAjuste.MAX_MOTIVO);
+        referencia = ReglaGrupoAjuste.textoObligatorio(referencia, "referencia", ReglaGrupoAjuste.MAX_REFERENCIA);
+
+        CuentaBancaria cuenta = obtenerCuenta(idCuentaBancaria);
+        ConciliacionContable conciliacion = conciliacionContableService.obtenerOCrear(idCuentaBancaria, idPeriodo);
+        Periodo periodo = conciliacion.getPeriodo();
+        if (controlExtractoBancarioService.estaCerrado(periodo.getEmpresa().getCodigo(), idPeriodo)) {
+            throw new IncomeException("El periodo '" + periodo.getNombre()
+                    + "' ya esta cerrado para conciliacion bancaria. No se pueden crear conciliaciones nuevas.");
+        }
+
+        List<Long> yaEnGrupoAsiento = grupoConciliacionAsientoDaoService.selectIdsEnGrupoActivo(idsDetalleAsiento);
+        if (!yaEnGrupoAsiento.isEmpty()) {
+            throw new IncomeException("Las siguientes lineas de asiento ya estan conciliadas en otro grupo: " + yaEnGrupoAsiento);
+        }
+        List<DetalleAsiento> detallesAsiento = new ArrayList<>();
+        for (Long id : idsDetalleAsiento) {
+            DetalleAsiento detalle = detalleAsientoService.selectById(id);
+            if (detalle == null) {
+                throw new IncomeException("No se encontro DetalleAsiento con id " + id);
+            }
+            if (detalle.getPlanCuenta() == null || !cuenta.getPlanCuenta().getCodigo().equals(detalle.getPlanCuenta().getCodigo())) {
+                throw new IncomeException("La linea de asiento " + id + " no es de la cuenta contable de esta cuenta bancaria");
+            }
+            if (detalle.getAsiento() == null || detalle.getAsiento().getEmpresa() == null
+                    || !periodo.getEmpresa().getCodigo().equals(detalle.getAsiento().getEmpresa().getCodigo())) {
+                throw new IncomeException("La linea de asiento " + id + " no es de la empresa del periodo");
+            }
+            LocalDate fecha = detalle.getAsiento().getFechaAsiento();
+            if (fecha == null || fecha.isBefore(periodo.getPrimerDia()) || fecha.isAfter(periodo.getUltimoDia())) {
+                throw new IncomeException("La linea de asiento " + id + " no es del periodo '" + periodo.getNombre() + "'");
+            }
+            Long estadoAsiento = detalle.getAsiento().getEstado();
+            if (estadoAsiento == null || (estadoAsiento.longValue() != 1L && estadoAsiento.longValue() != 3L)) {
+                throw new IncomeException("El asiento de la linea " + id + " no esta vigente");
+            }
+            if (detalleTransitoDaoService.selectPendientePorDetalleAsiento(id) != null) {
+                throw new IncomeException("La linea de asiento " + id + " ya esta declarada en transito por otro cierre");
+            }
+            detallesAsiento.add(detalle);
+        }
+
+        double valorAsiento = 0.0;
+        LocalDate fechaMinima = null;
+        LocalDate fechaMaxima = null;
+        for (DetalleAsiento detalle : detallesAsiento) {
+            valorAsiento += valorNeto(detalle);
+            LocalDate fecha = detalle.getAsiento().getFechaAsiento();
+            if (fechaMinima == null || fecha.isBefore(fechaMinima)) {
+                fechaMinima = fecha;
+            }
+            if (fechaMaxima == null || fecha.isAfter(fechaMaxima)) {
+                fechaMaxima = fecha;
+            }
+        }
+
+        // Mismas columnas de auditoria que un grupo normal; valorExtracto = 0 porque el ajuste no tiene extracto.
+        GrupoConciliacionContable grupo = new GrupoConciliacionContable();
+        grupo.setConciliacionContable(conciliacion);
+        grupo.setValorExtracto(0.0);
+        grupo.setValorAsiento(valorAsiento);
+        grupo.setDiferencia(0.0 - valorAsiento);
+        grupo.setFechaMinima(fechaMinima);
+        grupo.setFechaMaxima(fechaMaxima);
+        grupo.setToleranciaDiasAplicada((long) obtenerToleranciaDias());
+        grupo.setUsuarioConcilia(usuario);
+        grupo.setFechaConciliacion(LocalDateTime.now());
+        grupo.setEstado((long) Estado.ACTIVO);
+        grupo.setTipoGrupo(ReglaGrupoAjuste.TIPO_AJUSTE);
+        grupo.setMotivoAjuste(motivo);
+        grupo.setReferenciaAjuste(referencia);
+        grupo.setObservaciones(motivo);
+        GrupoConciliacionContable grupoGuardado = grupoConciliacionContableService.saveSingle(grupo);
+
+        for (DetalleAsiento detalle : detallesAsiento) {
+            GrupoConciliacionAsiento enlace = new GrupoConciliacionAsiento();
+            enlace.setGrupo(grupoGuardado);
+            enlace.setDetalleAsiento(detalle);
+            grupoConciliacionAsientoService.saveSingle(enlace);
+        }
+        // Ni se cierran los MovimientoBanco ni se saldan partidas en transito: el banco no tiene estas lineas (por eso es un ajuste).
         conciliacionContableService.recalcularContadores(conciliacion.getCodigo());
         return grupoGuardado;
     }
@@ -512,7 +612,11 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
         Set<Long> idsAsiento = enlacesAsiento.stream()
                 .map(e -> e.getDetalleAsiento().getAsiento().getCodigo())
                 .collect(Collectors.toSet());
-        reabrirMovimientosBanco(idsAsiento);
+        // Un grupo de ajuste no cerro movimientos ni saldo partidas (ver conciliarAjuste): no hay nada que reabrir.
+        boolean esAjuste = ReglaGrupoAjuste.esAjuste(grupo);
+        if (!esAjuste) {
+            reabrirMovimientosBanco(idsAsiento);
+        }
 
         // Rubro 173: de vuelta a "Pendiente de revision".
         List<GrupoConciliacionExtracto> enlacesExtracto = grupoConciliacionExtractoDaoService.selectByGrupo(idGrupo);
@@ -525,7 +629,9 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
         // Simétrico de saldarPartidasTransitoDeclaradas: si deshacer este grupo implica
         // deshacer el saldo de una partida en tránsito, esta vuelve a Pendiente - reaparece en
         // selectPendientes como arrastrada, igual que antes de conciliarse.
-        reabrirPartidasTransitoDeclaradas(enlacesExtracto, idsAsiento);
+        if (!esAjuste) {
+            reabrirPartidasTransitoDeclaradas(enlacesExtracto, idsAsiento);
+        }
 
         grupo.setEstado((long) Estado.INACTIVO);
         grupoConciliacionContableService.saveSingle(grupo);
@@ -956,6 +1062,15 @@ public class ConciliacionContableMatchServiceImpl implements ConciliacionContabl
                 fila.setEstadoRevision(existente.getEstadoRevision());
                 fila.setUsuarioVerifica(existente.getUsuarioVerifica());
                 fila.setFechaVerificacion(existente.getFechaVerificacion());
+                // Grupos de ajuste (script 462): ya no son pendientes (la consulta los excluye como a cualquier grupo activo); se avisa de ellos.
+                for (GrupoConciliacionContable g : grupoConciliacionContableService.selectActivosByConciliacion(existente.getCodigo())) {
+                    if (ReglaGrupoAjuste.esAjuste(g)) {
+                        int lineas = grupoConciliacionAsientoDaoService.selectByGrupo(g.getCodigo()).size();
+                        fila.setTotalGruposAjuste(fila.getTotalGruposAjuste() + 1);
+                        fila.setTotalLineasAjuste(fila.getTotalLineasAjuste() + lineas);
+                        fila.getAvisosAjuste().add(ReglaGrupoAjuste.aviso(lineas, g.getUsuarioConcilia(), g.getMotivoAjuste(), g.getReferenciaAjuste()));
+                    }
+                }
             }
 
             fila.setTotalPendientesExtracto(

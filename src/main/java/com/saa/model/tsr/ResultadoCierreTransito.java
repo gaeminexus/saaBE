@@ -2,6 +2,8 @@ package com.saa.model.tsr;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * @author GaemiSoft
@@ -21,6 +23,10 @@ public class ResultadoCierreTransito implements Serializable {
     private LocalDateTime fechaCierre;
     private String usuarioCierre;
     private Integer partidasDeclaradas;
+    /** Avisos no bloqueantes: «N lineas conciliadas como ajuste por X (motivo, referencia)», uno por grupo de ajuste. */
+    private List<String> avisos = new ArrayList<>();
+    /** Los grupos de ajuste vigentes de la cuenta/periodo (tipo, motivo, referencia). */
+    private List<GrupoConciliadoResumen> gruposAjuste = new ArrayList<>();
 
     public Long getIdCierre() { return idCierre; }
     public void setIdCierre(Long idCierre) { this.idCierre = idCierre; }
@@ -51,4 +57,10 @@ public class ResultadoCierreTransito implements Serializable {
 
     public Integer getPartidasDeclaradas() { return partidasDeclaradas; }
     public void setPartidasDeclaradas(Integer partidasDeclaradas) { this.partidasDeclaradas = partidasDeclaradas; }
+
+    public List<String> getAvisos() { return avisos; }
+    public void setAvisos(List<String> avisos) { this.avisos = avisos; }
+
+    public List<GrupoConciliadoResumen> getGruposAjuste() { return gruposAjuste; }
+    public void setGruposAjuste(List<GrupoConciliadoResumen> gruposAjuste) { this.gruposAjuste = gruposAjuste; }
 }
