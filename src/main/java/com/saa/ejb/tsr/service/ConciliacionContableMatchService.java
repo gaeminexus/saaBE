@@ -68,6 +68,17 @@ public interface ConciliacionContableMatchService {
             List<Long> idsDetalleAsiento, String usuario) throws Throwable;
 
     /**
+     * Concilia SIN extracto lineas de contabilidad de la cuenta y el periodo: un grupo de ajuste (tipo 2, script 462) con las lineas de asiento y cero filas
+     * de extracto. Validaciones: usuario valido, motivo y referencia obligatorios, periodo de conciliacion abierto, las lineas son de la cuenta contable de
+     * esa cuenta bancaria y de ese periodo, y no estan ya en un grupo activo ni declaradas en transito. NO cambia el contrato de
+     * {@link #conciliarGrupo}. Deshacerlo es {@link #deshacerGrupo} como en cualquier grupo.
+     * <p>La regla anti-abuso es la ecuacion del cierre: las lineas del ajuste cuentan como cubiertas pero no entran a ninguna suma de partidas en transito
+     * y el saldo de libros sigue siendo el real; un deposito o cheque del mes que si debe verse en el banco, metido aqui, descuadra la ecuacion.</p>
+     */
+    GrupoConciliacionContable conciliarAjuste(Long idCuentaBancaria, Long idPeriodo, List<Long> idsDetalleAsiento, String motivo,
+            String referencia, String usuario) throws Throwable;
+
+    /**
      * Deshace un grupo ya conciliado - vuelve sus filas al pool de
      * pendientes. No permitido si el periodo ya está CERRADO.
      * @param idGrupo : Id del GrupoConciliacionContable a deshacer

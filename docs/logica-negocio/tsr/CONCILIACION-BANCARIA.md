@@ -188,3 +188,27 @@ Todos los nombres de tabla/columna de estas consultas (`TSR.MVCB`, `TSR.GCAS`,
 `TSR.GCEX`, `TSR.GRCC`, `CNT.DTAS`, `TSR.DEXB`, `CNT.ASNT`) están verificados
 contra las anotaciones `@Table`/`@Column`/`@JoinColumn` de las entidades JPA
 correspondientes.
+
+## 7. Grupo de ajuste: conciliar contabilidad sin extracto (script 462, 2026-12-08)
+
+Hay líneas de contabilidad de un período sin ninguna fila de extracto contra la cual conciliarlas (p. ej. ingresos de tesorería que reversan cheques de períodos
+anteriores nunca cobrados, que estaban dentro de la apertura sin línea propia). `conciliarGrupo` exige filas de los dos lados y declararlas como tipo 1 descuadra la
+ecuación, así que existe un **grupo de ajuste**: un `GrupoConciliacionContable` (TSR.GRCC) con líneas de asiento y cero filas de extracto.
+
+- **Columnas** (script `sql/462_DDL_GRCC_GRUPO_AJUSTE.sql`, correrlo ANTES del EAR): `GRCCTPGR` tipo (1 normal, 2 ajuste; DEFAULT 1), `GRCCMTAJ` motivo (obligatorio
+  en el ajuste, hasta 500) y `GRCCRFAJ` referencia (obligatoria, hasta 100). Entidad: `tipoGrupo`, `motivoAjuste`, `referenciaAjuste`.
+- **Endpoint** `POST /rest/cnct/conciliarAjuste`, cuerpo `{idCuentaBancaria, idPeriodo, idsDetalleAsiento, motivo, referencia, usuario}`. 201 con el
+  `GrupoConciliacionContable` creado; 400 con el texto del error si falta el usuario o falla una validación. Servicio: `ConciliacionContableMatchService.conciliarAjuste`;
+  el contrato de `conciliarGrupo` no cambia.
+- **Validaciones**: usuario válido; al menos una línea y sin repetidas; motivo y referencia; período de conciliación abierto; cada línea es de la cuenta contable de esa
+  cuenta bancaria, de la empresa y de las fechas del período, de un asiento vigente, y no está en otro grupo activo ni declarada en tránsito.
+- **Auditoría**: igual que un grupo normal (usuario, fecha, tolerancia de días vigente); `valorExtracto` 0, `valorAsiento` = neto de las líneas, `diferencia` = −valorAsiento.
+  No cierra movimientos de banco ni salda partidas en tránsito (el banco no tiene esas líneas).
+- **Deshacer**: `deshacerGrupo` como en cualquier grupo; las líneas vuelven a pendientes y no reabre movimientos ni partidas.
+- **Regla anti-abuso = la ecuación del cierre** (`EcuacionCierreTransito`): las líneas de un ajuste ya no son pendientes (la consulta excluye a todo grupo activo), por tanto
+  cuentan como cubiertas, pero NO entran a ninguna suma t1..t4 y `saldoLibros` sigue siendo el real. Un depósito o cheque del mes que sí debería verse en el banco, metido en
+  un ajuste, deja la ecuación sin cuadrar y el cierre rechaza. «Verificar» y el resumen por período ya tratan el ajuste como conciliado (usan la misma consulta de pendientes).
+- **Avisos no bloqueantes** (`ReglaGrupoAjuste.aviso`): «N líneas conciliadas como ajuste por X (motivo: …; referencia: …)», uno por grupo, en `ResultadoCierreTransito.avisos`
+  (con `gruposAjuste`), en `PreparacionCierreTransito.avisos` (y `conciliadosDelMes` con `tipoGrupo`, `motivo`, `referencia`, `lineasAsiento`) y en
+  `ResumenConciliacionCuenta` (`totalGruposAjuste`, `totalLineasAjuste`, `avisosAjuste`). `GET /cnct/grupos/{id}` devuelve la entidad con `tipoGrupo`, `motivoAjuste`, `referenciaAjuste`.
+- **Pruebas**: `sh tools/pruebas/correr-pruebas-conciliacionajuste.sh` (servicios reales con fakes en memoria).

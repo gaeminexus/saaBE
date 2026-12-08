@@ -211,6 +211,39 @@ public class ConciliacionContableRest {
     }
 
     /**
+     * Concilia SIN extracto lineas de contabilidad (grupo de ajuste, script 462). Cuerpo: {idCuentaBancaria, idPeriodo,
+     * idsDetalleAsiento, motivo, referencia, usuario}. 201 con el GrupoConciliacionContable (tipoGrupo 2); 400 si falta el
+     * usuario o las validaciones fallan (motivo/referencia vacios, periodo cerrado, linea ya conciliada, etc.).
+     */
+    @POST
+    @Path("/conciliarAjuste")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response conciliarAjuste(com.saa.model.tsr.SolicitudConciliarAjuste solicitud) {
+        try {
+            if (solicitud == null) {
+                return Response.status(Response.Status.BAD_REQUEST)
+                        .entity("Solicitud vacia").type(MediaType.APPLICATION_JSON).build();
+            }
+            GrupoConciliacionContable resultado = conciliacionContableMatchService.conciliarAjuste(
+                    solicitud.getIdCuentaBancaria(), solicitud.getIdPeriodo(), solicitud.getIdsDetalleAsiento(),
+                    solicitud.getMotivo(), solicitud.getReferencia(), solicitud.getUsuario());
+            return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.IncomeException eNegocio) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(eNegocio.getMessage())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al conciliar el ajuste: " + e.getMessage())
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /**
      * Deshace un grupo ya conciliado (vuelve sus filas al pool de pendientes).
      */
     @POST

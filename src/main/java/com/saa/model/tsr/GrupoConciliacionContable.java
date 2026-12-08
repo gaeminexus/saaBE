@@ -145,6 +145,24 @@ public class GrupoConciliacionContable implements Serializable {
     @Column(name = "GRCCESTD")
     private Long estado;
 
+    /**
+     * Tipo de grupo (script 462): 1 = normal (extracto contra contabilidad), 2 = ajuste (solo lineas de
+     * contabilidad, sin extracto). Ver {@code ReglaGrupoAjuste}.
+     */
+    @Basic
+    @Column(name = "GRCCTPGR")
+    private Long tipoGrupo = 1L;
+
+    /** Motivo del ajuste (obligatorio si tipoGrupo = 2). */
+    @Basic
+    @Column(name = "GRCCMTAJ", length = 500)
+    private String motivoAjuste;
+
+    /** Referencia del ajuste (obligatoria si tipoGrupo = 2). */
+    @Basic
+    @Column(name = "GRCCRFAJ", length = 100)
+    private String referenciaAjuste;
+
     // -------------------------------------------------------------------------
     // GETTERS Y SETTERS
     // -------------------------------------------------------------------------
@@ -243,5 +261,29 @@ public class GrupoConciliacionContable implements Serializable {
 
     public void setEstado(Long estado) {
         this.estado = estado;
+    }
+
+    public Long getTipoGrupo() {
+        return tipoGrupo;
+    }
+
+    public void setTipoGrupo(Long tipoGrupo) {
+        this.tipoGrupo = tipoGrupo;
+    }
+
+    public String getMotivoAjuste() {
+        return motivoAjuste;
+    }
+
+    public void setMotivoAjuste(String motivoAjuste) {
+        this.motivoAjuste = motivoAjuste;
+    }
+
+    public String getReferenciaAjuste() {
+        return referenciaAjuste;
+    }
+
+    public void setReferenciaAjuste(String referenciaAjuste) {
+        this.referenciaAjuste = referenciaAjuste;
     }
 }

@@ -42,6 +42,10 @@ public class ResumenConciliacionCuenta implements Serializable {
     private LocalDateTime fechaVerificacion;
     private Boolean extractoCargado;
     private Long idExtractoPeriodo;
+    /** Grupos de ajuste vigentes (solo contabilidad, sin extracto), sus lineas y un aviso por grupo. */
+    private Long totalGruposAjuste = 0L;
+    private Long totalLineasAjuste = 0L;
+    private java.util.List<String> avisosAjuste = new java.util.ArrayList<>();
 
     public CuentaBancaria getCuentaBancaria() {
         return cuentaBancaria;
@@ -114,4 +118,13 @@ public class ResumenConciliacionCuenta implements Serializable {
     public void setIdExtractoPeriodo(Long idExtractoPeriodo) {
         this.idExtractoPeriodo = idExtractoPeriodo;
     }
+
+    public Long getTotalGruposAjuste() { return totalGruposAjuste; }
+    public void setTotalGruposAjuste(Long totalGruposAjuste) { this.totalGruposAjuste = totalGruposAjuste; }
+
+    public Long getTotalLineasAjuste() { return totalLineasAjuste; }
+    public void setTotalLineasAjuste(Long totalLineasAjuste) { this.totalLineasAjuste = totalLineasAjuste; }
+
+    public java.util.List<String> getAvisosAjuste() { return avisosAjuste; }
+    public void setAvisosAjuste(java.util.List<String> avisosAjuste) { this.avisosAjuste = avisosAjuste; }
 }
