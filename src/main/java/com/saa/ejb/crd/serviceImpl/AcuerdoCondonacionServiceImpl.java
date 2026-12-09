@@ -787,6 +787,12 @@ public class AcuerdoCondonacionServiceImpl implements AcuerdoCondonacionService 
                 double moraCondonadaSolo = valorConceptoCondonado(detalles, CrdConceptoPrestamo.MORA);
                 provisionInteresService.condonarProvision(pendientes, interesCondonadoSolo, moraCondonadaSolo,
                         acuerdo.getEmpresa().getCodigo(), fechaAsiento, "CONDONACION", idAcuerdo, usuario);
+                // E-A (saa.cartera.acuerdoReversaProvisionResidual, apagada): las cuotas que el acuerdo dejó en 7 no vuelven a verse en el ⑦ (solo suma) ni en ningún reverso:
+                // lo que quede provisionado en ellas después de lo cobrado y lo condonado se reversa aquí, con el mismo origen para que anular el acuerdo lo restituya.
+                if (com.saa.ejb.crd.service.ModoCorteCartera.acuerdoReversaProvisionResidualActivo()) {
+                    provisionInteresService.reversarProvisionResidualEnCuotas(pendientes, acuerdo.getEmpresa().getCodigo(), fechaAsiento, "CONDONACION", idAcuerdo,
+                            usuario);
+                }
             }
         } else {
             System.out.println("  AcuerdoCondonacionService.aplicarAcuerdo - contabilidad de CRD"

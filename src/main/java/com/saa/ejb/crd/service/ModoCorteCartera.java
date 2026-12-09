@@ -594,6 +594,17 @@ public final class ModoCorteCartera {
         return Boolean.parseBoolean(System.getProperty(PROPIEDAD_BLOQUEO_CIERRE_PROVISION, "false").trim());
     }
 
+    /**
+     * E-A (acuerdo de condonación): propiedad de sistema que enciende el reverso del saldo de provisión QUE QUEDA en las cuotas que el acuerdo pasa a 7, después de lo cobrado
+     * ({@code reversarCobradoEnCuotas}) y de lo condonado ({@code condonarProvision}), que solo bajan hasta esos montos. Apagada por defecto: el acuerdo es el de siempre.
+     */
+    public static final String PROPIEDAD_ACUERDO_REVERSA_PROVISION_RESIDUAL = "saa.cartera.acuerdoReversaProvisionResidual";
+
+    /** E-A: ¿el acuerdo de condonación reversa la provisión residual de las cuotas que cierra? */
+    public static boolean acuerdoReversaProvisionResidualActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_ACUERDO_REVERSA_PROVISION_RESIDUAL, "false").trim());
+    }
+
     /** Lote 22: ¿está encendido el asiento automático del ajuste de último recurso? */
     public static boolean ajusteUltimoRecursoActivo() {
         return Boolean.parseBoolean(System.getProperty(PROPIEDAD_AJUSTE_ULTIMO_RECURSO, "false").trim());

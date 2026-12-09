@@ -211,6 +211,16 @@ K4. No los muestres.
 
 ---
 
+### La provisión residual de las cuotas que el acuerdo cierra (`saa.cartera.acuerdoReversaProvisionResidual`, apagada por defecto)
+
+**Por qué.** El acuerdo pasa a 7 las cuotas pendientes y reversa su provisión de interés y mora solo hasta **lo cobrado** (`reversarCobradoEnCuotas`) y **lo condonado** (`condonarProvision`). Lo que quede provisionado en una cuota cerrada no lo vuelve a ver nadie: el ⑦ solo suma y no recorre cuotas 7, y ningún reverso posterior las toca. Medido en producción (noviembre 2026) como la causa P1 del descuadre 1.4.02 / 1.4.99.05: provisión viva en cuotas 7 de préstamos con acuerdo de condonación.
+
+**Qué hace con la propiedad encendida.** Justo después de `condonarProvision`, `ProvisionInteresService.reversarProvisionResidualEnCuotas` lee el saldo que de verdad queda en el libro MVIC de esas cuotas (interés y mora, a la fecha del reverso si rige `saa.cartera.reversoCobroSaldoALaFecha`) y lo reversa **completo**, cuota por cuota, con la misma mecánica de la condonación: asiento D 1.4.99.05 / H gasto de provisión por tipo de préstamo (plantilla 36, papeles 81 y 80, nunca un número de cuenta) y MVIC tipo 9 con origen `CONDONACION` e id del acuerdo. Como usa el mismo origen, **anular el acuerdo** lo restituye con `reProvisionarCondonacion`, sin código nuevo. Sin saldo no hay asiento ni libro. El devengo vivo de esas cuotas ya lo reversaban el Lote 1b (interés, MVIC 12) y el Lote 15 (mora) en el asiento del evento.
+
+**Diferencia con lo pedido.** Va en su propio asiento (el de la provisión), igual que los otros dos reversos del acuerdo, no dentro del asiento de la condonación: la provisión nunca ha viajado en ese asiento y así la anulación del acuerdo la restituye por el camino que ya existe.
+
+**Cómo encenderla.** `/system-property=saa.cartera.acuerdoReversaProvisionResidual:add(value=true)` (jboss-cli; solo esa propiedad, nunca listar todas). Rige para los acuerdos que se APLIQUEN desde entonces; los anteriores no cambian. Para corregir los que ya existen hace falta un ajuste aparte (ver el diagnóstico P1). Apagada es exactamente el comportamiento de antes. Pruebas: `ProvisionResidualAcuerdoPruebas` (`tools/pruebas/correr-pruebas-provisionresidualacuerdo.sh`), sin base ni WildFly.
+
 ## 4. Universo: qué préstamos admiten acuerdo
 
 Solo **`EN_MORA (11)`** o **`DE_PLAZO_VENCIDO (8)`**, decidido por **`PRSTIDST`** — nunca por
