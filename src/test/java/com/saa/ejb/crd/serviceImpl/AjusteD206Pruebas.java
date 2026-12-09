@@ -32,6 +32,10 @@ import com.saa.rubros.SubProcesoCierreCartera;
 public class AjusteD206Pruebas {
 
     private static int fallos = 0;
+    /** Lo que el paso le pasa al objetivo como devengo de mora de la misma corrida (la captura el servicio falso). */
+    private static Map<Long, Double> devengoCapturado = null;
+    /** El ⑩ de la corrida que devuelve el DAO falso: filas {idCuota, idPrestamo, idTipo, mora}. */
+    private static List<Object[]> filasMora10 = new ArrayList<Object[]>();
     private static final LocalDate CORTE = LocalDate.of(2026, 11, 30);
     private static final long PLANT_17 = 117L;
     private static final long PLANT_36 = 136L;
@@ -106,6 +110,9 @@ public class AjusteD206Pruebas {
     private static Object cierreDao(Map<String, Double> saldos) {
         return Proxy.newProxyInstance(AjusteD206Pruebas.class.getClassLoader(),
                 new Class<?>[]{ com.saa.ejb.crd.dao.CierreCarteraDaoService.class }, (p, m, a) -> {
+                    if (m.getName().equals("selectMoraPorDevengarAlCorte")) {
+                        return filasMora10;
+                    }
                     if (m.getName().equals("selectSaldoContablePorCuenta")) {
                         String cuenta = (String) a[1];
                         List<Object[]> filas = new ArrayList<Object[]>();
@@ -122,6 +129,9 @@ public class AjusteD206Pruebas {
         return Proxy.newProxyInstance(AjusteD206Pruebas.class.getClassLoader(),
                 new Class<?>[]{ com.saa.ejb.crd.service.LibroInteresArranqueService.class }, (p, m, a) -> {
                     if (m.getName().equals("objetivoDevengadoNoCobradoPorTipo")) {
+                        @SuppressWarnings("unchecked")
+                        Map<Long, Double> adicional = (Map<Long, Double>) a[1];
+                        devengoCapturado = adicional;
                         return objetivo;
                     }
                     return null;
@@ -161,14 +171,19 @@ public class AjusteD206Pruebas {
     }
 
     private static SubProcesoCierre arma(CierreCarteraServiceImpl c, CierreCartera resultado) throws Throwable {
+        return arma(c, resultado, false);
+    }
+
+    private static SubProcesoCierre arma(CierreCarteraServiceImpl c, CierreCartera resultado, boolean alCorte) throws Throwable {
         SolicitudCierreCartera s = new SolicitudCierreCartera();
         s.setIdEmpresa(1L);
         s.setAnio(2026L);
         s.setMes(11L);
-        Method m = CierreCarteraServiceImpl.class.getDeclaredMethod("armaAjusteD206", SolicitudCierreCartera.class, LocalDate.class, CierreCartera.class);
+        Method m = CierreCarteraServiceImpl.class.getDeclaredMethod("armaAjusteD206", SolicitudCierreCartera.class, LocalDate.class, CierreCartera.class,
+                boolean.class);
         m.setAccessible(true);
         try {
-            return (SubProcesoCierre) m.invoke(c, s, CORTE, resultado);
+            return (SubProcesoCierre) m.invoke(c, s, CORTE, resultado, alCorte);
         } catch (InvocationTargetException e) {
             throw e.getCause();
         }
@@ -309,6 +324,91 @@ public class AjusteD206Pruebas {
             Map<Long, double[]> sinTres = objetivo(1100D, 450D, 0D);
             SubProcesoCierre sub3 = arma(cierre(sinTres, saldos(1000D, 500D, 0D, 1500D), true), new CierreCartera());
             verifica("tipo sin lineas y sin objetivo: se ignora", !sub3.getLineas().isEmpty());
+        }
+
+        System.out.println("2b) el ⑩ de la misma corrida llega al objetivo (tope de mora): igual que el ⑦, y solo al corte");
+        {
+            Map<Long, double[]> obj = objetivo(1100D, 450D, 300D);
+            filasMora10 = new ArrayList<Object[]>();
+            filasMora10.add(new Object[]{ 501L, 77L, 1L, 12.344D });
+            filasMora10.add(new Object[]{ 502L, 77L, 1L, 7.5D });
+            filasMora10.add(new Object[]{ 503L, 88L, 2L, 3D });
+            devengoCapturado = null;
+            arma(cierre(obj, saldos(1000D, 500D, 300D, 1500D), false), new CierreCartera(), true);
+            verifica("al corte el objetivo recibe el devengo del ⑩ de la corrida, por prestamo y sumado", devengoCapturado != null && devengoCapturado.size() == 2
+                    && casi(devengoCapturado.get(77L), 19.84D) && casi(devengoCapturado.get(88L), 3D));
+            devengoCapturado = null;
+            arma(cierre(obj, saldos(1000D, 500D, 300D, 1500D), false), new CierreCartera(), false);
+            verifica("fuera del modo al corte (y sin saa.cartera.devengoMoraCierre) no lo recibe: mapa vacio", devengoCapturado != null && devengoCapturado.isEmpty());
+            System.setProperty("saa.cartera.devengoMoraCierre", "true");
+            devengoCapturado = null;
+            arma(cierre(obj, saldos(1000D, 500D, 300D, 1500D), false), new CierreCartera(), false);
+            verifica("con saa.cartera.devengoMoraCierre = true tambien lo recibe (la misma condicion del ⑩ y del ⑦)", devengoCapturado != null && devengoCapturado.size() == 2);
+            System.clearProperty("saa.cartera.devengoMoraCierre");
+            filasMora10 = new ArrayList<Object[]>();
+        }
+
+        System.out.println("2c) el objetivo REAL (LibroInteresArranqueServiceImpl) con el tope de mora suma el devengo del ⑩ de la corrida a la mora contabilizada");
+        {
+            LibroInteresArranqueServiceImpl libro = new LibroInteresArranqueServiceImpl();
+            com.saa.model.crd.TipoPrestamo tp = new com.saa.model.crd.TipoPrestamo();
+            tp.setCodigo(1L);
+            com.saa.model.crd.Producto pd = new com.saa.model.crd.Producto();
+            pd.setTipoPrestamo(tp);
+            com.saa.model.crd.Prestamo pr = new com.saa.model.crd.Prestamo();
+            pr.setCodigo(77L);
+            pr.setProducto(pd);
+            pr.setIdEstado(2L);
+            com.saa.model.crd.DetallePrestamo cuota = new com.saa.model.crd.DetallePrestamo();
+            cuota.setCodigo(900L);
+            cuota.setPrestamo(pr);
+            cuota.setEstado(2L);
+            cuota.setInteres(100D);
+            cuota.setInteresVencido(0D);
+            cuota.setCapital(1000D);
+            cuota.setFechaVencimiento(java.time.LocalDateTime.of(2026, 10, 15, 0, 0));
+            inyecta(libro, "detallePrestamoDaoService", Proxy.newProxyInstance(AjusteD206Pruebas.class.getClassLoader(),
+                    new Class<?>[]{ com.saa.ejb.crd.dao.DetallePrestamoDaoService.class }, (p0, m, a) ->
+                            m.getName().equals("selectCuotasProvisionablesAlCorte") ? new ArrayList<com.saa.model.crd.DetallePrestamo>(List.of(cuota)) : null));
+            inyecta(libro, "pagoPrestamoDaoService", Proxy.newProxyInstance(AjusteD206Pruebas.class.getClassLoader(),
+                    new Class<?>[]{ com.saa.ejb.crd.dao.PagoPrestamoDaoService.class }, (p0, m, a) ->
+                            m.getName().equals("selectDatosPagosVigentesAlCorte") ? new ArrayList<Object[]>() : null));
+            inyecta(libro, "declaracionPlazoVencidoDaoService", Proxy.newProxyInstance(AjusteD206Pruebas.class.getClassLoader(),
+                    new Class<?>[]{ com.saa.ejb.crd.dao.DeclaracionPlazoVencidoDaoService.class }, (p0, m, a) ->
+                            m.getName().equals("selectFechaCorteVivaByPrestamos") ? new HashMap<Long, LocalDate>() : null));
+            inyecta(libro, "procesoMoraPrestamoService", Proxy.newProxyInstance(AjusteD206Pruebas.class.getClassLoader(),
+                    new Class<?>[]{ com.saa.ejb.crd.service.ProcesoMoraPrestamoService.class }, (p0, m, a) -> {
+                        if (m.getName().equals("tasaDiariaDelPrestamo")) {
+                            return 0.0003D;
+                        }
+                        if (m.getName().equals("calcularMoraCuota")) {
+                            return 50D;
+                        }
+                        return null;
+                    }));
+            // La mora contabilizada pendiente del prestamo 77 es 30; con el devengo adicional del ⑩ el DAO real le suma ese valor ANTES del piso en cero.
+            inyecta(libro, "movimientoInteresCuotaDaoService", Proxy.newProxyInstance(AjusteD206Pruebas.class.getClassLoader(),
+                    new Class<?>[]{ com.saa.ejb.crd.dao.MovimientoInteresCuotaDaoService.class }, (p0, m, a) -> {
+                        if (m.getName().equals("selectMoraContabilizadaPendientePorPrestamo")) {
+                            Map<Long, Double> r = new HashMap<Long, Double>();
+                            double adicional = a.length > 1 && a[1] != null ? ((Map<Long, Double>) a[1]).getOrDefault(77L, 0D) : 0D;
+                            r.put(77L, 30D + adicional);
+                            return r;
+                        }
+                        if (m.getName().equals("selectCuotaRespaldoMoraPorPrestamo")) {
+                            return new HashMap<Long, Long>();
+                        }
+                        return null;
+                    }));
+            System.setProperty(ModoCorteCartera.PROPIEDAD_TOPE_PROVISION_MORA_DESDE, "2026-01-01");
+            Map<Long, double[]> sinAdicional = libro.objetivoDevengadoNoCobradoPorTipo(CORTE, null);
+            Map<Long, Double> adicional = new HashMap<Long, Double>();
+            adicional.put(77L, 12D);
+            Map<Long, double[]> conAdicional = libro.objetivoDevengadoNoCobradoPorTipo(CORTE, adicional);
+            System.clearProperty(ModoCorteCartera.PROPIEDAD_TOPE_PROVISION_MORA_DESDE);
+            verifica("sin el devengo del ⑩ el tope es 30 (mora del objetivo 30, interes 100)", casi(sinAdicional.get(1L)[1], 30D) && casi(sinAdicional.get(1L)[0], 100D));
+            verifica("con el devengo del ⑩ de la corrida (12) el tope es 42: el objetivo ya lo ve", casi(conAdicional.get(1L)[1], 42D));
+            verifica("el interes no cambia", casi(conAdicional.get(1L)[0], 100D));
         }
 
         System.out.println("3) propiedad apagada por defecto");

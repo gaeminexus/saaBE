@@ -813,7 +813,7 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
         // D-206 automático (⑭), siempre al FINAL: después de ⑦, ⑩, ④b, ⑪, neteo, ⑧ y ⑨, para medir el saldo proyectado con todo lo que esta corrida asienta al corte.
         // Solo con saa.cartera.ajusteD206Automatico encendida (apagada por defecto: el cierre no cambia).
         if (com.saa.ejb.crd.service.ModoCorteCartera.ajusteD206Activo()) {
-            resultado.getSubProcesos().add(armaAjusteD206(solicitud, fechaCorte, resultado));
+            resultado.getSubProcesos().add(armaAjusteD206(solicitud, fechaCorte, resultado, alCorte));
         }
 
         // Un descuadre se avisa en la previsualizacion en vez de reventar: contabilidad
@@ -1866,13 +1866,21 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
      * centavo. El ajuste que supera la tolerancia ({@code saa.cartera.ajusteD206Tolerancia}) se asienta igual y queda como excepción. Se anula con el reverso de
      * la corrida (es un asiento más de la corrida) y se rehace en el recierre.
      */
-    private SubProcesoCierre armaAjusteD206(SolicitudCierreCartera solicitud, LocalDate corte, CierreCartera resultado) throws Throwable {
+    private SubProcesoCierre armaAjusteD206(SolicitudCierreCartera solicitud, LocalDate corte, CierreCartera resultado, boolean alCorte) throws Throwable {
         SubProcesoCierre sub = nuevoSubProceso(SubProcesoCierreCartera.AJUSTE_D206, "Ajuste D-206 (1.4.02 = 1.4.99.05)", "⑭", corte,
                 "CRD ajuste D-206 de 1.4.02 y 1.4.99.05 al corte " + periodo(solicitud));
         Long plantilla17 = resuelvePlantilla(PlantillasCredito.DEVENGO_INTERESES, "devengo de intereses", solicitud.getIdEmpresa());
         Long plantilla36 = resuelvePlantilla(PlantillasCredito.PROVISION_INTERESES, "provision de intereses", solicitud.getIdEmpresa());
 
-        Map<Long, double[]> objetivo = libroInteresArranqueService.objetivoDevengadoNoCobradoPorTipo(corte);
+        // El ⑩ de ESTA corrida todavía no está grabado (el cálculo va antes que el grabado) pero su asiento SÍ entra al saldo proyectado: el tope de la mora lo tiene que ver
+        // como ya devengado, igual que el ⑦ (devengoMoraDelCierre). Misma condición que el ⑩ y el ⑦.
+        Map<Long, Double> devengoMoraDelCierre = new java.util.HashMap<Long, Double>();
+        if (alCorte || Boolean.getBoolean(PROPIEDAD_DEVENGO_MORA_CIERRE)) {
+            for (Object[] fila : cierreCarteraDaoService.selectMoraPorDevengarAlCorte(corte, inicioDevengoMora())) {
+                devengoMoraDelCierre.merge((Long) fila[1], redondea((Double) fila[3]), Double::sum);
+            }
+        }
+        Map<Long, double[]> objetivo = libroInteresArranqueService.objetivoDevengadoNoCobradoPorTipo(corte, devengoMoraDelCierre);
         java.util.TreeSet<Long> idsTipo = new java.util.TreeSet<Long>(objetivo.keySet());
         for (long t = 1L; t <= 3L; t++) {
             idsTipo.add(Long.valueOf(t));

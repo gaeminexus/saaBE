@@ -468,10 +468,10 @@ public class LibroInteresArranqueServiceImpl implements LibroInteresArranqueServ
     }
 
     @Override
-    public Map<Long, double[]> objetivoDevengadoNoCobradoPorTipo(LocalDate corte) throws Throwable {
+    public Map<Long, double[]> objetivoDevengadoNoCobradoPorTipo(LocalDate corte, Map<Long, Double> devengoAdicional) throws Throwable {
         Map<Long, double[]> porTipo = new TreeMap<>();
         Map<Long, Double> moraFuera = new HashMap<>();
-        for (FilaCuota f : universoAlCorte(corte, true, moraFuera)) {
+        for (FilaCuota f : universoAlCorte(corte, true, moraFuera, devengoAdicional)) {
             if (f.idTipoPrestamo == null) {
                 continue;
             }
@@ -574,6 +574,12 @@ public class LibroInteresArranqueServiceImpl implements LibroInteresArranqueServ
      *                  préstamo (lote 23), {@code idCuota → mora}
      */
     private List<FilaCuota> universoAlCorte(LocalDate corte, boolean conMora, Map<Long, Double> moraFuera) throws Throwable {
+        return universoAlCorte(corte, conMora, moraFuera, null);
+    }
+
+    /** {@code devengoAdicional}: el ⑩ de la misma corrida, aún sin grabar, que suma al tope de la mora (como el ⑦); null = el libro tal como está. */
+    private List<FilaCuota> universoAlCorte(LocalDate corte, boolean conMora, Map<Long, Double> moraFuera, Map<Long, Double> devengoAdicional)
+            throws Throwable {
         List<DetallePrestamo> cuotas = new ArrayList<>();
         for (DetallePrestamo cuota : detallePrestamoDaoService.selectCuotasProvisionablesAlCorte(corte)) {
             long estado = cuota.getEstado() != null ? cuota.getEstado().longValue() : 0L;
@@ -619,7 +625,7 @@ public class LibroInteresArranqueServiceImpl implements LibroInteresArranqueServ
             if (conTope) {
                 Map<Long, Double> sinRepartir = new HashMap<>();
                 moraObjetivo.putAll(TopeProvisionMora.repartir(
-                    movimientoInteresCuotaDaoService.selectMoraContabilizadaPendientePorPrestamo(corte), candidatas,
+                    movimientoInteresCuotaDaoService.selectMoraContabilizadaPendientePorPrestamo(corte, devengoAdicional), candidatas,
                     TopeProvisionMora.repartoCompletoActivo() ? movimientoInteresCuotaDaoService.selectCuotaRespaldoMoraPorPrestamo(corte) : null, sinRepartir, corte));
                 for (Map.Entry<Long, Double> e : sinRepartir.entrySet()) {
                     System.out.println("  ⚠ LibroInteresArranqueService - el préstamo " + e.getKey() + " tiene $" + e.getValue()
