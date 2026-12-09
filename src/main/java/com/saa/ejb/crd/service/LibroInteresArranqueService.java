@@ -41,4 +41,14 @@ public interface LibroInteresArranqueService {
      * al corte. Mismo formato de filas; {@code baja} = true es un reverso (tipo 12).
      */
     java.util.List<Object[]> deltasLibroDevengoInteresAlCorte(java.time.LocalDate corte) throws Throwable;
+
+    /**
+     * D-206 automático: el OBJETIVO del corte por tipo de préstamo = interés y mora devengados y no cobrados por cuota (el mismo del ⑦ y del ajuste del libro),
+     * sumados por tipo. Mapa {@code idTipoPrestamo → [interés, mora]}. Solo lectura.
+     *
+     * @param devengoAdicional el devengo de mora (⑩) de la MISMA corrida, aún sin grabar ({@code idPréstamo → mora}), que el tope de la mora debe ver como ya
+     *                         devengado, igual que lo hace el ⑦; null o vacío si no hay. Sin esto, con el tope de mora activo el objetivo no incluiría el devengo del
+     *                         ⑩ de este cierre mientras el saldo proyectado sí lo incluye.
+     */
+    java.util.Map<Long, double[]> objetivoDevengadoNoCobradoPorTipo(java.time.LocalDate corte, java.util.Map<Long, Double> devengoAdicional) throws Throwable;
 }

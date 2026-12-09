@@ -616,6 +616,39 @@ public final class ModoCorteCartera {
         return Boolean.parseBoolean(System.getProperty(PROPIEDAD_REVERSO_PAGOS_POSTERIORES, "false").trim());
     }
 
+    /**
+     * D-206 automático (paso ⑭ del cierre): propiedad de sistema que enciende el asiento que lleva la 1.4.02 por tipo y la 1.4.99.05 al objetivo del corte
+     * (interés y mora devengados y no cobrados), como los D-206 manuales del contador. Apagada por defecto: con ella apagada el cierre no cambia en nada.
+     */
+    public static final String PROPIEDAD_AJUSTE_D206_AUTOMATICO = "saa.cartera.ajusteD206Automatico";
+
+    /**
+     * D-206 automático: tolerancia (en dólares, valor absoluto del ajuste de una cuenta) sobre la cual el ajuste se asienta igual pero queda como excepción
+     * en la corrida y en el resultado. Por defecto 1000.00; un valor {@code <= 0} apaga la excepción.
+     */
+    public static final String PROPIEDAD_AJUSTE_D206_TOLERANCIA = "saa.cartera.ajusteD206Tolerancia";
+
+    /** Tolerancia por defecto del D-206 automático. */
+    public static final double AJUSTE_D206_TOLERANCIA_DEFECTO = 1000.00D;
+
+    /** D-206 automático: ¿está encendido el paso ⑭? */
+    public static boolean ajusteD206Activo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_AJUSTE_D206_AUTOMATICO, "false").trim());
+    }
+
+    /** D-206 automático: la tolerancia configurada (un valor que no es número cae al defecto). */
+    public static double ajusteD206Tolerancia() {
+        String valor = System.getProperty(PROPIEDAD_AJUSTE_D206_TOLERANCIA);
+        if (valor == null || valor.trim().isEmpty()) {
+            return AJUSTE_D206_TOLERANCIA_DEFECTO;
+        }
+        try {
+            return Double.parseDouble(valor.trim());
+        } catch (NumberFormatException e) {
+            return AJUSTE_D206_TOLERANCIA_DEFECTO;
+        }
+    }
+
     /** Lote 22: ¿está encendido el asiento automático del ajuste de último recurso? */
     public static boolean ajusteUltimoRecursoActivo() {
         return Boolean.parseBoolean(System.getProperty(PROPIEDAD_AJUSTE_ULTIMO_RECURSO, "false").trim());

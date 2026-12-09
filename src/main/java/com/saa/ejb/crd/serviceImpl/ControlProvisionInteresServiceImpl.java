@@ -296,6 +296,126 @@ public class ControlProvisionInteresServiceImpl implements ControlProvisionInter
     }
 
     // =====================================================================
+    // Control solo contable (D-206 automático, línea del control de cierre de período)
+    // =====================================================================
+
+    /** Tolerancia de la regla del contador: el centavo. */
+    private static final double TOLERANCIA_CENTAVO = 0.005;
+
+    @Override
+    public ResultadoControlProvision controlContable(Long idEmpresa, LocalDate corte) throws Throwable {
+        System.out.println("Ingresa al metodo (controlContable) ControlProvisionInteresService - empresa: " + idEmpresa + " - corte: " + corte);
+        ResultadoControlProvision resultado = new ResultadoControlProvision();
+        resultado.setCorte(corte != null ? corte.toString() : null);
+        if (idEmpresa == null || corte == null) {
+            resultado.setAplica(false);
+            return resultado;
+        }
+        Long plantilla17 = plantillaService.codigoByAlterno(PlantillasCredito.DEVENGO_INTERESES, idEmpresa);
+        Long plantilla36 = plantillaService.codigoByAlterno(PlantillasCredito.PROVISION_INTERESES, idEmpresa);
+        if (plantilla17 == null || plantilla17.longValue() == 0L || plantilla36 == null || plantilla36.longValue() == 0L) {
+            resultado.setAplica(false);
+            resultado.getExcepciones().add("No existen las plantillas contables " + PlantillasCredito.DEVENGO_INTERESES + " y/o "
+                + PlantillasCredito.PROVISION_INTERESES + " para la empresa " + idEmpresa + ": no se puede medir 1.4.02 = 1.4.99.05.");
+            return resultado;
+        }
+        resultado.setAplica(true);
+        Map<String, List<Long>> tiposPorCuenta1402 = new LinkedHashMap<>();
+        Map<String, List<Long>> tiposPorCuenta149905 = new LinkedHashMap<>();
+        Map<Long, ResultadoControlProvision.Tipo> tipoPorId = new HashMap<>();
+        for (long tipo = 1L; tipo <= 3L; tipo++) {
+            DetallePlantilla linea1402 = detallePlantillaDaoService.selectByPlantillaYAuxiliares(plantilla17,
+                CrdLineaAsiento.INTERES_ORDINARIO_POR_COBRAR, (int) tipo);
+            DetallePlantilla linea149905 = detallePlantillaDaoService.selectByPlantillaYAuxiliares(plantilla36,
+                CrdLineaAsiento.PROVISION_INTERESES, (int) tipo);
+            if (linea1402 == null || linea1402.getPlanCuenta() == null || linea149905 == null || linea149905.getPlanCuenta() == null) {
+                continue;
+            }
+            ResultadoControlProvision.Tipo t = new ResultadoControlProvision.Tipo();
+            t.setIdTipoPrestamo(Long.valueOf(tipo));
+            t.setCuenta1402(linea1402.getPlanCuenta().getCuentaContable());
+            t.setCuenta149905(linea149905.getPlanCuenta().getCuentaContable());
+            t.setCuadra(true);
+            resultado.getPorTipo().add(t);
+            tipoPorId.put(t.getIdTipoPrestamo(), t);
+            tiposPorCuenta1402.computeIfAbsent(t.getCuenta1402(), k -> new ArrayList<>()).add(t.getIdTipoPrestamo());
+            tiposPorCuenta149905.computeIfAbsent(t.getCuenta149905(), k -> new ArrayList<>()).add(t.getIdTipoPrestamo());
+        }
+        Map<String, ResultadoControlProvision.Cuenta> cuentas1402 = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Long>> e : tiposPorCuenta1402.entrySet()) {
+            ResultadoControlProvision.Cuenta c = new ResultadoControlProvision.Cuenta();
+            c.setCuenta(e.getKey());
+            c.setRol(ROL_1402);
+            c.setTipos(new ArrayList<>(e.getValue()));
+            c.setContable(redondear(saldoDeudor(idEmpresa, e.getKey(), corte)));
+            c.setCuadra(true);
+            cuentas1402.put(e.getKey(), c);
+            resultado.getPorCuenta().add(c);
+        }
+        Map<String, ResultadoControlProvision.Cuenta> cuentas149905 = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Long>> e : tiposPorCuenta149905.entrySet()) {
+            ResultadoControlProvision.Cuenta c = new ResultadoControlProvision.Cuenta();
+            c.setCuenta(e.getKey());
+            c.setRol(ROL_149905);
+            c.setTipos(new ArrayList<>(e.getValue()));
+            c.setContable(redondear(-saldoDeudor(idEmpresa, e.getKey(), corte)));
+            c.setCuadra(true);
+            cuentas149905.put(e.getKey(), c);
+            resultado.getPorCuenta().add(c);
+        }
+        Map<Long, Long> raiz = new HashMap<>();
+        for (Long tipo : tipoPorId.keySet()) {
+            raiz.put(tipo, tipo);
+        }
+        for (List<Long> lista : tiposPorCuenta1402.values()) {
+            unir(raiz, lista);
+        }
+        for (List<Long> lista : tiposPorCuenta149905.values()) {
+            unir(raiz, lista);
+        }
+        Map<Long, ResultadoControlProvision.Grupo> grupos = new TreeMap<>();
+        for (Long tipo : tipoPorId.keySet()) {
+            ResultadoControlProvision.Grupo g = grupos.computeIfAbsent(buscar(raiz, tipo), k -> new ResultadoControlProvision.Grupo());
+            g.getTipos().add(tipo);
+            ResultadoControlProvision.Tipo t = tipoPorId.get(tipo);
+            if (!g.getCuentas1402().contains(t.getCuenta1402())) {
+                g.getCuentas1402().add(t.getCuenta1402());
+                g.setContable1402(g.getContable1402() + cuentas1402.get(t.getCuenta1402()).getContable());
+            }
+            if (!g.getCuentas149905().contains(t.getCuenta149905())) {
+                g.getCuentas149905().add(t.getCuenta149905());
+                g.setContable149905(g.getContable149905() + cuentas149905.get(t.getCuenta149905()).getContable());
+            }
+        }
+        boolean todoCuadra = true;
+        for (ResultadoControlProvision.Grupo g : grupos.values()) {
+            g.setContable1402(redondear(g.getContable1402()));
+            g.setContable149905(redondear(g.getContable149905()));
+            g.setDiferencia(redondear(g.getContable1402() - g.getContable149905()));
+            g.setCuadra(Math.abs(g.getDiferencia()) <= TOLERANCIA_CENTAVO);
+            todoCuadra &= g.isCuadra();
+            if (!g.isCuadra()) {
+                resultado.getExcepciones().add(textoGrupo(g));
+            }
+            resultado.getPorGrupo().add(g);
+        }
+        double total1402 = 0.0;
+        for (ResultadoControlProvision.Cuenta c : cuentas1402.values()) {
+            total1402 += c.getContable();
+        }
+        double total149905 = 0.0;
+        for (ResultadoControlProvision.Cuenta c : cuentas149905.values()) {
+            total149905 += c.getContable();
+        }
+        resultado.setTotalContable1402(redondear(total1402));
+        resultado.setTotalContable149905(redondear(total149905));
+        resultado.setDifTotal(redondear(total1402 - total149905));
+        todoCuadra &= Math.abs(resultado.getDifTotal()) <= TOLERANCIA_CENTAVO;
+        resultado.setCuadra(todoCuadra);
+        return resultado;
+    }
+
+    // =====================================================================
     // Ajuste de último recurso
     // =====================================================================
 
@@ -308,6 +428,12 @@ public class ControlProvisionInteresServiceImpl implements ControlProvisionInter
             return resultado;
         }
         agregaExcepciones(resultado);
+        if (ModoCorteCartera.ajusteD206Activo()) {
+            // D-206 automático (paso ⑭): lleva las dos cuentas al objetivo; el ajuste de último recurso (al libro) no corre para no pisarlo.
+            resultado.getExcepciones().add("El ajuste de último recurso NO se aplicó: rige el D-206 automático (" + ModoCorteCartera.PROPIEDAD_AJUSTE_D206_AUTOMATICO
+                + " encendida), que lleva la 1.4.02 y la 1.4.99.05 al objetivo del corte. Estas diferencias son contable contra libro MVIC.");
+            return resultado;
+        }
         if (!ModoCorteCartera.ajusteUltimoRecursoActivo()) {
             resultado.getExcepciones().add("El ajuste de último recurso NO se aplicó: la propiedad " + ModoCorteCartera.PROPIEDAD_AJUSTE_ULTIMO_RECURSO
                 + " está apagada. La diferencia queda registrada en la corrida.");

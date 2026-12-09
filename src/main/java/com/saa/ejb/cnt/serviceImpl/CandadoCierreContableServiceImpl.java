@@ -53,6 +53,12 @@ public class CandadoCierreContableServiceImpl implements CandadoCierreContableSe
 
         // (a) semáforo del período: todo control en ERROR.
         for (ControlCierre c : controlCierreService.controlar(idEmpresa, anio, mes)) {
+            // D-206: la línea 1.4.02 = 1.4.99.05 se muestra SIEMPRE, pero solo frena el cierre si el bloqueo de la provisión está encendido (saa.cartera.bloqueoCierreProvision),
+            // como hasta ahora; si no, el cierre contable no cambia.
+            if (ControlCierreServiceImpl.CODIGO_PROVISION_1402.equals(c.getCodigo())
+                    && !com.saa.ejb.crd.service.ModoCorteCartera.bloqueoCierreProvisionActivo()) {
+                continue;
+            }
             if (ControlCierre.ERROR.equals(c.getEstado()) && !CONTROL_G_DESACTUALIZADAS.equals(c.getCodigo())) {
                 fallas.add(new FallaCandado("CONTROL", c.getCodigo(), c.getDescripcion(), c.getValor(), c.getDetalle(), true));
             }
