@@ -78,6 +78,8 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         controlesCartera(controles, idEmpresa, anio, mes, corte, corteSig, estado);
         // D-206: 1.4.02 = 1.4.99.05 al corte, SIEMPRE visible (OK / ERROR), sin depender del devengo completo ni del libro MVIC.
         controles.add(controlProvision1402(idEmpresa, corte));
+        // D-206: el asiento del ④ contra su libro MVIC 11, por corrida y cuenta. Solo lectura, sin propiedad.
+        controlDevengoAsientoVsLibro(controles, idEmpresa, estado != null ? estado.getIdCorridaCartera() : null);
         controlesBancos(controles, idEmpresa, anio, mes, corte, corteSig);
         controlesAsientos(controles, idEmpresa, inicio, corteSig);
         controlesB17G(controles, idEmpresa, anio, mes, corte, corteSig);
@@ -417,6 +419,114 @@ public class ControlCierreServiceImpl implements ControlCierreService {
                     + " de capital en bandas sin cuenta " + raiz + " (CRD.BDCC.PLNNCDGO nulo o fuera de " + raiz
                     + "): parametrice las bandas.");
             controles.add(c);
+        }
+    }
+
+    /**
+     * El ④ (y el ④b) de la corrida vigente del mes: la línea de INTERÉS ORDINARIO del asiento contra la suma del libro MVIC 11
+     * vigente de ese mismo asiento, por cuenta (la cuenta sale de la plantilla de devengo, por tipo de préstamo; una cuenta
+     * puede servir a varios tipos). El asiento y el libro salen de una sola lista en el cierre; si difieren en más de 0,01,
+     * algo se grabó mal o se tocó después: ERROR (el 1.4.02 devengó más o menos que el libro). Solo lectura, sin propiedad.
+     * Nunca lanza: si no puede medir, deja una advertencia.
+     */
+    private void controlDevengoAsientoVsLibro(List<ControlCierre> controles, Long idEmpresa, Long idCorrida) {
+        if (idCorrida == null) {
+            return; // sin corrida vigente no hay asiento del ④ que medir (CARTERA_NO_CERRADA ya avisa)
+        }
+        String descripcion = "Devengo ④: línea de interés ordinario del asiento contra el libro MVIC 11 (corrida " + idCorrida + ")";
+        try {
+            Long plantilla = plantillaService.codigoByAlterno(PlantillasCredito.DEVENGO_INTERESES, idEmpresa);
+            if (plantilla == null || plantilla.longValue() == 0L) {
+                controles.add(noSePudoEvaluar("CARTERA_DEVENGO_LIBRO", descripcion,
+                        new IncomeException("No existe la plantilla de devengo de intereses para la empresa " + idEmpresa + ".")));
+                return;
+            }
+            // cuenta -> tipos de préstamo que la usan (la cuenta sale de la plantilla, nunca del código)
+            Map<String, List<Long>> tiposPorCuenta = new TreeMap<String, List<Long>>();
+            for (Object t : em.createNativeQuery(" SELECT DISTINCT TPPRCDGO FROM CRD.PRDC WHERE TPPRCDGO IS NOT NULL ORDER BY 1").getResultList()) {
+                Long tipo = Long.valueOf(((Number) t).longValue());
+                DetallePlantilla linea = detallePlantillaDaoService.selectByPlantillaYAuxiliares(plantilla,
+                        CrdLineaAsiento.INTERES_ORDINARIO_POR_COBRAR, tipo.intValue());
+                if (linea != null && linea.getPlanCuenta() != null && linea.getPlanCuenta().getCuentaContable() != null) {
+                    tiposPorCuenta.computeIfAbsent(linea.getPlanCuenta().getCuentaContable(), k -> new ArrayList<Long>()).add(tipo);
+                }
+            }
+            Query qa = em.createNativeQuery(" SELECT ANCCASNT, ANCCTPOO FROM CRD.ANCC WHERE CRCTCDGO = :corrida AND ANCCTPOO IN ("
+                    + com.saa.rubros.SubProcesoCierreCartera.DEVENGO_INTERESES + ", "
+                    + com.saa.rubros.SubProcesoCierreCartera.DEVENGO_PRIMERA_CUOTA + ") AND ANCCASNT IS NOT NULL ORDER BY ANCCTPOO, ANCCCDGO");
+            qa.setParameter("corrida", idCorrida);
+            for (Object fa : qa.getResultList()) {
+                Object[] a = (Object[]) fa;
+                long asiento = ((Number) a[0]).longValue();
+                boolean primera = ((Number) a[1]).longValue() == com.saa.rubros.SubProcesoCierreCartera.DEVENGO_PRIMERA_CUOTA;
+                String paso = primera ? "4B" : "4";
+                // debe por cuenta de las líneas de interés ordinario del asiento
+                Map<String, Double> debePorCuenta = new TreeMap<String, Double>();
+                Query qd = em.createNativeQuery(" SELECT DTASCNTA, SUM(NVL(DTASDBEE, 0)) FROM CNT.DTAS WHERE ASNTCDGO = :asiento"
+                        + " AND DTASDSCR LIKE 'INTERES ORDINARIO por cobrar%' GROUP BY DTASCNTA");
+                qd.setParameter("asiento", asiento);
+                for (Object fd : qd.getResultList()) {
+                    Object[] d = (Object[]) fd;
+                    debePorCuenta.put(String.valueOf(d[0]), aDouble(d[1]));
+                }
+                // libro vigente por tipo de préstamo (el del producto hoy)
+                Map<Long, Double> libroPorTipo = new TreeMap<Long, Double>();
+                Query ql = em.createNativeQuery(" SELECT pr.TPPRCDGO, SUM(m.MVICVLOR) FROM CRD.MVIC m JOIN CRD.PRST p ON p.PRSTCDGO = m.PRSTCDGO"
+                        + " JOIN CRD.PRDC pr ON pr.PRDCCDGO = p.PRDCCDGO WHERE m.ASNTCDGO = :asiento AND m.MVICTPMV = 11"
+                        + " AND NVL(m.MVICANUL, 0) = 0 GROUP BY pr.TPPRCDGO");
+                ql.setParameter("asiento", asiento);
+                for (Object fl : ql.getResultList()) {
+                    Object[] l = (Object[]) fl;
+                    libroPorTipo.put(Long.valueOf(((Number) l[0]).longValue()), aDouble(l[1]));
+                }
+                java.util.Set<String> cuentas = new java.util.TreeSet<String>(debePorCuenta.keySet());
+                for (Map.Entry<String, List<Long>> e : tiposPorCuenta.entrySet()) {
+                    for (Long tipo : e.getValue()) {
+                        if (libroPorTipo.containsKey(tipo)) {
+                            cuentas.add(e.getKey());
+                        }
+                    }
+                }
+                java.util.Set<Long> tiposCubiertos = new java.util.HashSet<Long>();
+                for (String cuenta : cuentas) {
+                    double debe = valor(debePorCuenta, cuenta);
+                    double libro = 0D;
+                    List<Long> tipos = tiposPorCuenta.getOrDefault(cuenta, new ArrayList<Long>());
+                    for (Long tipo : tipos) {
+                        libro += libroPorTipo.getOrDefault(tipo, 0D);
+                        tiposCubiertos.add(tipo);
+                    }
+                    ControlCierre c = new ControlCierre("CARTERA", "CARTERA_DEVENGO_LIBRO_" + paso + "_" + asiento + "_" + cuenta,
+                            "Devengo ④" + (primera ? "b" : "") + " asiento " + asiento + " cuenta " + cuenta + " (tipos " + tipos
+                            + "): línea de interés ordinario contra el libro MVIC 11");
+                    double dif = debe - libro;
+                    boolean ok = Math.abs(dif) <= 0.01D;
+                    c.setValor(redondea(debe));
+                    c.setEsperado(redondea(libro));
+                    c.setDiferencia(redondea(dif));
+                    c.setEstado(ok ? ControlCierre.OK : ControlCierre.ERROR);
+                    c.setDetalle("Corrida " + idCorrida + ", asiento " + asiento + ": la línea del asiento suma " + fmt(debe)
+                            + " y el libro MVIC 11 vigente de ese asiento suma " + fmt(libro) + "."
+                            + (ok ? "" : " Diferencia: " + fmt(dif) + ". El asiento y el libro salen de una sola lista en el cierre: si difieren,"
+                            + " se grabaron mal o se tocaron después. Decide el cuadre si se corrige el 1.4.02 contra el ingreso o el libro."));
+                    controles.add(c);
+                }
+                for (Map.Entry<Long, Double> e : libroPorTipo.entrySet()) {
+                    if (!tiposCubiertos.contains(e.getKey()) && Math.abs(e.getValue()) > 0.01D) {
+                        ControlCierre c = new ControlCierre("CARTERA", "CARTERA_DEVENGO_LIBRO_" + paso + "_" + asiento + "_T" + e.getKey(),
+                                "Devengo ④ asiento " + asiento + ": libro MVIC 11 del tipo " + e.getKey() + " sin línea en la plantilla");
+                        c.setValor(0D);
+                        c.setEsperado(redondea(e.getValue()));
+                        c.setDiferencia(redondea(-e.getValue()));
+                        c.setEstado(ControlCierre.ERROR);
+                        c.setDetalle("El libro MVIC 11 del asiento " + asiento + " trae " + fmt(e.getValue()) + " del tipo " + e.getKey()
+                                + " y la plantilla de devengo no tiene línea de interés ordinario por cobrar para ese tipo.");
+                        controles.add(c);
+                    }
+                }
+            }
+        } catch (Throwable e) {
+            controles.add(noSePudoEvaluar("CARTERA_DEVENGO_LIBRO", descripcion, e));
         }
     }
 
