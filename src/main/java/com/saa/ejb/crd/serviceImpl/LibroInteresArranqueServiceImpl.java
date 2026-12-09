@@ -468,6 +468,36 @@ public class LibroInteresArranqueServiceImpl implements LibroInteresArranqueServ
     }
 
     @Override
+    public Map<Long, double[]> objetivoDevengadoNoCobradoPorTipo(LocalDate corte) throws Throwable {
+        Map<Long, double[]> porTipo = new TreeMap<>();
+        Map<Long, Double> moraFuera = new HashMap<>();
+        for (FilaCuota f : universoAlCorte(corte, true, moraFuera)) {
+            if (f.idTipoPrestamo == null) {
+                continue;
+            }
+            double[] a = porTipo.computeIfAbsent(f.idTipoPrestamo, k -> new double[2]);
+            a[0] += f.interesPendiente;
+            a[1] += f.moraPendiente;
+        }
+        // La mora contabilizada que cae en una cuota de respaldo fuera del universo del ⑦ cuenta en el objetivo de su tipo (igual que en el ajuste del libro).
+        for (Map.Entry<Long, Double> e : moraFuera.entrySet()) {
+            DetallePrestamo cuota = detallePrestamoDaoService.find(new DetallePrestamo(), e.getKey());
+            Long idTipo = cuota != null ? idTipoDe(cuota.getPrestamo()) : null;
+            if (idTipo == null) {
+                System.out.println("  ⚠ LibroInteresArranqueService.objetivoDevengadoNoCobradoPorTipo - la cuota " + e.getKey() + " con mora " + e.getValue()
+                    + " no tiene tipo de préstamo: no entra al objetivo.");
+                continue;
+            }
+            porTipo.computeIfAbsent(idTipo, k -> new double[2])[1] += e.getValue();
+        }
+        for (double[] a : porTipo.values()) {
+            a[0] = redondear(a[0]);
+            a[1] = redondear(a[1]);
+        }
+        return porTipo;
+    }
+
+    @Override
     public List<Object[]> deltasLibroDevengoInteresAlCorte(LocalDate corte) throws Throwable {
         // Objetivo por cuota = interés devengado y no cobrado (cuotas del ⑦; las cerradas, 0); actual = Σ(MVIC 11 − 12) con fecha <= corte.
         Map<Long, Double> actual = new HashMap<>();

@@ -42,6 +42,13 @@ public interface ControlProvisionInteresService {
      */
     void controlDia1(ResultadoControlProvision resultado, Long idEmpresa, LocalDate fechaDia1, Long idAsientoDevengo) throws Throwable;
 
+    /**
+     * D-206 automático: la regla del contador SOLO sobre la contabilidad al corte (sin libro MVIC y sin exigir el devengo completo): por grupo de cuentas (los tipos
+     * que comparten alguna cuenta) y al total, 1.4.02 = 1.4.99.05 al centavo. Alimenta la línea PROVISION_1402_VS_149905 del control de cierre de período, que se
+     * muestra siempre. {@code aplica} es false solo si faltan las plantillas 17 y 36.
+     */
+    ResultadoControlProvision controlContable(Long idEmpresa, LocalDate corte) throws Throwable;
+
     /** El control del mes para /prdo/cerrar (2.4): lo asentado al corte, con {@code ajusteRegistrado}. */
     ResultadoControlProvision controlParaCierreContable(Long idEmpresa, LocalDate corte) throws Throwable;
 }

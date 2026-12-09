@@ -100,6 +100,10 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
     @EJB
     private com.saa.ejb.crd.service.ControlProvisionInteresService controlProvisionInteresService;
 
+    /** D-206 automático (⑭): el objetivo del corte por tipo de préstamo. */
+    @EJB
+    private com.saa.ejb.crd.service.LibroInteresArranqueService libroInteresArranqueService;
+
     @EJB
     private CierreCarteraDaoService cierreCarteraDaoService;
 
@@ -342,6 +346,13 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             siembraProvisionApertura(corrida, solicitud, calculo);
         }
 
+        // D-206 automático (⑭): las excepciones (ajuste sobre la tolerancia) quedan escritas en la corrida para que el contador las vea; no bloquean nada.
+        for (String a : calculo.getAdvertencias()) {
+            if (a != null && a.startsWith(PREFIJO_EXCEPCION_D206)) {
+                corrida.setObservacion(recortaObservacion(concatena(corrida.getObservacion(), a)));
+            }
+        }
+
         // Lote 22 (2.3 y 3.1): después del ⑦, el control 1.4.02 = 1.4.99.05 con el ajuste de último recurso, y el control informativo del día 1.
         if (!Boolean.TRUE.equals(solicitud.getArranque())) {
             com.saa.ejb.crd.service.dto.ResultadoControlProvision control = controlProvisionInteresService.controlarYAjustar(
@@ -355,7 +366,7 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             calculo.setControlProvision(control);
             if (!control.getExcepciones().isEmpty()) {
                 String texto = "CONTROL 1.4.02/1.4.99.05: " + String.join(" ", control.getExcepciones());
-                corrida.setObservacion(concatena(corrida.getObservacion(), texto.length() > 1500 ? texto.substring(0, 1500) + "…" : texto));
+                corrida.setObservacion(recortaObservacion(concatena(corrida.getObservacion(), texto.length() > 1500 ? texto.substring(0, 1500) + "…" : texto)));
                 calculo.getAdvertencias().addAll(control.getExcepciones());
             }
         }
@@ -797,6 +808,12 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             previos.add(subVencido);
             resultado.getSubProcesos().add(armaAjusteBandas(solicitud, fechaCorte, distNueva, previos,
                     false, resultado.getAdvertencias()));
+        }
+
+        // D-206 automático (⑭), siempre al FINAL: después de ⑦, ⑩, ④b, ⑪, neteo, ⑧ y ⑨, para medir el saldo proyectado con todo lo que esta corrida asienta al corte.
+        // Solo con saa.cartera.ajusteD206Automatico encendida (apagada por defecto: el cierre no cambia).
+        if (com.saa.ejb.crd.service.ModoCorteCartera.ajusteD206Activo()) {
+            resultado.getSubProcesos().add(armaAjusteD206(solicitud, fechaCorte, resultado));
         }
 
         // Un descuadre se avisa en la previsualizacion en vez de reventar: contabilidad
@@ -1833,6 +1850,133 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
                 + redondea(Double.valueOf(constituidaTotal)) + ".");
         cierra(sub, "La provision constituida ya es igual a la requerida.");
         return sub;
+    }
+
+    // =====================================================================
+    // ⑭ D-206 automático: 1.4.02 por tipo y 1.4.99.05 al objetivo del corte
+    // =====================================================================
+
+    /** Prefijo de las excepciones del ⑭ (quedan en CRCTOBSR y en las advertencias del resultado). */
+    static final String PREFIJO_EXCEPCION_D206 = "EXCEPCION D-206";
+
+    /**
+     * ⑭ Ajuste D-206: lleva la 1.4.02 de cada tipo de préstamo y la 1.4.99.05 al OBJETIVO del corte (interés y mora devengados y no cobrados por cuota, el mismo
+     * del ⑦), con las cuentas de las plantillas 17 y 36. El saldo con que se compara es el contable al corte MÁS lo que esta misma corrida ya asienta al corte
+     * (⑦, ⑩, ④b, ⑪...), así que el ajuste es exacto desde la previsualización. Como las dos cuentas terminan en la suma de los mismos objetivos, quedan iguales al
+     * centavo. El ajuste que supera la tolerancia ({@code saa.cartera.ajusteD206Tolerancia}) se asienta igual y queda como excepción. Se anula con el reverso de
+     * la corrida (es un asiento más de la corrida) y se rehace en el recierre.
+     */
+    private SubProcesoCierre armaAjusteD206(SolicitudCierreCartera solicitud, LocalDate corte, CierreCartera resultado) throws Throwable {
+        SubProcesoCierre sub = nuevoSubProceso(SubProcesoCierreCartera.AJUSTE_D206, "Ajuste D-206 (1.4.02 = 1.4.99.05)", "⑭", corte,
+                "CRD ajuste D-206 de 1.4.02 y 1.4.99.05 al corte " + periodo(solicitud));
+        Long plantilla17 = resuelvePlantilla(PlantillasCredito.DEVENGO_INTERESES, "devengo de intereses", solicitud.getIdEmpresa());
+        Long plantilla36 = resuelvePlantilla(PlantillasCredito.PROVISION_INTERESES, "provision de intereses", solicitud.getIdEmpresa());
+
+        Map<Long, double[]> objetivo = libroInteresArranqueService.objetivoDevengadoNoCobradoPorTipo(corte);
+        java.util.TreeSet<Long> idsTipo = new java.util.TreeSet<Long>(objetivo.keySet());
+        for (long t = 1L; t <= 3L; t++) {
+            idsTipo.add(Long.valueOf(t));
+        }
+        List<com.saa.ejb.crd.service.AjusteD206.Tipo> tipos = new ArrayList<com.saa.ejb.crd.service.AjusteD206.Tipo>();
+        Map<Long, DetallePlantilla> lineaPorCobrar = new java.util.HashMap<Long, DetallePlantilla>();
+        Map<Long, DetallePlantilla> lineaIngreso = new java.util.HashMap<Long, DetallePlantilla>();
+        Map<Long, DetallePlantilla> lineaProvision = new java.util.HashMap<Long, DetallePlantilla>();
+        Map<Long, DetallePlantilla> lineaGasto = new java.util.HashMap<Long, DetallePlantilla>();
+        for (Long tipo : idsTipo) {
+            double[] obj = objetivo.get(tipo);
+            double objetivoTipo = obj != null ? obj[0] + obj[1] : 0D;
+            DetallePlantilla porCobrar = detallePlantillaDaoService.selectByPlantillaYAuxiliares(plantilla17,
+                    CrdLineaAsiento.INTERES_ORDINARIO_POR_COBRAR, tipo.intValue());
+            DetallePlantilla ingreso = detallePlantillaDaoService.selectByPlantillaYAuxiliares(plantilla17,
+                    CrdLineaAsiento.INGRESO_INTERES_ORDINARIO, tipo.intValue());
+            DetallePlantilla provision = detallePlantillaDaoService.selectByPlantillaYAuxiliares(plantilla36,
+                    CrdLineaAsiento.PROVISION_INTERESES, tipo.intValue());
+            DetallePlantilla gasto = detallePlantillaDaoService.selectByPlantillaYAuxiliares(plantilla36,
+                    CrdLineaAsiento.PROVISION_INTERESES_GASTO, tipo.intValue());
+            boolean completo = porCobrar != null && porCobrar.getPlanCuenta() != null && ingreso != null && ingreso.getPlanCuenta() != null
+                    && provision != null && provision.getPlanCuenta() != null && gasto != null && gasto.getPlanCuenta() != null;
+            if (!completo) {
+                if (Math.abs(objetivoTipo) >= MINIMO_LINEA) {
+                    throw new IncomeException("El ajuste D-206 (⑭) no puede resolver las cuentas del tipo de prestamo " + tipo
+                            + ", que tiene objetivo " + redondea(Double.valueOf(objetivoTipo)) + ": falta alguna de las lineas "
+                            + CrdLineaAsiento.INTERES_ORDINARIO_POR_COBRAR + " e " + CrdLineaAsiento.INGRESO_INTERES_ORDINARIO
+                            + " (plantilla " + PlantillasCredito.DEVENGO_INTERESES + ") o " + CrdLineaAsiento.PROVISION_INTERESES + " y "
+                            + CrdLineaAsiento.PROVISION_INTERESES_GASTO + " (plantilla " + PlantillasCredito.PROVISION_INTERESES + ").");
+                }
+                continue;
+            }
+            lineaPorCobrar.put(tipo, porCobrar);
+            lineaIngreso.put(tipo, ingreso);
+            lineaProvision.put(tipo, provision);
+            lineaGasto.put(tipo, gasto);
+            tipos.add(new com.saa.ejb.crd.service.AjusteD206.Tipo(tipo, porCobrar.getPlanCuenta().getCuentaContable(),
+                    provision.getPlanCuenta().getCuentaContable(), objetivoTipo));
+        }
+
+        // Saldo proyectado de cada cuenta: lo contable al corte + lo que las demás líneas de ESTA corrida (fechadas <= corte) mueven en esa cuenta.
+        Map<String, Double> saldo1402 = new java.util.HashMap<String, Double>();
+        Map<String, Double> saldo149905 = new java.util.HashMap<String, Double>();
+        for (com.saa.ejb.crd.service.AjusteD206.Tipo t : tipos) {
+            if (!saldo1402.containsKey(t.getCuenta1402())) {
+                saldo1402.put(t.getCuenta1402(), saldoProyectado(solicitud.getIdEmpresa(), t.getCuenta1402(), corte, resultado, false));
+            }
+            if (!saldo149905.containsKey(t.getCuenta149905())) {
+                saldo149905.put(t.getCuenta149905(), saldoProyectado(solicitud.getIdEmpresa(), t.getCuenta149905(), corte, resultado, true));
+            }
+        }
+        com.saa.ejb.crd.service.AjusteD206.Resultado ajuste = com.saa.ejb.crd.service.AjusteD206.calcular(tipos, saldo1402, saldo149905,
+                com.saa.ejb.crd.service.ModoCorteCartera.ajusteD206Tolerancia());
+        resultado.setAjusteD206(ajuste);
+        resultado.getAdvertencias().addAll(ajuste.getExcepciones());
+
+        for (com.saa.ejb.crd.service.AjusteD206.Fila f : ajuste.getFilas()) {
+            Long tipo = f.getIdTipoPrestamo();
+            double a1402 = f.getAjuste1402();
+            if (Math.abs(a1402) >= MINIMO_LINEA) {
+                // Sube (positivo): D 1.4.02 / H ingreso de interés; baja (negativo): al revés.
+                sub.getLineas().add(lineaForzada(lineaPorCobrar.get(tipo), Math.abs(a1402), a1402 > 0D,
+                        "Ajuste D-206: 1.4.02 al objetivo del corte " + periodo(solicitud), CrdLineaAsiento.INTERES_ORDINARIO_POR_COBRAR));
+                sub.getLineas().add(lineaForzada(lineaIngreso.get(tipo), Math.abs(a1402), a1402 < 0D,
+                        "Ajuste D-206: ingreso de interes " + periodo(solicitud), CrdLineaAsiento.INGRESO_INTERES_ORDINARIO));
+            }
+            double a149905 = f.getAjuste149905();
+            if (Math.abs(a149905) >= MINIMO_LINEA) {
+                // Sube (positivo): H 1.4.99.05 / D gasto de provisión; baja (negativo): al revés.
+                sub.getLineas().add(lineaForzada(lineaProvision.get(tipo), Math.abs(a149905), a149905 < 0D,
+                        "Ajuste D-206: 1.4.99.05 al objetivo del corte " + periodo(solicitud), CrdLineaAsiento.PROVISION_INTERESES));
+                sub.getLineas().add(lineaForzada(lineaGasto.get(tipo), Math.abs(a149905), a149905 > 0D,
+                        "Ajuste D-206: gasto de provision " + periodo(solicitud), CrdLineaAsiento.PROVISION_INTERESES_GASTO));
+            }
+        }
+        if (ajuste.hayAjuste()) {
+            resultado.getAdvertencias().add("⑭ Ajuste D-206 al " + corte + ": " + redondea(Double.valueOf(ajuste.getTotalAbsoluto()))
+                    + " en total (valor absoluto de los ajustes por cuenta); deja 1.4.02 = 1.4.99.05 al objetivo del corte.");
+        }
+        cierra(sub, "La 1.4.02 y la 1.4.99.05 ya estan en el objetivo del corte: no hay ajuste D-206.");
+        return sub;
+    }
+
+    /**
+     * Saldo de una cuenta al corte con lo que esta corrida ya asienta: contable (asientos activos y mayorizados con fecha <= corte) más las líneas de los
+     * sub-procesos calculados con fecha <= corte. Con {@code acreedor} se devuelve el saldo acreedor en positivo (la 1.4.99.05).
+     */
+    private double saldoProyectado(Long idEmpresa, String cuenta, LocalDate corte, CierreCartera resultado, boolean acreedor) throws Throwable {
+        double deudor = 0D;
+        for (Object[] fila : cierreCarteraDaoService.selectSaldoContablePorCuenta(idEmpresa, cuenta, null, corte)) {
+            deudor += fila[2] != null ? ((Number) fila[2]).doubleValue() : 0D;
+        }
+        for (SubProcesoCierre sp : resultado.getSubProcesos()) {
+            if (sp == null || Boolean.TRUE.equals(sp.getOmitido()) || sp.getFecha() == null || sp.getFecha().isAfter(corte)) {
+                continue;
+            }
+            for (LineaAsientoCierre linea : sp.getLineas()) {
+                if (linea.getCuenta() != null && linea.getCuenta().startsWith(cuenta)) {
+                    deudor += (linea.getDebe() != null ? linea.getDebe().doubleValue() : 0D)
+                            - (linea.getHaber() != null ? linea.getHaber().doubleValue() : 0D);
+                }
+            }
+        }
+        return redondeaDouble(Double.valueOf(acreedor ? -deudor : deudor));
     }
 
     /** Línea de plantilla que tiene que existir; si falta, el mensaje dice cuál. */
@@ -3646,6 +3790,7 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             case SubProcesoCierreCartera.DEVENGO_MORA_CORTE:       return "Devengo de mora al corte";
             case SubProcesoCierreCartera.DEVENGO_PRIMERA_CUOTA:    return "Devengo de la primera cuota de prestamos nuevos";
             case SubProcesoCierreCartera.INTERES_ANTICIPADO:       return "Intereses recibidos por anticipado";
+            case SubProcesoCierreCartera.AJUSTE_D206:              return "Ajuste D-206 (1.4.02 = 1.4.99.05)";
             default:                                               return String.valueOf(subProceso);
         }
     }
@@ -3668,6 +3813,7 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             case SubProcesoCierreCartera.DEVENGO_MORA_CORTE:       return "⑩";
             case SubProcesoCierreCartera.DEVENGO_PRIMERA_CUOTA:    return "④b";
             case SubProcesoCierreCartera.INTERES_ANTICIPADO:       return "⑪";
+            case SubProcesoCierreCartera.AJUSTE_D206:              return "⑭";
             default:                                               return null;
         }
     }
@@ -3680,6 +3826,11 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
     /** Mes con dos dígitos. */
     private String dosDigitos(Long mes) {
         return mes != null && mes.longValue() < 10L ? "0" + mes : String.valueOf(mes);
+    }
+
+    /** CRCTOBSR mide 2000: el texto más largo se corta (con puntos suspensivos) en vez de reventar el cierre con ORA-12899. */
+    private String recortaObservacion(String texto) {
+        return texto != null && texto.length() > 2000 ? texto.substring(0, 1997) + "…" : texto;
     }
 
     /** Concatena dos observaciones sin perder la primera. */

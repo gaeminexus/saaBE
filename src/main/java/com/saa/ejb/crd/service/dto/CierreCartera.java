@@ -78,6 +78,9 @@ public class CierreCartera {
      */
     private com.saa.ejb.crd.service.dto.ResultadoControlProvision controlProvision;
 
+    /** D-206 automático (⑭): objetivo, saldo proyectado y ajuste por cuenta y por tipo. Solo con {@code saa.cartera.ajusteD206Automatico} encendida; si no, null. */
+    private com.saa.ejb.crd.service.AjusteD206.Resultado ajusteD206;
+
     /**
      * De dónde sale el importe de aportes del neteo. Igual que el control: se calcula, no
      * se guarda, así que en {@code consultar} viene NULO.
@@ -205,6 +208,14 @@ public class CierreCartera {
 
     public void setAdvertencias(List<String> advertencias) {
         this.advertencias = advertencias;
+    }
+
+    public com.saa.ejb.crd.service.AjusteD206.Resultado getAjusteD206() {
+        return ajusteD206;
+    }
+
+    public void setAjusteD206(com.saa.ejb.crd.service.AjusteD206.Resultado ajusteD206) {
+        this.ajusteD206 = ajusteD206;
     }
 
     public com.saa.ejb.crd.service.dto.ResultadoControlProvision getControlProvision() {

@@ -112,4 +112,11 @@ public interface SubProcesoCierreCartera {
 	 */
 	public static final int AJUSTE_ULTIMO_RECURSO = 13;
 
+	/**
+	 * ⑭ D-206 automático: lleva la 1.4.02 de cada tipo y la 1.4.99.05 al objetivo del corte (interés y mora devengados y no cobrados), como los asientos
+	 * manuales D-206 del contador. Va al final de la corrida, fechado al corte, con las cuentas de las plantillas 17 y 36. Solo con
+	 * {@code saa.cartera.ajusteD206Automatico} encendida. Requiere {@code sql/464} (CK_ANCC_TPOO hasta 14).
+	 */
+	public static final int AJUSTE_D206 = 14;
+
 }

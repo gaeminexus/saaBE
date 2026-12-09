@@ -76,6 +76,8 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         controlEcuacion(controles, idEmpresa, corte, corteSig);
         EstadoPeriodo estado = estadoCierreService.estadoPeriodo(idEmpresa, anio, mes);
         controlesCartera(controles, idEmpresa, anio, mes, corte, corteSig, estado);
+        // D-206: 1.4.02 = 1.4.99.05 al corte, SIEMPRE visible (OK / ERROR), sin depender del devengo completo ni del libro MVIC.
+        controles.add(controlProvision1402(idEmpresa, corte));
         controlesBancos(controles, idEmpresa, anio, mes, corte, corteSig);
         controlesAsientos(controles, idEmpresa, inicio, corteSig);
         controlesB17G(controles, idEmpresa, anio, mes, corte, corteSig);
@@ -101,6 +103,49 @@ public class ControlCierreServiceImpl implements ControlCierreService {
         controles.add(controlPgpcSinDebitoFondo(idEmpresa, anio, mes));
         return controles;
     }
+
+    /**
+     * D-206 - «1.4.02 = 1.4.99.05 por tipo al corte»: por grupo de cuentas (los tipos que comparten cuenta; en ASOPREP la provisión es una sola cuenta para
+     * Q, P y H) y al total, solo con la contabilidad. OK si cuadra al centavo; ERROR con el detalle por tipo y por grupo si no. ADVERTENCIA si faltan las
+     * plantillas 17 y 36 o no se pudo medir. Cuentas siempre de las plantillas, nunca un número en el código.
+     */
+    private ControlCierre controlProvision1402(Long idEmpresa, LocalDate corte) {
+        ControlCierre c = new ControlCierre("CARTERA", CODIGO_PROVISION_1402, "1.4.02 = 1.4.99.05 por tipo al corte " + corte + " (regla D-206)");
+        try {
+            com.saa.ejb.crd.service.dto.ResultadoControlProvision r = controlProvisionInteresService.controlContable(idEmpresa, corte);
+            if (!r.isAplica()) {
+                c.setEstado(ControlCierre.ADVERTENCIA);
+                c.setDetalle("No se pudo medir: " + String.join(" ", r.getExcepciones()));
+                return c;
+            }
+            Map<String, Double> saldoCuenta = new TreeMap<String, Double>();
+            for (com.saa.ejb.crd.service.dto.ResultadoControlProvision.Cuenta cuenta : r.getPorCuenta()) {
+                saldoCuenta.put(cuenta.getCuenta(), cuenta.getContable());
+            }
+            StringBuilder sb = new StringBuilder("Por tipo de préstamo, saldo de la 1.4.02:");
+            for (com.saa.ejb.crd.service.dto.ResultadoControlProvision.Tipo t : r.getPorTipo()) {
+                sb.append(" tipo ").append(t.getIdTipoPrestamo()).append(' ').append(t.getCuenta1402()).append(' ')
+                        .append(fmt(valor(saldoCuenta, t.getCuenta1402()))).append(';');
+            }
+            for (com.saa.ejb.crd.service.dto.ResultadoControlProvision.Grupo g : r.getPorGrupo()) {
+                sb.append(" Grupo de tipos ").append(g.getTipos()).append(": 1.4.02 ").append(g.getCuentas1402()).append(' ').append(fmt(g.getContable1402()))
+                        .append(" contra 1.4.99.05 ").append(g.getCuentas149905()).append(' ').append(fmt(g.getContable149905()))
+                        .append(" (diferencia ").append(fmt(g.getDiferencia())).append(g.isCuadra() ? ", cuadra);" : ", NO cuadra);");
+            }
+            compara(c, r.getTotalContable1402(), r.getTotalContable149905(), sb.toString());
+            if (!r.isCuadra()) {
+                c.setEstado(ControlCierre.ERROR);
+                c.setDetalle(c.getDetalle() + " Falta el asiento D-206 (manual, o el paso ⑭ del cierre de cartera con saa.cartera.ajusteD206Automatico encendida).");
+            }
+        } catch (Throwable e) {
+            c.setEstado(ControlCierre.ADVERTENCIA);
+            c.setDetalle("No se pudo evaluar: " + e.getMessage());
+        }
+        return c;
+    }
+
+    /** Código estable del control D-206 (lo lee la pantalla y el candado de cierre). */
+    public static final String CODIGO_PROVISION_1402 = "PROVISION_1402_VS_149905";
 
     /** N-13 - estados financieros, flujo y CPRM/CCPM contra el B17 y las G (controles ESFO_VS_B17, FLUJO_VS_B17, CPRM_VS_B17_G42, CCPM_VS_B17_G48). */
     @EJB
@@ -128,6 +173,10 @@ public class ControlCierreServiceImpl implements ControlCierreService {
     /** C53 - aportes sin asiento y 2.1 contra el modulo (controles APORTES_SIN_ASIENTO y APORTES_21_VS_MODULO). */
     @EJB
     private com.saa.ejb.crd.service.ControlAportesService controlAportesService;
+
+    /** D-206 - la línea PROVISION_1402_VS_149905 (solo contabilidad, por plantillas 17 y 36). */
+    @EJB
+    private com.saa.ejb.crd.service.ControlProvisionInteresService controlProvisionInteresService;
 
     /** L-8 - provision por tipo contra la G48 (control B17_1399_VS_G48_TIPO). */
     @EJB
