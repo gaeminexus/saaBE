@@ -163,6 +163,24 @@ La pantalla debe mostrarlas como aviso, no como bloqueo.
 
 ---
 
+### 1.8 El ④ asienta lo mismo que graba en el libro MVIC 11 (D-206)
+
+Con el devengo completo (`saa.cartera.devengoCompletoDesde`) el ④ y el ④b arman **una sola lista por cuota**
+(`selectInteresDevengoPorCuotaEnRango` y `selectInteresPrimeraCuotaPorCuota`, redondeada una vez por cuota). La línea de
+interés ordinario de cada tipo de préstamo es la suma de esa lista, y `generaAsiento` graba el MVIC 11 de la misma lista, en la
+misma transacción. Por construcción el asiento y el libro son iguales: la consulta agregada pone `valores[0] = 0` y no
+suma nada a la línea. En el código de `main` no hay ninguna ruta que sume a la línea sin dejar su fila MVIC 11.
+
+Verificado el 2026-12-09: `armaDevengoIntereses` es idéntica en el lote 20 (`058a4d85`, 2026-11-25), en `ear/prod-1127`,
+en `ear/prod-1129` y en `main`. En producción, el ④ de octubre (corrida 306) y el de noviembre (corrida 367) tienen la línea
+del asiento mayor que el libro (299,00 en total), con el asiento y el libro grabados en el mismo instante, sin ediciones ni
+anulaciones; el defecto no está en esa función ni se reproduce con el código del repositorio. La corrección es contable
+(1.4.02 contra el ingreso) y la decide el cuadre. **Para que no pase en silencio** el control de cierre
+`CARTERA_DEVENGO_LIBRO_<paso>_<asiento>_<cuenta>` (`GET /prdo/controlCierre/...`, siempre activo, solo lectura) compara por
+cuenta la línea «INTERES ORDINARIO por cobrar» de cada asiento ④/④b de la corrida vigente contra la suma del MVIC 11 vigente
+de ese asiento y marca ERROR si difieren en más de 0,01. La cuenta sale de la plantilla de devengo por tipo.
+**Cuidado:** un ERROR en los controles de cierre bloquea el cierre contable del mes (`CandadoCierreContableServiceImpl`).
+
 ## 2. Endpoints
 
 ### 2.1 POST `/rest/cierrecartera/previsualizar`
