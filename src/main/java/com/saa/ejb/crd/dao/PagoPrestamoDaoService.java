@@ -86,6 +86,12 @@ public interface PagoPrestamoDaoService extends EntityDao<PagoPrestamo> {
 	List<Object[]> selectDatosPagosVigentes(List<Long> codigosDetallePrestamo) throws Throwable;
 
 	/**
+	 * E-C: los pagos VIGENTES de esas cuotas con fecha Y registro posteriores al corte ({@code fecha >= corte+1} y {@code fechaRegistro >= corte+1}): los que el ⑦ al corte NO descuenta
+	 * (la cuota estaba impaga al corte) y que, registrados antes de correr el cierre, no pudieron reversar la provisión que todavía no existía. Con el préstamo, su producto y su tipo.
+	 */
+	List<com.saa.model.crd.PagoPrestamo> selectPagosPosterioresAlCorte(List<Long> codigosDetallePrestamo, java.time.LocalDate corte) throws Throwable;
+
+	/**
 	 * C15 — {@link #selectDatosPagosVigentes(List)} restringido a los pagos con fecha
 	 * {@code <= corte} (estado de la cartera al corte). Mismo orden de columnas.
 	 */

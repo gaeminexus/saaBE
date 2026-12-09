@@ -605,6 +605,17 @@ public final class ModoCorteCartera {
         return Boolean.parseBoolean(System.getProperty(PROPIEDAD_ACUERDO_REVERSA_PROVISION_RESIDUAL, "false").trim());
     }
 
+    /**
+     * E-C: propiedad de sistema que enciende el paso ⑮ del cierre: el reverso de la provisión de los pagos POSTERIORES al corte que ya estaban registrados cuando corrió el cierre.
+     * Apagada por defecto: el cierre es el de siempre.
+     */
+    public static final String PROPIEDAD_REVERSO_PAGOS_POSTERIORES = "saa.cartera.reversoPagosPosterioresAlCorte";
+
+    /** E-C: ¿el cierre reversa la provisión de los pagos posteriores al corte ya registrados? */
+    public static boolean reversoPagosPosterioresActivo() {
+        return Boolean.parseBoolean(System.getProperty(PROPIEDAD_REVERSO_PAGOS_POSTERIORES, "false").trim());
+    }
+
     /** Lote 22: ¿está encendido el asiento automático del ajuste de último recurso? */
     public static boolean ajusteUltimoRecursoActivo() {
         return Boolean.parseBoolean(System.getProperty(PROPIEDAD_AJUSTE_ULTIMO_RECURSO, "false").trim());

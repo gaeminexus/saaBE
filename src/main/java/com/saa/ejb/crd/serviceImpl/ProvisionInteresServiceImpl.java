@@ -780,6 +780,111 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
     }
 
     @Override
+    public List<com.saa.ejb.crd.service.dto.ReversoPagoPosterior> calcularReversoPagosPosteriores(LocalDate corte,
+            List<ProvisionCuotaCalculada> provisionDeLaCorrida) throws Throwable {
+        System.out.println("ProvisionInteresServiceImpl.calcularReversoPagosPosteriores - corte: " + corte + " - cuotas provisionadas: "
+            + (provisionDeLaCorrida != null ? provisionDeLaCorrida.size() : 0));
+        List<com.saa.ejb.crd.service.dto.ReversoPagoPosterior> resultado = new ArrayList<>();
+        if (corte == null || provisionDeLaCorrida == null || provisionDeLaCorrida.isEmpty()) {
+            return resultado;
+        }
+        // Lo que ESTA corrida provisiona por cuota (el libro todavía no lo tiene).
+        Map<Long, double[]> nueva = new LinkedHashMap<>();
+        for (ProvisionCuotaCalculada p : provisionDeLaCorrida) {
+            if (p.getInteres() > TOLERANCIA || p.getMora() > TOLERANCIA) {
+                double[] a = nueva.computeIfAbsent(p.getIdCuota(), k -> new double[2]);
+                a[0] += p.getInteres();
+                a[1] += p.getMora();
+            }
+        }
+        if (nueva.isEmpty()) {
+            return resultado;
+        }
+        List<Long> idsCuota = new ArrayList<>(nueva.keySet());
+        List<PagoPrestamo> pagos = pagoPrestamoDaoService.selectPagosPosterioresAlCorte(idsCuota, corte);
+        if (pagos == null || pagos.isEmpty()) {
+            return resultado;
+        }
+        Map<Long, double[]> pagado = new LinkedHashMap<>();
+        Map<Long, PagoPrestamo> primero = new HashMap<>();
+        List<Long> idsPago = new ArrayList<>();
+        for (PagoPrestamo pago : pagos) {
+            if (pago.getDetallePrestamo() == null || pago.getCodigo() == null) {
+                continue;
+            }
+            Long idCuota = pago.getDetallePrestamo().getCodigo();
+            double[] a = pagado.computeIfAbsent(idCuota, k -> new double[2]);
+            a[0] += nvl(pago.getInteresPagado()) + nvl(pago.getInteresVencidoPagado());
+            a[1] += nvl(pago.getMoraPagada());
+            primero.putIfAbsent(idCuota, pago);
+            idsPago.add(pago.getCodigo());
+        }
+        // Lo que esos pagos YA reversaron por su camino normal (o en una corrida anterior vigente): no se reversa dos veces.
+        Map<Long, double[]> yaReversado = new HashMap<>();
+        for (MovimientoInteresCuota m : movimientoInteresCuotaDaoService.selectVigentesPorPagosYTipos(idsPago,
+                java.util.Arrays.asList(TipoMovimientoInteresCuota.REVERSO_POR_COBRO, TipoMovimientoInteresCuota.REVERSO_POR_COBRO_TARDIO))) {
+            double[] a = yaReversado.computeIfAbsent(m.getIdCuota(), k -> new double[2]);
+            if (m.getComponente() != null && m.getComponente() == ComponenteMovimientoInteresCuota.MORA) {
+                a[1] += nvl(m.getValor());
+            } else {
+                a[0] += nvl(m.getValor());
+            }
+        }
+        Map<Long, double[]> saldo = saldoProvisionadoPorCuotas(idsCuota);
+        for (Long idCuota : idsCuota) {
+            double[] pg = pagado.get(idCuota);
+            if (pg == null) {
+                continue;
+            }
+            double[] ya = yaReversado.getOrDefault(idCuota, new double[2]);
+            double[] sl = saldo.getOrDefault(idCuota, new double[2]);
+            double[] nv = nueva.get(idCuota);
+            double interes = redondear(Math.max(0.0, Math.min(pg[0] - ya[0], sl[0] + nv[0])));
+            double mora = redondear(Math.max(0.0, Math.min(pg[1] - ya[1], sl[1] + nv[1])));
+            if (interes <= TOLERANCIA && mora <= TOLERANCIA) {
+                continue;
+            }
+            PagoPrestamo pago = primero.get(idCuota);
+            Prestamo prestamo = pago.getPrestamo();
+            Long idTipo = prestamo != null && prestamo.getProducto() != null && prestamo.getProducto().getTipoPrestamo() != null
+                ? prestamo.getProducto().getTipoPrestamo().getCodigo() : null;
+            if (idTipo == null) {
+                throw new IncomeException("El préstamo " + (prestamo != null ? prestamo.getCodigo() : null) + " (cuota " + idCuota
+                    + ") tiene un pago posterior al corte que reversa provisión pero su producto no tiene tipo de préstamo: no se puede resolver la cuenta del reverso.");
+            }
+            resultado.add(new com.saa.ejb.crd.service.dto.ReversoPagoPosterior(idCuota, prestamo.getCodigo(), pago.getCodigo(), idTipo,
+                interes > TOLERANCIA ? interes : 0.0, mora > TOLERANCIA ? mora : 0.0));
+        }
+        return resultado;
+    }
+
+    @Override
+    public void registrarReversoPagosPosteriores(Long idCorrida, Long idAsiento, LocalDate fechaContable, String usuario,
+            List<com.saa.ejb.crd.service.dto.ReversoPagoPosterior> reversos) throws Throwable {
+        System.out.println("ProvisionInteresServiceImpl.registrarReversoPagosPosteriores - corrida: " + idCorrida + " - asiento: " + idAsiento
+            + " - reversos: " + (reversos != null ? reversos.size() : 0));
+        if (idCorrida == null) {
+            throw new IncomeException("idCorrida es obligatorio para registrar el reverso de la provisión por pagos posteriores al corte");
+        }
+        if (reversos == null) {
+            return;
+        }
+        LocalDateTime ahora = LocalDateTime.now();
+        for (com.saa.ejb.crd.service.dto.ReversoPagoPosterior r : reversos) {
+            Prestamo prestamo = new Prestamo();
+            prestamo.setCodigo(r.getIdPrestamo());
+            if (r.getInteres() > TOLERANCIA) {
+                guardarMovimiento(r.getIdCuota(), prestamo, TipoMovimientoInteresCuota.REVERSO_POR_COBRO, ComponenteMovimientoInteresCuota.INTERES,
+                    r.getInteres(), fechaContable, idCorrida, r.getIdPago(), ORIGEN_REVERSO_PAGO_POSTERIOR, idCorrida, idAsiento, usuario, ahora);
+            }
+            if (r.getMora() > TOLERANCIA) {
+                guardarMovimiento(r.getIdCuota(), prestamo, TipoMovimientoInteresCuota.REVERSO_POR_COBRO, ComponenteMovimientoInteresCuota.MORA,
+                    r.getMora(), fechaContable, idCorrida, r.getIdPago(), ORIGEN_REVERSO_PAGO_POSTERIOR, idCorrida, idAsiento, usuario, ahora);
+            }
+        }
+    }
+
+    @Override
     public ResultadoReversoProvision reProvisionarCondonacion(Long idAcuerdo, Long idEmpresa, LocalDate fecha, String usuario)
             throws Throwable {
         System.out.println("ProvisionInteresServiceImpl.reProvisionarCondonacion - acuerdo: " + idAcuerdo);

@@ -413,4 +413,24 @@ public interface ProvisionInteresService {
      */
     ResultadoReversoProvision reversarProvisionResidualEnCuotas(List<DetallePrestamo> cuotas, Long idEmpresa, LocalDate fecha, String origen,
             Long idOrigen, String usuario) throws Throwable;
+
+    /** Origen de los MVIC 2 que graba el paso ⑮ del cierre (E-C). */
+    String ORIGEN_REVERSO_PAGO_POSTERIOR = "CIERRE_PAGO_POSTERIOR";
+
+    /**
+     * E-C: calcula, SIN grabar, lo que el paso ⑮ reversa de la provisión por los pagos POSTERIORES al corte que ya estaban registrados cuando corre el cierre. Un pago con fecha y registro
+     * posteriores al corte, registrado antes del cierre, encontró provisión 0 (el ⑦ todavía no había provisionado su cuota) y su reverso por cobro no pudo hacerse. Para cada cuota que ESTA
+     * corrida provisiona ({@code provisionDeLaCorrida}, la lista del ⑦): reverso = {@code min(pagado después del corte − lo que esos pagos ya reversaron, provisionado)}, por interés y por mora,
+     * con provisionado = saldo del libro + lo que la corrida provisiona. Un pago ya reversado por su camino normal (recierre, pago registrado con provisión previa) no se reversa dos veces.
+     * El MVIC 2 se liga al primer pago de la cuota.
+     */
+    java.util.List<com.saa.ejb.crd.service.dto.ReversoPagoPosterior> calcularReversoPagosPosteriores(LocalDate corte,
+            java.util.List<com.saa.ejb.crd.service.dto.ProvisionCuotaCalculada> provisionDeLaCorrida) throws Throwable;
+
+    /**
+     * E-C: graba el libro (MVIC tipo 2, ligado al pago, a la corrida y al asiento del ⑮) de los reversos que {@link #calcularReversoPagosPosteriores} calculó. Como llevan la corrida,
+     * {@code anularByCorrida} los anula con el reverso o el recierre de la corrida y el recierre los rehace.
+     */
+    void registrarReversoPagosPosteriores(Long idCorrida, Long idAsiento, LocalDate fechaContable, String usuario,
+            java.util.List<com.saa.ejb.crd.service.dto.ReversoPagoPosterior> reversos) throws Throwable;
 }

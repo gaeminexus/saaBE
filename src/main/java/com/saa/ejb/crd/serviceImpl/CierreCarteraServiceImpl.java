@@ -778,7 +778,12 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
         if (alCorte || Boolean.getBoolean(PROPIEDAD_DEVENGO_MORA_CIERRE)) {
             resultado.getSubProcesos().add(armaDevengoMoraCorte(solicitud, fechaCorte));
         }
-        resultado.getSubProcesos().add(armaProvisionIntereses(solicitud, fechaCorte, alCorte));
+        SubProcesoCierre subProvision = armaProvisionIntereses(solicitud, fechaCorte, alCorte);
+        resultado.getSubProcesos().add(subProvision);
+        // E-C ⑮: la provisión de los pagos POSTERIORES al corte que ya estaban registrados cuando corre el cierre (saa.cartera.reversoPagosPosterioresAlCorte, apagada).
+        if (com.saa.ejb.crd.service.ModoCorteCartera.reversoPagosPosterioresActivo()) {
+            resultado.getSubProcesos().add(armaReversoPagosPosteriores(solicitud, fechaCorte, fechaProceso, subProvision, resultado.getAdvertencias()));
+        }
         // C27b ⑪: intereses recibidos por anticipado (el cobrado antes de que su cuota abra en el ④).
         if (devengoCompleto) {
             resultado.getSubProcesos().add(armaInteresAnticipado(solicitud, fechaCorte, anclaDevengo,
@@ -1832,6 +1837,57 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
                 + redondea(Double.valueOf(requeridaTotal)) + ", constituida en contabilidad antes del ⑧ "
                 + redondea(Double.valueOf(constituidaTotal)) + ".");
         cierra(sub, "La provision constituida ya es igual a la requerida.");
+        return sub;
+    }
+
+    // =====================================================================
+    // ⑮ E-C — reverso de la provisión por pagos POSTERIORES al corte ya registrados
+    // =====================================================================
+
+    /**
+     * ⑮ Un pago con fecha y registro posteriores al corte, registrado ANTES de que corra el cierre, encontró provisión 0 al registrarse (el ⑦ todavía no había provisionado su cuota)
+     * y no pudo reversarla; después el ⑦ provisionó la cuota impaga al corte y nadie la reversa. El paso lo hace en la misma corrida, sobre las cuotas que el ⑦ provisiona:
+     * {@code min(pagado después del corte − ya reversado, provisionado)} por interés y mora. D 1.4.99.05 / H gasto de provisión por tipo (plantilla 36, papeles 81 y 80), un solo
+     * asiento por corrida (UK de CRD.ANCC por corrida y subproceso) fechado el día 1 del mes siguiente (fechaProceso, período ya validado abierto por C17), con el MVIC 2 ligado al pago
+     * y a la corrida: reversar o recierre los anula y el recierre los rehace. Un pago registrado DESPUÉS del cierre no entra: ya tuvo su reverso normal.
+     */
+    private SubProcesoCierre armaReversoPagosPosteriores(SolicitudCierreCartera solicitud, LocalDate corte, LocalDate fechaProceso, SubProcesoCierre subProvision,
+            List<String> advertencias) throws Throwable {
+        SubProcesoCierre sub = nuevoSubProceso(SubProcesoCierreCartera.REVERSO_PAGOS_POSTERIORES, "Reverso de provisión por pagos posteriores al corte", "⑮", fechaProceso,
+                "CRD reverso de provisión por pagos posteriores al corte " + periodo(solicitud));
+        Long idPlantilla = resuelvePlantilla(PlantillasCredito.PROVISION_INTERESES, "provisión de intereses", solicitud.getIdEmpresa());
+        List<com.saa.ejb.crd.service.dto.ReversoPagoPosterior> reversos = provisionInteresService.calcularReversoPagosPosteriores(corte,
+                subProvision != null ? subProvision.provisionPorCuota() : null);
+        sub.reversoPagosPosteriores(reversos);
+        Map<Long, Double> totalPorTipo = new java.util.TreeMap<Long, Double>();
+        for (com.saa.ejb.crd.service.dto.ReversoPagoPosterior r : reversos) {
+            totalPorTipo.merge(r.getIdTipoPrestamo(), r.getInteres() + r.getMora(), (a, b) -> Math.round((a + b) * 100.0) / 100.0);
+        }
+        double total = 0D;
+        for (Map.Entry<Long, Double> e : totalPorTipo.entrySet()) {
+            double valor = redondeaDouble(e.getValue());
+            if (valor < MINIMO_LINEA) {
+                continue;
+            }
+            DetallePlantilla provision = detallePlantillaDaoService.selectByPlantillaYAuxiliares(idPlantilla, CrdLineaAsiento.PROVISION_INTERESES, e.getKey().intValue());
+            DetallePlantilla gasto = detallePlantillaDaoService.selectByPlantillaYAuxiliares(idPlantilla, CrdLineaAsiento.PROVISION_INTERESES_GASTO, e.getKey().intValue());
+            if (provision == null || provision.getPlanCuenta() == null || gasto == null || gasto.getPlanCuenta() == null) {
+                throw new IncomeException("El reverso por pagos posteriores al corte (⑮) no puede resolver las cuentas del tipo de prestamo " + e.getKey()
+                        + ": falta la linea " + CrdLineaAsiento.PROVISION_INTERESES + " o " + CrdLineaAsiento.PROVISION_INTERESES_GASTO + " de la plantilla "
+                        + PlantillasCredito.PROVISION_INTERESES + ".");
+            }
+            // Reverso de la provisión: D 1.4.99.05 / H gasto de provisión (lo inverso del ⑦).
+            sub.getLineas().add(lineaForzada(provision, valor, true, "Reverso de provision por pagos posteriores al corte " + periodo(solicitud),
+                    CrdLineaAsiento.PROVISION_INTERESES));
+            sub.getLineas().add(lineaForzada(gasto, valor, false, "Reverso de gasto de provision por pagos posteriores al corte " + periodo(solicitud),
+                    CrdLineaAsiento.PROVISION_INTERESES_GASTO));
+            total += valor;
+        }
+        if (total >= MINIMO_LINEA) {
+            advertencias.add("⑮ Reverso de provision por pagos posteriores al corte " + corte + ": " + redondea(Double.valueOf(total)) + " en " + reversos.size()
+                    + " cuota(s), de pagos registrados antes de correr el cierre (fecha del asiento " + fechaProceso + ").");
+        }
+        cierra(sub, "No hay pagos posteriores al corte ya registrados sobre las cuotas que el ⑦ provisiona.");
         return sub;
     }
 
@@ -3168,6 +3224,12 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             }
         }
 
+        // E-C ⑮: el libro (MVIC 2 ligado al pago y a la corrida) del reverso por pagos posteriores al corte, de la MISMA lista de la que salió el asiento.
+        if (sub.getSubProceso() != null && sub.getSubProceso().intValue() == SubProcesoCierreCartera.REVERSO_PAGOS_POSTERIORES && sub.reversoPagosPosteriores() != null) {
+            provisionInteresService.registrarReversoPagosPosteriores(corrida.getCodigo(), asiento.getCodigo(), sub.getFecha(), solicitud.getUsuario(),
+                    sub.reversoPagosPosteriores());
+        }
+
         // Lote 20: ④ y ④b — el devengo de INTERÉS por cuota (MVIC tipo 11) con el mismo asiento y la corrida, de la MISMA lista de la que salió
         // la línea del asiento. Solo con el devengo completo activo (la lista solo se arma entonces). Requiere sql/406 (CK_MVIC_TIPO hasta 12).
         if (sub.devengoInteresPorCuota() != null && !sub.devengoInteresPorCuota().isEmpty()) {
@@ -3646,6 +3708,7 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             case SubProcesoCierreCartera.DEVENGO_MORA_CORTE:       return "Devengo de mora al corte";
             case SubProcesoCierreCartera.DEVENGO_PRIMERA_CUOTA:    return "Devengo de la primera cuota de prestamos nuevos";
             case SubProcesoCierreCartera.INTERES_ANTICIPADO:       return "Intereses recibidos por anticipado";
+            case SubProcesoCierreCartera.REVERSO_PAGOS_POSTERIORES: return "Reverso de provisión por pagos posteriores al corte";
             default:                                               return String.valueOf(subProceso);
         }
     }
@@ -3668,6 +3731,7 @@ public class CierreCarteraServiceImpl implements CierreCarteraService {
             case SubProcesoCierreCartera.DEVENGO_MORA_CORTE:       return "⑩";
             case SubProcesoCierreCartera.DEVENGO_PRIMERA_CUOTA:    return "④b";
             case SubProcesoCierreCartera.INTERES_ANTICIPADO:       return "⑪";
+            case SubProcesoCierreCartera.REVERSO_PAGOS_POSTERIORES: return "⑮";
             default:                                               return null;
         }
     }

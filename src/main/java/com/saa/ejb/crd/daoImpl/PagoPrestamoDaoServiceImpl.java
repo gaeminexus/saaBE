@@ -219,6 +219,32 @@ public class PagoPrestamoDaoServiceImpl extends EntityDaoImpl<PagoPrestamo> impl
 
 	@Override
 	@SuppressWarnings("unchecked")
+	public List<PagoPrestamo> selectPagosPosterioresAlCorte(List<Long> codigosDetallePrestamo, java.time.LocalDate corte) throws Throwable {
+		System.out.println("PagoPrestamoDaoService.selectPagosPosterioresAlCorte - cuotas: "
+				+ (codigosDetallePrestamo != null ? codigosDetallePrestamo.size() : 0) + " - corte: " + corte);
+		if (codigosDetallePrestamo == null || codigosDetallePrestamo.isEmpty() || corte == null) {
+			return new ArrayList<>();
+		}
+		// Fecha Y registro >= corte+1: el ⑦ al corte descuenta un pago si (fecha < corte+1 O registro < corte+1); estos NO se descuentan, así que su cuota se provisiona.
+		String jpql = "SELECT p FROM PagoPrestamo p JOIN FETCH p.prestamo pr LEFT JOIN FETCH pr.producto pd LEFT JOIN FETCH pd.tipoPrestamo " +
+			"WHERE p.detallePrestamo.codigo IN :codigos " +
+			"AND (p.anulado IS NULL OR p.anulado = 0) " +
+			"AND p.fecha >= :corteSig AND p.fechaRegistro >= :corteSig " +
+			"ORDER BY p.detallePrestamo.codigo, p.codigo";
+		final int TAMANIO_BLOQUE = 900;
+		List<PagoPrestamo> resultados = new ArrayList<>();
+		for (int inicio = 0; inicio < codigosDetallePrestamo.size(); inicio += TAMANIO_BLOQUE) {
+			List<Long> bloque = codigosDetallePrestamo.subList(inicio, Math.min(inicio + TAMANIO_BLOQUE, codigosDetallePrestamo.size()));
+			Query query = em.createQuery(jpql);
+			query.setParameter("codigos", bloque);
+			query.setParameter("corteSig", corte.plusDays(1).atStartOfDay());
+			resultados.addAll(query.getResultList());
+		}
+		return resultados;
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
 	public List<Object[]> selectCapitalAbonadoEnMoraOParcialByPrestamos(List<Long> codigosPrestamo) throws Throwable {
 		System.out.println("PagoPrestamoDaoService.selectCapitalAbonadoEnMoraOParcialByPrestamos - préstamos solicitados: "
 				+ (codigosPrestamo != null ? codigosPrestamo.size() : 0));
