@@ -21,3 +21,4 @@ provisión (1.4.99.05) al cierre de noviembre de 2026, y para encontrar qué pro
 | `DIAG15_…` | Cuotas provisionadas después de pagadas |
 | `DIAG17_…` | Por qué el asiento del ④ de octubre y noviembre suma más que el libro MVIC 11 (ANCC contra líneas contra libro, MVIC de la corrida en otro asiento, huecos, cuota por cuota) |
 | `DIAG18_…` | Pagos con aportes del 13-nov y del 1 al 3-dic: el reverso medido por evento y cuota, y el saldo de provisión al día del pago |
+| `DIAG19_…` | El ④ contra el libro MVIC 11: momento de grabación y origen de las filas, por tipo, por mes de vencimiento |
