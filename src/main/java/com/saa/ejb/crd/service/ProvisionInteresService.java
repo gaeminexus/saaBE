@@ -402,4 +402,15 @@ public interface ProvisionInteresService {
     ResultadoReversoProvision registrarReclasificacionBandaPorCobroTardio(
             List<com.saa.ejb.crd.service.dto.ItemReclasificacionBanda> items, Long idEmpresa, LocalDate fecha,
             String origen, Long idOrigen, String usuario) throws Throwable;
+
+    /**
+     * E-A: reversa TODO el saldo de provisión (interés y mora) que queda en {@code cuotas}, que el llamador acaba de cerrar sin cobrarlas (el acuerdo de condonación las pasa a
+     * 7). Se llama DESPUÉS de {@link #reversarCobradoEnCuotas} y {@link #condonarProvision}, que solo bajan hasta lo cobrado y lo condonado: lo que sobra de la provisión de una
+     * cuota cerrada no lo vuelve a ver nadie (el ⑦ solo suma y no recorre cuotas 7). Mismo asiento y mismo libro que la condonación: D 1.4.99.05 / H gasto de provisión por tipo,
+     * MVIC tipo 9 con el origen y el id del acuerdo, así que anular el acuerdo lo restituye con {@link #reProvisionarCondonacion}.
+     *
+     * @return el resultado del reverso; {@code idAsiento == null} si no quedaba nada provisionado
+     */
+    ResultadoReversoProvision reversarProvisionResidualEnCuotas(List<DetallePrestamo> cuotas, Long idEmpresa, LocalDate fecha, String origen,
+            Long idOrigen, String usuario) throws Throwable;
 }

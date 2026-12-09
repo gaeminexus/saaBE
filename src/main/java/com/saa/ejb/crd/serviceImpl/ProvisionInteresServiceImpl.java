@@ -747,6 +747,39 @@ public class ProvisionInteresServiceImpl implements ProvisionInteresService {
     }
 
     @Override
+    public ResultadoReversoProvision reversarProvisionResidualEnCuotas(List<DetallePrestamo> cuotas, Long idEmpresa, LocalDate fecha, String origen,
+            Long idOrigen, String usuario) throws Throwable {
+        System.out.println("ProvisionInteresServiceImpl.reversarProvisionResidualEnCuotas - origen: " + origen + " - idOrigen: " + idOrigen
+            + " - cuotas: " + (cuotas != null ? cuotas.size() : 0));
+        ResultadoReversoProvision vacio = new ResultadoReversoProvision();
+        if (cuotas == null || cuotas.isEmpty()) {
+            return vacio;
+        }
+        List<Long> idsCuota = new ArrayList<>();
+        for (DetallePrestamo cuota : cuotas) {
+            idsCuota.add(cuota.getCodigo());
+        }
+        // El saldo que de verdad queda en el libro (a la fecha del reverso si rige L-23c), después de lo cobrado y lo condonado.
+        Map<Long, double[]> saldo = saldoProvisionadoParaReverso(idsCuota, fecha);
+        double interes = 0.0;
+        double mora = 0.0;
+        for (Long idCuota : idsCuota) {
+            double[] s = saldo.get(idCuota);
+            if (s != null) {
+                interes += Math.max(0.0, s[0]);
+                mora += Math.max(0.0, s[1]);
+            }
+        }
+        interes = redondear(interes);
+        mora = redondear(mora);
+        if (interes <= TOLERANCIA && mora <= TOLERANCIA) {
+            return vacio;
+        }
+        // La misma mecánica de la condonación (cuota por cuota, sin pasar de lo provisionado), pidiendo todo el saldo.
+        return condonarProvision(cuotas, interes, mora, idEmpresa, fecha, origen, idOrigen, usuario);
+    }
+
+    @Override
     public ResultadoReversoProvision reProvisionarCondonacion(Long idAcuerdo, Long idEmpresa, LocalDate fecha, String usuario)
             throws Throwable {
         System.out.println("ProvisionInteresServiceImpl.reProvisionarCondonacion - acuerdo: " + idAcuerdo);
