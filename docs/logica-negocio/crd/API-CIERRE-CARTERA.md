@@ -154,6 +154,20 @@ Los valores reales quedaron en `com.saa.rubros.CrdEstadoCargaArchivo`: **1 = CAR
 La discrepancia ya estaba anotada en
 `docs/logica-negocio/petro/REGLAS-GENERALES-PETRO.md` §Estados de `CargaArchivo`.
 
+### 1.6c El reverso de la provisión por pagos POSTERIORES al corte (paso ⑮, `saa.cartera.reversoPagosPosterioresAlCorte`, apagada por defecto)
+
+**El defecto (medido en producción, noviembre de 2026).** El cierre de cartera de un mes corre siempre días DESPUÉS de su fin (el de noviembre corrió por primera vez el 3-dic). Un pago con fecha posterior al corte registrado antes de que corra el cierre encuentra provisión 0 (el ⑦ todavía no provisionó su cuota), así que su reverso por cobro (`reversarPorPagos`) no puede hacerse. Después el ⑦ provisiona bien la cuota (estaba impaga al corte) y nadie la reversa: la 1.4.02 baja por el cobro y la 1.4.99.05 no. No depende del canal del pago: afecta a cualquiera.
+
+**Qué hace con la propiedad encendida.** Paso ⑮ (ANCC subproceso 15), justo después del ⑦. Para cada cuota que ESTA corrida provisiona, busca sus pagos vigentes con **fecha y registro** posteriores al corte (los que el ⑦ al corte no descuenta: `PagoPrestamoDaoService.selectPagosPosterioresAlCorte`) y reversa `min(pagado después del corte − lo que esos pagos ya reversaron, provisionado)`, por interés y por mora, con provisionado = saldo del libro + lo que la corrida provisiona (`ProvisionInteresService.calcularReversoPagosPosteriores`). Un solo asiento por corrida (la restricción `UK_ANCC_CORRIDA` admite un asiento por subproceso y corrida): D 1.4.99.05 / H gasto de provisión por tipo de préstamo (plantilla 36, papeles 81 y 80, sin números de cuenta), **fechado el día 1 del mes siguiente** (fechaProceso; `ejecutar` ya exige ese período abierto, así que nunca se asienta en un mes cerrado). Libro: MVIC tipo 2 ligado al PAGO, a la CORRIDA y al asiento, con origen `CIERRE_PAGO_POSTERIOR` (`registrarReversoPagosPosteriores`).
+
+**Idempotencia.** Los MVIC 2 del paso llevan el id de la corrida y `anularByCorrida` ahora incluye el tipo 2 (los reversos normales no llevan corrida, así que no se tocan). `reversar` y el recierre anulan el asiento (ANCC) y los reversos, y la corrida nueva los rehace calculados contra su propia provisión: cuatro corridas del mismo mes dejan un solo reverso vigente. Un pago que ya reversó lo suyo por su camino normal (registrado después del cierre, cuando la provisión ya existía) NO se reversa otra vez: se descuenta lo que sus MVIC 2/3 vigentes ya suman. Un pago registrado DESPUÉS de correr el cierre no entra (ya tuvo su reverso normal).
+
+**Desvío de lo pedido y límites.** El asiento va fechado en fechaProceso, no en la fecha de cada pago (un asiento por corrida); un pago con fecha posterior a ese día igual se reversa en fechaProceso. No toca los pagos con fecha ≤ corte registrados después (el ⑦ ya los descuenta al corte: la cuota no se provisiona).
+
+**Previsualización.** `POST /cierrecartera/previsualizar` trae el ⑮ entre los sub-procesos (sus líneas y totales) y una advertencia «⑮ Reverso de provision por pagos posteriores al corte …: total en N cuota(s)». Sin pagos que cumplan queda omitido.
+
+**Cómo encenderla.** (1) Correr `docs/logica-negocio/crd/sql/465_ANCC_SUBPROCESO_15_REVERSO_PAGOS_POSTERIORES.sql` ANTES del EAR (amplía `CK_ANCC_TPOO` a 1..15; vale corra o no el 464). (2) `/system-property=saa.cartera.reversoPagosPosterioresAlCorte:add(value=true)` (jboss-cli; solo esa propiedad, nunca listar todas). Rige para los cierres que se EJECUTEN desde entonces; un mes ya cerrado no cambia hasta reversar y volver a ejecutar. Apagada es exactamente el cierre de antes. Pruebas: `ReversoPagosPosterioresPruebas` (`tools/pruebas/correr-pruebas-reversopagosposteriores.sh`), sin base ni WildFly.
+
 ### 1.7 Las desviaciones no son errores
 
 `desviaciones` compara el **snapshot** que dejó la corrida anterior con la distribución que

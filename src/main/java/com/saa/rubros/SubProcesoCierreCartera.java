@@ -112,4 +112,12 @@ public interface SubProcesoCierreCartera {
 	 */
 	public static final int AJUSTE_ULTIMO_RECURSO = 13;
 
+	/**
+	 * ⑮ Reverso de la provisión por pagos POSTERIORES al corte (E-C): un pago con fecha y registro posteriores al corte, registrado antes de que corra el cierre, encontró
+	 * provisión 0 al registrarse (el ⑦ todavía no había provisionado la cuota) y no pudo reversarla. El paso lo hace en la misma corrida: D 1.4.99.05 / H gasto de provisión,
+	 * fechado el día 1 del mes siguiente (fechaProceso), con el MVIC 2 ligado al pago y a la corrida. Solo con
+	 * {@code saa.cartera.reversoPagosPosterioresAlCorte} encendida. Requiere {@code sql/465} (CK_ANCC_TPOO hasta 15).
+	 */
+	public static final int REVERSO_PAGOS_POSTERIORES = 15;
+
 }

@@ -63,7 +63,18 @@ public class SubProcesoCierre {
      */
     private transient java.util.List<DevengoInteresCuota> devengoInteresPorCuotaCalculado;
 
+    /** E-C (solo ⑮): el reverso por pago posterior al corte de donde salen las líneas del asiento y el libro (MVIC 2). Sin getter/setter de bean: no viaja en el JSON. */
+    private transient java.util.List<ReversoPagoPosterior> reversoPagosPosterioresCalculado;
+
     public SubProcesoCierre() {
+    }
+
+    public java.util.List<ReversoPagoPosterior> reversoPagosPosteriores() {
+        return reversoPagosPosterioresCalculado;
+    }
+
+    public void reversoPagosPosteriores(java.util.List<ReversoPagoPosterior> lista) {
+        this.reversoPagosPosterioresCalculado = lista;
     }
 
     public java.util.List<DevengoInteresCuota> devengoInteresPorCuota() {
