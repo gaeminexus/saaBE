@@ -371,3 +371,14 @@ Armado por omen-saa-2-arb a pedido del líder, para llevar correcciones de omen-
 - **Qué trae:** contrato de adhesión imprimible sin firmar, código dactilar en la ficha (ENTDCDDC), Nuevo Contrato con buscador y filiales activas, «Código Petro».
 - **Script ANTES del EAR:** `crd/sql/466_DDL_ENTD_CODIGO_DACTILAR.sql` (sin la columna la entidad no carga). Vuelta atrás: prod-1209o.
 - **No verificado:** sin prueba en WildFly ni navegador.
+
+---
+
+# prod-1209q (2026-12-10, encima de prod-1209p)
+
+Armado por omen-saa-2-arb a pedido del líder, para llevar una corrección de omen-saa-1.
+
+- `F:\ears\asoprep\prod-1209q\SaaEAR.ear`, SHA-256 `4bcaaf08ec6d5d0bb73b38fd96ef8d1ac940b80480cbfa0f3e950891f99913cc`. Zip (EAR + LEEME + script 466) partido en `prod-1209q\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209q` (`71aad5e0` = prod-1209p `be9bd54d` + cherry-pick de `cfb044dd`); saaFE igual a prod-1209p (`54de54b`).
+- **Qué trae:** el alta de contrato llena CNTRIDST y la fecha de registro (ORA-01400 desde la pantalla nueva).
+- **Script:** el 466 de prod-1209p, si no se corrió. Vuelta atrás: prod-1209p.
