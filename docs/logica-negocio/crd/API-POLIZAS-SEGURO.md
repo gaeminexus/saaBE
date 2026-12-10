@@ -77,6 +77,11 @@ OK**, en una transacción. Una celda no numérica o vacía → `VALOR_INVALIDO`.
   - **Inclusiones:** número de préstamo, cédula, partícipe, tipo de préstamo, base.
   - **Exclusiones:** número de préstamo, cédula, partícipe, **base** (saldo de capital), **monto abonado** (a la derecha de la base: el valor del evento en un abono a capital; en una precancelación, el capital de sus pagos; vacío si no hay), motivo, fecha.
   - **Cancelados en listado** y **Cancelados fuera del listado** (S20; `enListado` true y false): número de préstamo, cédula, partícipe, base, motivo, fecha, y una **fila de total de la base** al final. Si no hay préstamos, la hoja sale igual con su encabezado y el total en 0.
+- `GET /posg/{idFactura}/novedades/bajas/excel?desde=&hasta=` (S22): el reporte mensual de bajas para el broker, con SOLO las bajas pendientes: los `cancelados` (de los dos grupos) y las
+  `exclusiones` PRECANCELACION del rango cuyo `notaCredito` es `null`. Los abonos a capital no van. Hoja **«Bajas»**: `Apellido_1, Apellido_2, Nombre, Fecha_Nacmto, Sexo, Tipo_Dcmto,
+  Nro_Cedula, Fecha_Prestamo, Saldo_Insoluto, Tipo, Motivo_Baja, Fecha_Baja` (las diez primeras como la hoja «Broker» del listado; `Saldo_Insoluto` = la base del cancelado: la del PSPR o el S19 al corte;
+  `Motivo_Baja` = CANCELADO / PRECANCELADO / NOVACION / REESTRUCTURACION; `Fecha_Baja` dd/MM/yyyy; encabezado en la fila 1, sin títulos ni totales). Hoja **«Control»**: número de préstamo, estado,
+  base, motivo, fecha, en listado y una fila de total.
 - Respuesta `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` con `Content-Disposition`.
   El frontend lo baja como blob, igual que los documentos de plazo vencido.
 
@@ -240,6 +245,8 @@ Contra una factura en estado 3 o 4, del mismo tipo:
     última cuota pagada como respaldo. **Un préstamo sin ninguna de esas fechas no sale en ningún rango** (no se inventa una); el log lo cuenta («S20 AVISO»).
   - `enListado`: `true` si el préstamo tiene PSPR en la factura o en sus notas.
   - Un préstamo que ya salió en `exclusiones` como PRECANCELACION **no se repite** aquí.
+  - **`notaCredito`** (String, S22; también en `exclusiones[]`): el número de documento de la nota de crédito **viva** (no anulada) más reciente de la familia en la que el préstamo ya tiene PSPR; `null` si
+    no ha salido en ninguna (el número interno si la nota todavía no tiene número de documento).
 
 ### `POST /posg/{idFactura}/nota`
 ```json
@@ -249,6 +256,7 @@ Contra una factura en estado 3 o 4, del mismo tipo:
 ```
 - Crea un `POSG` con la clase indicada, `padre = idFactura`, la **vigencia de la factura** y estado 2,
   más sus `PSPR` (novedad 2 si es ND, 3 si es NC).
+- **409** `PRESTAMO_YA_EN_NOTA_CREDITO` (S22) si es NC (clase 3) y algún préstamo ya salió en otra NC no anulada de la factura; el mensaje lista los préstamos y la nota. Una NC anulada libera los préstamos.
 - **409** `HAY_PRESTAMOS_SIN_SUMA_ASEGURADA` (NUEVO 2026-10-12, S16.9) si es ND (clase 2) de tipo 2 o 3 y
   algún préstamo no tiene suma asegurada. Antes se grababa con base 0. La NC no cambia.
 - Un préstamo dejado fuera del listado (S16) aparece después como **inclusión** en `novedades`. Así

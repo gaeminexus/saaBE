@@ -148,6 +148,12 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
      * una consulta por lote, nunca una por fila). Saldo_Insoluto es la base del listado (desgravamen: saldo insoluto; incendio y prendario: suma asegurada).
      */
     private byte[] armarExcelBroker(Long tipoSeguro, LocalDate fechaCorte, List<Long> ids, Map<Long, Double> bases) throws Throwable {
+        return com.saa.ejb.crd.util.ExcelListadoBroker.generar(armarFilasBroker(tipoSeguro, fechaCorte, ids, bases));
+    }
+
+    /** Las filas del broker (las diez columnas y lo de control) de los préstamos {@code ids}, en ese orden, en lote. */
+    private List<com.saa.ejb.crd.util.ExcelListadoBroker.Fila> armarFilasBroker(Long tipoSeguro, LocalDate fechaCorte, List<Long> ids,
+            Map<Long, Double> bases) throws Throwable {
         Map<Long, Prestamo> prestamos = new HashMap<>();
         for (Prestamo p : prestamoDaoService.selectConEntidadYProducto(ids)) {
             prestamos.put(p.getCodigo(), p);
@@ -219,7 +225,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             }
             filas.add(fila);
         }
-        return com.saa.ejb.crd.util.ExcelListadoBroker.generar(filas);
+        return filas;
     }
 
     @Override
@@ -1278,6 +1284,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         }
 
         List<DocumentoSeguro> notas = documentoSeguroDaoService.selectNotasByPadre(idFactura);
+        Map<Long, DocumentoSeguro> notaCreditoPorPrestamo = notasCreditoPorPrestamo(notas);
         List<Long> idsFamilia = new ArrayList<>();
         idsFamilia.add(idFactura);
         List<Long> idsDocumentosND = new ArrayList<>();
@@ -1382,7 +1389,93 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         }
         resultado.setCancelados(calcularCancelados(factura, desde, hasta, pspPorPrestamo, yaComoPrecancelacion));
 
+        // S22: «ya en NC» = el préstamo tiene PSPR en una nota de crédito viva de la familia; se informa el número de la más reciente.
+        for (ExclusionSeguro ex : resultado.getExclusiones()) {
+            ex.setNotaCredito(numeroDeNota(notaCreditoPorPrestamo.get(ex.getIdPrestamo())));
+        }
+        for (CanceladoSeguro c : resultado.getCancelados()) {
+            c.setNotaCredito(numeroDeNota(notaCreditoPorPrestamo.get(c.getIdPrestamo())));
+        }
+
         return resultado;
+    }
+
+    /** S22: por préstamo, la nota de crédito VIVA (no anulada) más reciente de la familia donde el préstamo tiene PSPR. */
+    private Map<Long, DocumentoSeguro> notasCreditoPorPrestamo(List<DocumentoSeguro> notas) throws Throwable {
+        Map<Long, DocumentoSeguro> ncPorId = new HashMap<>();
+        for (DocumentoSeguro nota : notas) {
+            boolean esNCViva = nota.getClase() != null && nota.getClase() == ClaseDocumentoSeguro.NOTA_CREDITO
+                && (nota.getEstado() == null || nota.getEstado() != EstadoDocumentoSeguro.ANULADO);
+            if (esNCViva) {
+                ncPorId.put(nota.getCodigo(), nota);
+            }
+        }
+        Map<Long, DocumentoSeguro> resultado = new HashMap<>();
+        if (ncPorId.isEmpty()) {
+            return resultado;
+        }
+        for (PrestamoSeguro ps : prestamoSeguroDaoService.selectByDocumentos(new ArrayList<>(ncPorId.keySet()))) {
+            DocumentoSeguro nc = ncPorId.get(ps.getDocumento().getCodigo());
+            DocumentoSeguro previa = resultado.get(ps.getPrestamo().getCodigo());
+            if (nc != null && (previa == null || nc.getCodigo() > previa.getCodigo())) {
+                resultado.put(ps.getPrestamo().getCodigo(), nc);
+            }
+        }
+        return resultado;
+    }
+
+    /** El número de documento de la nota (el interno si todavía no lo tiene); null si no hay nota. */
+    private static String numeroDeNota(DocumentoSeguro nota) {
+        if (nota == null) {
+            return null;
+        }
+        return nota.getNumeroDocumento() != null && !nota.getNumeroDocumento().trim().isEmpty()
+            ? nota.getNumeroDocumento() : String.valueOf(nota.getCodigo());
+    }
+
+    @Override
+    public byte[] excelBajas(Long idFactura, LocalDate desde, LocalDate hasta) throws Throwable {
+        System.out.println("DocumentoSeguroServiceImpl.excelBajas - idFactura: " + idFactura + " - desde: " + desde + " - hasta: " + hasta);
+        NovedadesSeguro novedades = novedades(idFactura, desde, hasta);
+        DocumentoSeguro factura = buscarDocumento(idFactura);
+        // Las bajas pendientes: los cancelados (de los dos grupos) y las precancelaciones de las exclusiones que todavía no salieron en una NC.
+        // Los abonos a capital NO van aquí (el usuario pidió los cancelados): para agregarlos, sumar acá las exclusiones ABONO_CAPITAL.
+        List<Long> ids = new ArrayList<>();
+        Map<Long, Double> bases = new HashMap<>();
+        Map<Long, String> motivos = new HashMap<>();
+        Map<Long, LocalDate> fechas = new HashMap<>();
+        java.util.Set<Long> enListado = new java.util.HashSet<>();
+        for (CanceladoSeguro c : novedades.getCancelados()) {
+            if (c.getNotaCredito() == null && !motivos.containsKey(c.getIdPrestamo())) {
+                ids.add(c.getIdPrestamo());
+                bases.put(c.getIdPrestamo(), c.getBase());
+                motivos.put(c.getIdPrestamo(), c.getMotivo());
+                fechas.put(c.getIdPrestamo(), c.getFecha());
+                if (c.isEnListado()) {
+                    enListado.add(c.getIdPrestamo());
+                }
+            }
+        }
+        for (ExclusionSeguro ex : novedades.getExclusiones()) {
+            if ("PRECANCELACION".equals(ex.getMotivo()) && ex.getNotaCredito() == null && !motivos.containsKey(ex.getIdPrestamo())) {
+                ids.add(ex.getIdPrestamo());
+                bases.put(ex.getIdPrestamo(), ex.getBase());
+                motivos.put(ex.getIdPrestamo(), "PRECANCELADO");
+                fechas.put(ex.getIdPrestamo(), ex.getFecha());
+                enListado.add(ex.getIdPrestamo());
+            }
+        }
+        List<com.saa.ejb.crd.util.ExcelListadoBroker.Fila> filas = armarFilasBroker(factura.getTipoSeguro(), factura.getFechaCorte(), ids, bases);
+        for (com.saa.ejb.crd.util.ExcelListadoBroker.Fila f : filas) {
+            f.motivoBaja = motivos.get(f.idInterno);
+            f.fechaBaja = fechas.get(f.idInterno);
+            f.enListado = enListado.contains(f.idInterno);
+        }
+        filas.sort((a, b) -> {
+            int c = a.fechaBaja == null ? (b.fechaBaja == null ? 0 : 1) : (b.fechaBaja == null ? -1 : a.fechaBaja.compareTo(b.fechaBaja));
+            return c != 0 ? c : a.idInterno.compareTo(b.idInterno);
+        });
+        return com.saa.ejb.crd.util.ExcelListadoBroker.generarBajas(filas);
     }
 
     /**
@@ -1542,6 +1635,22 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         if (existente != null) {
             throw new IncomeException(ERR_CLAVE_ACCESO_DUPLICADA + ": la clave de acceso " + solicitud.getClaveAcceso()
                 + " ya está registrada en el documento " + existente.getCodigo());
+        }
+
+        // S22: un préstamo que ya salió en otra NC viva de la familia no se vuelve a pedir (se pediría dos veces la devolución).
+        if (solicitud.getClase() == ClaseDocumentoSeguro.NOTA_CREDITO) {
+            Map<Long, DocumentoSeguro> yaEnNC = notasCreditoPorPrestamo(documentoSeguroDaoService.selectNotasByPadre(idFactura));
+            List<String> repetidos = new ArrayList<>();
+            for (Long idPrestamo : solicitud.getPrestamos()) {
+                DocumentoSeguro nc = yaEnNC.get(idPrestamo);
+                if (nc != null) {
+                    repetidos.add("préstamo " + idPrestamo + " (nota de crédito " + numeroDeNota(nc) + ")");
+                }
+            }
+            if (!repetidos.isEmpty()) {
+                throw new IncomeException(ERR_PRESTAMO_YA_EN_NOTA_CREDITO + ": los siguientes préstamos ya salieron en otra nota de crédito de la factura "
+                    + idFactura + ": " + String.join("; ", repetidos));
+            }
         }
 
         // Primer pase (S16.9): se resuelve cada préstamo y su base ANTES de grabar la nota. Una ND

@@ -401,3 +401,21 @@ dejaron un evento de precancelación.
 3. `cuadra` = |valorTotal − (Σasignado + Σcobrado)| y lo mismo con Σcuotas, donde Σcuotas es solo lo NUEVO (`seguroNuevo − pagado`).
 4. Si igual no cuadra, `motivoNoCuadra` dice la diferencia y los préstamos cuyas cuotas no suman su asignado.
 
+## 14. S22 — 2026-12-09: el reporte mensual de bajas para el broker
+
+**Qué es.** Los préstamos asegurados en la póliza que se cancelaron, precancelaron, novaron o reestructuraron y que **todavía no salieron en una nota de crédito**. El broker emite la NC con ese reporte.
+
+**«Ya en NC».** Un préstamo ya salió en una NC si tiene PSPR en un documento clase NOTA_CREDITO, no anulado, de la familia de la factura. `cancelados[]` y `exclusiones[]` de las novedades traen `notaCredito` (el número de documento de la más reciente; `null` si no ha salido en ninguna).
+
+**Ciclo mensual.**
+1. El usuario pide las novedades del mes anterior (`desde`/`hasta`) y baja el Excel de bajas (`GET /posg/{idFactura}/novedades/bajas/excel`): cancelados de los dos grupos y precancelaciones de las exclusiones, con `notaCredito == null`.
+2. El broker emite la NC con ese reporte.
+3. El usuario registra la NC con esos préstamos (`POST /posg/{idFactura}/nota`, clase 3).
+4. El mes siguiente esos préstamos ya traen `notaCredito` y no salen en el reporte.
+
+**Protección.** `registrarNota` clase NC rechaza (409 `PRESTAMO_YA_EN_NOTA_CREDITO`, con la lista) un préstamo que ya salió en otra NC no anulada de la familia: sin eso se pide dos veces la devolución. Anular la NC libera los préstamos.
+
+**La primera factura (agosto 2026).** El reporte puede traer unos pocos préstamos cancelados en agosto que no estaban en el reporte de valores insolutos que se mandó al broker. El usuario los deja fuera al registrar la NC. No hay importación del reporte viejo.
+
+**Los abonos a capital no van** en este reporte (el usuario pidió los cancelados). Para agregarlos: sumar en `excelBajas` las exclusiones ABONO_CAPITAL (llevan `montoAbonado`).
+

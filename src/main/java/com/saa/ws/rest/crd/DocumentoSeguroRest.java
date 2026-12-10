@@ -246,6 +246,20 @@ public class DocumentoSeguroRest {
         }
     }
 
+    /** S22: el Excel mensual de bajas para el broker (cancelados y precancelaciones que todavía no salieron en una nota de crédito). */
+    @GET
+    @Path("/{idFactura}/novedades/bajas/excel")
+    @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public Response bajasExcel(@PathParam("idFactura") Long idFactura, @QueryParam("desde") String desde,
+            @QueryParam("hasta") String hasta) {
+        try {
+            byte[] bytes = documentoSeguroService.excelBajas(idFactura, parseFecha(desde), parseFecha(hasta));
+            return respuestaExcel(bytes, "bajas_" + idFactura + ".xlsx");
+        } catch (Throwable e) {
+            return respuestaError(e);
+        }
+    }
+
     @GET
     @Path("/{idFactura}/novedades/excel")
     @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -494,6 +508,7 @@ public class DocumentoSeguroRest {
                 || DocumentoSeguroService.ERR_LIBERADO_A_PAGO.equals(codigo)
                 || DocumentoSeguroService.ERR_NOTAS_VIVAS.equals(codigo)
                 || DocumentoSeguroService.ERR_FACTURA_INVALIDA.equals(codigo)
+                || DocumentoSeguroService.ERR_PRESTAMO_YA_EN_NOTA_CREDITO.equals(codigo)
                 || DocumentoSeguroService.ERR_INTEGRACION_CXP_PENDIENTE.equals(codigo)
                 || SumaAseguradaService.ERR_NO_ES_HIPOTECARIO_NI_PRENDARIO.equals(codigo)) {
             status = Response.Status.CONFLICT.getStatusCode();
