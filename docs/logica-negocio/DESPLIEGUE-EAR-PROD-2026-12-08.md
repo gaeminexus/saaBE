@@ -265,3 +265,15 @@ Armado por omen-saa-2-arb a pedido del líder.
 - **Qué trae:** Excel de novedades con Monto abonado junto a Base y cancelados en dos hojas (en listado / fuera del listado) con total.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209f.
 - **No verificado:** no se abrió un .xlsx generado contra la base.
+
+---
+
+# prod-1209h (2026-12-09, encima de prod-1209g)
+
+Armado por omen-saa-2-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1209h\SaaEAR.ear`, SHA-256 `68e6293d245397fcdece67e9b72c2c816ad1a982773a0348b5b00eca97af5f1c`. Zip (EAR + LEEME) partido en `prod-1209h\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209h` (`b744d662` = prod-1209g `2d0d8911` + cherry-pick de `f617b3cf`); saaFE `ear/prod-1209h` = origin/main `f59173f`.
+- **Qué trae:** S22 — Excel mensual de bajas para el broker (cancelados sin NC), columna «Nota de crédito», 409 PRESTAMO_YA_EN_NOTA_CREDITO, «Recibió prima en esta factura».
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209g.
+- **No verificado:** sin prueba contra la base ni .xlsx abierto.
