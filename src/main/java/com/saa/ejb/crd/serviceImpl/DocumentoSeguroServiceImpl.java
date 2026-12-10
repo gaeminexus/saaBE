@@ -677,6 +677,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         LocalDate fin = doc.getFechaFin();
         long mesesVigencia = Math.max(1, mesesEntre(inicio, fin));
         long campo = campoDe(doc.getTipoSeguro());
+        // S21: incendio y prendario reparten en partes IGUALES entre las cuotas pendientes (la suma asegurada no baja mes a mes); desgravamen, por DTPRSICP.
+        boolean partesIguales = campo != CampoSeguroCuota.DESGRAVAMEN;
 
         List<Long> idsPrestamo = new ArrayList<>();
         for (PrestamoSeguro p : pspr) {
@@ -714,8 +716,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                 c.cuota = cuota;
                 c.seguroAnterior = seguroActualDe(cuota, campo);
                 double sicp = nvl(cuota.getSaldoInicialCapital());
-                if (sicp > TOLERANCIA) {
-                    c.saldoInicialCapital = sicp;
+                if (sicp > TOLERANCIA || partesIguales) {
+                    c.saldoInicialCapital = Math.max(0.0, sicp);
                     conPeso.add(c);
                 } else {
                     // ÍTEM 0a, fallback aprobado por el árbitro: DTPRSICP nulo/≤0 — fuera del
@@ -827,13 +829,18 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             for (ItemCuotaCalculo c : item.cuotasConPeso) {
                 sumaSICP += c.saldoInicialCapital;
             }
-            double[] raw = new double[item.cuotasConPeso.size()];
-            for (int i = 0; i < item.cuotasConPeso.size(); i++) {
-                raw[i] = sumaSICP > 0.0 ? item.valorAsignado * item.cuotasConPeso.get(i).saldoInicialCapital / sumaSICP
-                    : 0.0;
+            double[] redondeadas;
+            if (partesIguales) {
+                redondeadas = repartirPartesIguales(item.cuotasConPeso, item.valorAsignado, pagosPorCuota, campo);
+            } else {
+                double[] raw = new double[item.cuotasConPeso.size()];
+                for (int i = 0; i < item.cuotasConPeso.size(); i++) {
+                    raw[i] = sumaSICP > 0.0 ? item.valorAsignado * item.cuotasConPeso.get(i).saldoInicialCapital / sumaSICP
+                        : 0.0;
+                }
+                raw = aplicarPisoParcial(item.cuotasConPeso, raw, pagosPorCuota, campo);
+                redondeadas = redondearConSobranteAlMayor(raw, item.valorAsignado);
             }
-            raw = aplicarPisoParcial(item.cuotasConPeso, raw, pagosPorCuota, campo);
-            double[] redondeadas = redondearConSobranteAlMayor(raw, item.valorAsignado);
             for (int i = 0; i < item.cuotasConPeso.size(); i++) {
                 item.cuotasConPeso.get(i).seguroNuevo = redondeadas[i];
                 sumaCuotasTotal = redondear(sumaCuotasTotal + redondeadas[i]);
@@ -939,6 +946,74 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         return ajustado;
     }
 
+    /**
+     * S21: reparto en partes IGUALES de un préstamo (incendio y prendario). Cada cuota lleva {@code total / n} redondeado a 2 decimales y la ÚLTIMA (la de vencimiento
+     * más tardío) lleva {@code total − suma de las demás}, para que el préstamo cuadre al centavo. Una cuota cuyo piso (lo ya pagado) supera su parte queda en el piso y no se
+     * toca; lo que sobra se reparte en partes iguales entre las demás y los centavos van a la última de ESAS. Si todas quedan en el piso, el déficit no se fuerza.
+     */
+    private double[] repartirPartesIguales(List<ItemCuotaCalculo> cuotas, double total,
+            Map<Long, double[]> pagosPorCuota, long campo) {
+        int n = cuotas.size();
+        double[] resultado = new double[n];
+        boolean[] fija = new boolean[n];
+        double restante = total;
+        int libres = n;
+        boolean cambio = true;
+        while (cambio && libres > 0) {
+            cambio = false;
+            double parte = redondear(restante / libres);
+            for (int i = 0; i < n; i++) {
+                if (fija[i]) {
+                    continue;
+                }
+                double piso = pisoPagado(cuotas.get(i).cuota, pagosPorCuota, campo);
+                if (piso > parte + TOLERANCIA) {
+                    fija[i] = true;
+                    resultado[i] = piso;
+                    restante = redondear(restante - piso);
+                    libres--;
+                    cambio = true;
+                    break;
+                }
+            }
+        }
+        if (libres == 0) {
+            return resultado;
+        }
+        double parte = Math.max(0.0, redondear(restante / libres));
+        int ultima = -1;
+        double sumaOtras = 0.0;
+        for (int i = 0; i < n; i++) {
+            if (fija[i]) {
+                continue;
+            }
+            resultado[i] = parte;
+            if (ultima < 0 || venceDespues(cuotas.get(i).cuota, cuotas.get(ultima).cuota)) {
+                ultima = i;
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (!fija[i] && i != ultima) {
+                sumaOtras += resultado[i];
+            }
+        }
+        resultado[ultima] = Math.max(0.0, redondear(restante - sumaOtras));
+        return resultado;
+    }
+
+    /** ¿{@code a} vence después de {@code b}? Con el mismo vencimiento (o sin él) gana el de mayor número de cuota. */
+    private static boolean venceDespues(DetallePrestamo a, DetallePrestamo b) {
+        if (a.getFechaVencimiento() != null && b.getFechaVencimiento() != null) {
+            int c = a.getFechaVencimiento().compareTo(b.getFechaVencimiento());
+            if (c != 0) {
+                return c > 0;
+            }
+        }
+        double na = a.getNumeroCuota() != null ? a.getNumeroCuota().doubleValue() : 0.0;
+        double nb = b.getNumeroCuota() != null ? b.getNumeroCuota().doubleValue() : 0.0;
+        return na >= nb;
+    }
+
     private double pisoPagado(DetallePrestamo cuota, Map<Long, double[]> pagosPorCuota, long campo) {
         double[] pagos = pagosPorCuota.get(cuota.getCodigo());
         if (pagos == null) {
@@ -998,6 +1073,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         LocalDate inicio = doc.getFechaInicio();
         LocalDate fin = doc.getFechaFin();
         long campo = campoDe(doc.getTipoSeguro());
+        // S21: la NC de incendio y prendario también reduce en partes iguales entre las cuotas pendientes.
+        boolean partesIguales = campo != CampoSeguroCuota.DESGRAVAMEN;
 
         List<Long> idsPrestamo = new ArrayList<>();
         for (PrestamoSeguro p : pspr) {
@@ -1018,28 +1095,50 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                     continue;
                 }
                 double sicp = nvl(cuota.getSaldoInicialCapital());
-                if (sicp <= TOLERANCIA) {
+                if (sicp <= TOLERANCIA && !partesIguales) {
                     continue;
                 }
                 ItemReduccionCuota ic = new ItemReduccionCuota();
                 ic.prestamoSeguro = p;
                 ic.cuota = cuota;
-                ic.saldoInicialCapital = sicp;
+                ic.saldoInicialCapital = Math.max(0.0, sicp);
+                ic.peso = partesIguales ? 1.0 : sicp;
                 ic.anterior = seguroActualDe(cuota, campo);
                 ic.piso = pisoPagado(cuota, pagosPorCuota, campo);
                 ip.cuotas.add(ic);
-                sumaSICPTotal += sicp;
+                sumaSICPTotal += ic.peso;
             }
             itemsPrestamo.add(ip);
         }
 
         double totalAAplicar = nvl(doc.getValorTotal());
         double totalAplicado = 0.0;
+        // S21: en partes iguales cada cuota baja total/N redondeado; el resto de centavos va a la última cuota (vencimiento más tardío) que pueda absorberlo.
+        double resto = 0.0;
+        ItemReduccionCuota ultimaQuePuede = null;
+        if (partesIguales && sumaSICPTotal > 0.0) {
+            double parteIgual = redondear(totalAAplicar / sumaSICPTotal);
+            resto = redondear(totalAAplicar - parteIgual * sumaSICPTotal);
+            if (Math.abs(resto) > 0.0) {
+                for (ItemReduccionPrestamo ip : itemsPrestamo) {
+                    for (ItemReduccionCuota ic : ip.cuotas) {
+                        double maxReducible = Math.max(0.0, redondear(ic.anterior - ic.piso));
+                        if (parteIgual + resto >= 0.0 && parteIgual + resto <= maxReducible + TOLERANCIA
+                                && (ultimaQuePuede == null || venceDespues(ic.cuota, ultimaQuePuede.cuota))) {
+                            ultimaQuePuede = ic;
+                        }
+                    }
+                }
+            }
+        }
         for (ItemReduccionPrestamo ip : itemsPrestamo) {
             double aplicadoPrestamo = 0.0;
             for (ItemReduccionCuota ic : ip.cuotas) {
                 double rawReduccion = sumaSICPTotal > 0.0
-                    ? totalAAplicar * ic.saldoInicialCapital / sumaSICPTotal : 0.0;
+                    ? totalAAplicar * ic.peso / sumaSICPTotal : 0.0;
+                if (partesIguales) {
+                    rawReduccion = redondear(totalAAplicar / sumaSICPTotal) + (ic == ultimaQuePuede ? resto : 0.0);
+                }
                 double maxReducible = Math.max(0.0, redondear(ic.anterior - ic.piso));
                 ic.aplicado = redondear(Math.min(rawReduccion, maxReducible));
                 ic.nuevo = redondear(ic.anterior - ic.aplicado);
@@ -1731,12 +1830,12 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         return !vencimiento.isBefore(inicio) && !vencimiento.isAfter(fin);
     }
 
+    /** S21: meses de la vigencia [inicio, fin] (fin inclusive): 01/08/2026–01/08/2027 y 01/08/2026–31/07/2027 son 12. Mínimo 1. */
     private long mesesEntre(LocalDate inicio, LocalDate fin) {
         if (inicio == null || fin == null) {
             return 1;
         }
-        long meses = (fin.getYear() * 12L + fin.getMonthValue()) - (inicio.getYear() * 12L + inicio.getMonthValue()) + 1;
-        return Math.max(1, meses);
+        return Math.max(1, java.time.temporal.ChronoUnit.MONTHS.between(inicio, fin.plusDays(1)));
     }
 
     private Long tipoPrestamoDe(Prestamo prestamo) {
@@ -1851,6 +1950,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         PrestamoSeguro prestamoSeguro;
         DetallePrestamo cuota;
         double saldoInicialCapital;
+        /** Peso en el reparto de la NC: DTPRSICP (desgravamen) o 1 (partes iguales, S21). */
+        double peso;
         double anterior;
         double piso;
         double aplicado;

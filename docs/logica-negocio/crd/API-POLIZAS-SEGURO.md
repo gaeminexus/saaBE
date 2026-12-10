@@ -160,10 +160,12 @@ Calcula **sin grabar**. El cálculo exacto está en el diseño §5.3:
 - **Peso de cada préstamo:** `w_i = base_i × mesesCubiertos_i / mesesVigencia`, con
   `mesesVigencia` = meses calendario de la vigencia.
 - **Valor de cada préstamo:** `valor_i = total × w_i / Σw`.
-- **Valor de cada cuota:** `valor_i × DTPRSICP_cuota / Σ DTPRSICP`, sumando las cuotas del préstamo
-  dentro de la vigencia.
-- **Redondeo** a 2 decimales. El sobrante va al préstamo de mayor valor y, dentro de él, a su cuota de
-  mayor valor.
+- **Valor de cada cuota:** en **desgravamen**, `valor_i × DTPRSICP_cuota / Σ DTPRSICP`, sumando las cuotas del préstamo
+  dentro de la vigencia. En **incendio y prendario (S21)**, en **partes iguales** entre las cuotas pendientes: `valor_i / n`, redondeado a 2 decimales, y la **última** cuota
+  pendiente (vencimiento más tardío) lleva `valor_i − suma de las demás` (100,00 / 3 → 33,33 / 33,33 / 33,34). Una cuota PARCIAL no baja de lo ya pagado: queda en su piso y el resto se
+  reparte en partes iguales entre las demás (los centavos, a la última de ellas). Una cuota con DTPRSICP nulo o ≤ 0 recibe su parte igual (no es «sin peso»).
+- **Redondeo** a 2 decimales. El sobrante entre préstamos va al préstamo de mayor valor. Dentro del préstamo, en desgravamen va a su cuota de mayor valor; en incendio y prendario, a la última cuota (S21).
+- `mesesVigencia` (S21) = meses de la vigencia con el fin inclusive (`MONTHS.between(inicio, fin + 1 día)`, mínimo 1): 01/08/2026–01/08/2027 y 01/08/2026–31/07/2027 dan 12.
 
 **200:**
 ```json
@@ -253,7 +255,7 @@ Contra una factura en estado 3 o 4, del mismo tipo:
 - **ND, al distribuir:** como el §5, entre los préstamos incluidos, con sus cuotas desde la emisión de
   la ND hasta el fin de la vigencia.
 - **NC, al distribuir:** **resta** el valor entre las cuotas **que todavía existan** de esos
-  préstamos, dentro de la vigencia, en proporción a su `DTPRSICP`. El seguro de una cuota no baja de 0
+  préstamos, dentro de la vigencia, en proporción a su `DTPRSICP` (incendio y prendario, S21: en partes iguales entre las cuotas, con los centavos en la última cuota que pueda absorberlos). El seguro de una cuota no baja de 0
   ni de lo ya pagado. Lo que no se puede aplicar (el préstamo precancelado ya no tiene cuotas) **se
   informa**, no es error: la invariante de la NC es Σ aplicado ≤ total.
 
