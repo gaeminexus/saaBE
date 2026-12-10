@@ -422,3 +422,14 @@ Armado por omen-saa-2-arb a pedido del líder. Sale **completo desde main**.
 - **Scripts ANTES:** ninguno nuevo si prod-1210b ya está desplegado; si no, los de prod-1210b. Control 459.
 - **Vuelta atrás:** prod-1210b.
 - **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (TareasPruebaConsola, ContratoSimulacionParametros y RPRT_CNTR_ADHS.jasper en el WAR; chunks del FE de prod-1210b).
+
+# prod-1210d (2026-12-10, encima de prod-1210c; lo reemplaza)
+
+Armado por omen-saa-2-arb a pedido del líder, después de que omen-saa-1 subiera la pantalla de la consola. **prod-1210c no se despliega** (tenía el backend de la consola sin su pantalla).
+
+- `F:\ears\asoprep\prod-1210d\SaaEAR.ear`, SHA-256 `8d5b1d6bce5653a6e39d246c31f6bfe4eadbcda8bc33ec7e158792274b56c086`.
+- Zip (EAR + LEEME + los mismos scripts de prod-1210b) partido en `prod-1210d\partes` (3 partes), SHA-256 del zip `74f260cee4b5a8ecb87eb101f353787f89b8205110959efae20d6ecbed275a4f`.
+- **De dónde sale:** saaBE `4d9dbd3b` (el mismo WAR de prod-1210c); saaFE `270c02af` (pantalla «Simulación de contrato» de la consola sdpr). El WAR del borde no cambia.
+- **Scripts ANTES:** ninguno nuevo si prod-1210b ya está desplegado; si no, los de prod-1210b. Control 459.
+- **Vuelta atrás:** prod-1210b.
+- **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (clases de la consola en el WAR; chunks del FE con `simulacion/vista-previa`, «Descargar PDF», `sinFactura`).
