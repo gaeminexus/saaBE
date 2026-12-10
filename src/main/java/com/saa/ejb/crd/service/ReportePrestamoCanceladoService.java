@@ -39,6 +39,8 @@ public interface ReportePrestamoCanceladoService {
     String CANAL_APORTES = "APORTES";
     String CANAL_MIXTO = "MIXTO";
     String CANAL_CAJA = "CAJA";
+    /** Pago de ajuste del cuadre (tipo AJUSTE_D...): no hay dinero que rastrear. «Ajuste contable». */
+    String CANAL_AJUSTE = "AJUSTE";
     String CANAL_SIN_DATO = "SIN_DATO";
 
     // ---- Origen de la fecha de cancelación (§3) ----

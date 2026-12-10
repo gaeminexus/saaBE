@@ -177,7 +177,8 @@ Si hay un EVPR `NOVACION`/`REESTRUCTURACION` vigente en un préstamo 3/4, se ign
 | `CONDONACION` | ACUERDO_CONDONACION (el efectivo, los aportes y lo condonado van en sus columnas) |
 | `DESCUENTO_ROL_PETRO` | PGPR de carga cuya `CRAR.FLLLCDGO <> 2`, o `DESCUENTO_NOMINA` |
 | `ARCH` | PGPR de carga con `CRAR.FLLLCDGO = 2` (`Filiales.ARCH`) |
-| `MIGRACION` | PGPR `MIGRACION` o `DEP` |
+| `MIGRACION` | PGPR `MIGRACION`, `DEP` o `ANCLA` (2026-12-10: el ancla del cuadre es un pago de saneamiento, sin movimiento de dinero) |
+| `AJUSTE` | PGPR de tipo `AJUSTE_D…` (`AJUSTE_D294`, `AJUSTE_D303`…): pago de ajuste del cuadre, «Ajuste contable». No hay dinero que rastrear (2026-12-10) |
 | `APORTES_GARANTE` | hay aportes en la operación final y **alguno** es de una entidad distinta del deudor (no hay efectivo) |
 | `APORTES` | toda la operación final se pagó con aportes del propio deudor |
 | `MIXTO` | efectivo > 0 **y** aportes > 0 en la operación final, o `CBCRTPOO = COBRO_MIXTO` |
@@ -185,16 +186,17 @@ Si hay un EVPR `NOVACION`/`REESTRUCTURACION` vigente en un préstamo 3/4, se ign
 | `SIN_DATO` | SIN_DETERMINAR, o no se pudo establecer (ver abajo: cada caso dice su causa en `observacionReporte`) |
 
 **Operación final = pago SIN evento** (carga Petro/ARCH, migración, o un pago que perdió su evento): el canal se deduce, en este orden, de los rastros del propio pago, sin suponer (2026-12-01):
-1. tipo `MIGRACION` o `DEP` → `MIGRACION`; 2. tipo `DESCUENTO_NOMINA` → `DESCUENTO_ROL_PETRO`; 3. el pago trae carga con filial (`CRAR.FLLLCDGO`): `ARCH` si es la filial 2, `DESCUENTO_ROL_PETRO` si no;
+0. **nuevo (2026-12-10):** tipo `AJUSTE_D…` → `AJUSTE`; 1. tipo `MIGRACION`, `DEP` o `ANCLA` → `MIGRACION`; 2. tipo `DESCUENTO_NOMINA` → `DESCUENTO_ROL_PETRO`; 3. el pago trae carga con filial (`CRAR.FLLLCDGO`): `ARCH` si es la filial 2, `DESCUENTO_ROL_PETRO` si no;
 4. **nuevo:** el pago tiene aportes usados (PGAP) o su tipo es `PAGO_APORTES` → `MIXTO` (si además hubo efectivo), `APORTES_GARANTE` (si algún aporte es de otra entidad) o `APORTES`;
 5. si nada de lo anterior: `SIN_DATO`.
 
-**Operación final = evento SIN aportes** (2026-12-10): ya **no** es `CAJA` por defecto. Un pago de una carga puede llevar evento. Se miran los pagos del evento (PGPR con `EVPRCDGO`), en este orden: `MIGRACION`/`DEP` → `MIGRACION`; `DESCUENTO_NOMINA` → `DESCUENTO_ROL_PETRO`; carga con filial → `ARCH` (filial 2) o `DESCUENTO_ROL_PETRO`; carga sin filial → `SIN_DATO` (con su causa); sin ninguno de esos rastros → `CAJA`. **Empate de fecha** entre un evento y un pago suelto al elegir la operación final: gana el evento (los códigos de EVPR y de PGPR son secuencias distintas y no se comparan). `crd/sql/473` (solo lectura) cuenta por combinación lo que daba el código anterior y el actual, y da ejemplos.
+**Operación final = evento SIN aportes** (2026-12-10): ya **no** es `CAJA` por defecto. Un evento de tipo `PAGO_APORTES` sin filas de aportes (PGAP) se clasifica `APORTES`, igual que el pago suelto. Un pago de una carga puede llevar evento. Se miran los pagos del evento (PGPR con `EVPRCDGO`), en este orden: `MIGRACION`/`DEP` → `MIGRACION`; `DESCUENTO_NOMINA` → `DESCUENTO_ROL_PETRO`; carga con filial → `ARCH` (filial 2) o `DESCUENTO_ROL_PETRO`; carga sin filial → `SIN_DATO` (con su causa); sin ninguno de esos rastros → `CAJA`. **Empate de fecha** entre un evento y un pago suelto al elegir la operación final: gana el evento (los códigos de EVPR y de PGPR son secuencias distintas y no se comparan). `crd/sql/473` (solo lectura) cuenta por combinación lo que daba el código anterior y el actual, y da ejemplos.
 
 **Causas de `SIN_DATO`** (siempre en `observacionReporte`, «origen del dinero SIN_DATO: …»):
 - «sin pagos ni eventos registrados (no hay rastro de cómo se canceló)»: estado 3/4 sin ningún EVPR vigente ni PGPR sin evento (préstamo legado; las cuotas figuran pagadas sin pago ni evento);
 - «el evento / el pago de la operación final … no se encontró»: la operación elegida no tiene su detalle (inconsistencia);
 - «pago de una carga (código N) cuya filial no está registrada»: PGPR con `CRARCDGO` pero la carga no tiene filial;
+- «precancelación sin evento: el evento se perdió y no hay carga ni aportes registrados»: un PGPR de tipo `PRECANCELACION` suelto, sin carga ni aportes. No se supone `CAJA` (2026-12-10);
 - «pago sin evento, sin carga, sin tipo y sin aportes registrados» y «pago sin evento ni carga (tipo X) y sin aportes registrados»: no hay rastro. **No se supone `CAJA`** de un tipo `PAGO_MANUAL` sin evento: el pago de pensión usa el mismo tipo.
 `crd/sql/445` (solo lectura) cuenta los cancelados del rango por canal y, para `SIN_DATO`, por causa.
 

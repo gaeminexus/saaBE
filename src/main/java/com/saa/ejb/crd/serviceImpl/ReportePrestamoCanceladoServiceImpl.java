@@ -279,7 +279,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         List<Long> idsEvento = new ArrayList<>();
         List<Long> idsPago = new ArrayList<>();
         for (Object[] o : opFinal.values()) {
-            ("E".equals(o[1]) ? idsEvento : idsPago).add(lng(o[2]));
+            (esEvento(o[1]) ? idsEvento : idsPago).add(lng(o[2]));
         }
         List<Long> idsEventoTodos = new ArrayList<>(idsEvento);
         for (Object[] s : sust.values()) {
@@ -302,7 +302,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
             }
         }
         for (Object[] o : opFinal.values()) {
-            if ("E".equals(o[1])) {
+            if (esEvento(o[1])) {
                 Object[] ev = eventos.get(lng(o[2]));
                 Long n = ev != null ? numeroMarcaD021(str(ev[1]), str(ev[5])) : null;
                 if (n != null) {
@@ -461,7 +461,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         }
 
         Long codigo = lng(op[2]);
-        boolean esEvento = "E".equals(op[1]);
+        boolean esEvento = esEvento(op[1]);
         List<Object[]> aportesOp = new ArrayList<>();
         double aportes = 0.0;
         double aportesGarante = 0.0;
@@ -551,7 +551,8 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
                 canal = CANAL_MIXTO;
             } else if (aportes > TOLERANCIA && aportesGarante > TOLERANCIA) {
                 canal = CANAL_APORTES_GARANTE;
-            } else if (aportes > TOLERANCIA) {
+            } else if (aportes > TOLERANCIA || com.saa.ejb.crd.service.CanalPagoSinEvento.PAGO_APORTES.equals(tipo)) {
+                // Un evento PAGO_APORTES sin filas de aportes se clasifica igual que el pago suelto (CanalPagoSinEvento).
                 canal = CANAL_APORTES;
             } else {
                 canal = canalSinAportesDeEvento(origenPagosEvento.get(codigo), advertencias);
@@ -760,6 +761,15 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         }
         String limpio = texto.replaceAll("[\\r\\n]+", " ").trim();
         return limpio.length() > MAX_OBSERVACION ? limpio.substring(0, MAX_OBSERVACION) : limpio;
+    }
+
+    /**
+     * La marca de la operación final (columna k de operacionFinal: 'E' evento, 'P' pago). Según el driver y la versión de Hibernate un CHAR(1) de una
+     * consulta nativa llega como {@code String} o como {@code Character}: comparar con {@code "E".equals(objeto)} es falso con un Character y mandaba
+     * TODOS los eventos al camino del pago suelto (buscaba el código del evento como si fuera un PGPR: «el pago de la operación final (código N) no se encontró»).
+     */
+    private static boolean esEvento(Object k) {
+        return k != null && "E".equals(k.toString().trim());
     }
 
     private static Long lng(Object o) {
