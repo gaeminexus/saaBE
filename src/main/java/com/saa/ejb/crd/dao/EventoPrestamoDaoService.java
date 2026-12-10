@@ -63,4 +63,11 @@ public interface EventoPrestamoDaoService extends EntityDao<EventoPrestamo> {
      * @return filas {@code [0] EVPRCDGO, [1] capital}
      */
     List<Object[]> selectCapitalPagadoPorEvento(List<Long> idsEvento) throws Throwable;
+
+    /**
+     * S24: el vencimiento de la última cuota que un evento (abono a capital) historizó en CRD.HDTP: las cuotas pendientes de ANTES del abono. Un evento sin cuotas historizadas no aparece.
+     *
+     * @return filas {@code [0] EVPRCDGO, [1] MAX(DTPRFCVN)}
+     */
+    List<Object[]> selectUltimaCuotaHistorizadaPorEvento(List<Long> idsEvento) throws Throwable;
 }

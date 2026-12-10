@@ -133,4 +133,22 @@ public class EventoPrestamoDaoServiceImpl extends EntityDaoImpl<EventoPrestamo>
         }
         return resultado;
     }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Object[]> selectUltimaCuotaHistorizadaPorEvento(List<Long> idsEvento) throws Throwable {
+        System.out.println("EventoPrestamoDaoService.selectUltimaCuotaHistorizadaPorEvento - eventos: "
+            + (idsEvento != null ? idsEvento.size() : 0));
+        List<Object[]> resultado = new ArrayList<>();
+        if (idsEvento == null || idsEvento.isEmpty()) {
+            return resultado;
+        }
+        for (int inicio = 0; inicio < idsEvento.size(); inicio += 900) {
+            Query query = em.createNativeQuery("SELECT h.EVPRCDGO, MAX(h.DTPRFCVN) FROM CRD.HDTP h "
+                + "WHERE h.EVPRCDGO IN (:ids) GROUP BY h.EVPRCDGO");
+            query.setParameter("ids", idsEvento.subList(inicio, Math.min(inicio + 900, idsEvento.size())));
+            resultado.addAll(query.getResultList());
+        }
+        return resultado;
+    }
 }
