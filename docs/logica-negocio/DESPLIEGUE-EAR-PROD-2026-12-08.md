@@ -348,3 +348,14 @@ Armado por omen-saa-2-arb a pedido del líder.
 - **Qué trae:** S26b — dentro de la vigencia de la principal la prima reemplaza el seguro viejo no pagado; solo suma antes del inicio de la vigencia.
 - **Scripts de datos aparte:** e2-144 (corrige las cuotas ya sumadas del 002-002-000139444) y e2-143 (clase de ese documento). No dependen del EAR.
 - **No verificado:** sin prueba contra la base.
+
+---
+
+# prod-1209o (2026-12-10, encima de prod-1209n)
+
+Armado por omen-saa-2-arb a pedido del líder, para llevar una corrección de omen-saa-1.
+
+- `F:\ears\asoprep\prod-1209o\SaaEAR.ear`, SHA-256 `41f3100ea0d611fb7525a4ae93507f173c00909265f69ab3b41b95b918cd7a79`. Zip (EAR + LEEME) partido en `prod-1209o\partes` (3 partes).
+- **De dónde sale:** saaBE igual a prod-1209n (`12d6fdb7`); saaFE `ear/prod-1209o` = origin/main `2d0bf0f`.
+- **Qué trae:** omen-saa-1 `2d0bf0f` — Nuevo/Editar Partícipe manda `cargasFamiliares` (400 «Not able to deserialize»).
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209n.
