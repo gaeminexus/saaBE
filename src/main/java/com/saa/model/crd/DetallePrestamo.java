@@ -224,6 +224,17 @@ public class DetallePrestamo implements Serializable {
     @Column(name = "DTPRSICP")
     private Double saldoInicialCapital;
 
+    /**
+     * Saldo pendiente de la cuota (capital + interés + mora + desgravamen + seguro, menos lo pagado). NO se persiste: solo lo llena
+     * {@code DetallePrestamoService.completarSaldoPendiente} (GET /dtpr/getByMesAnio/{mes}/{anio}?conSaldo=true). Nulo en el resto de los endpoints.
+     */
+    @jakarta.persistence.Transient
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Double saldoPendiente;
+
+    public Double getSaldoPendiente() { return saldoPendiente; }
+    public void setSaldoPendiente(Double saldoPendiente) { this.saldoPendiente = saldoPendiente; }
+
     // ============================================================
     // Getters y Setters
     // ============================================================

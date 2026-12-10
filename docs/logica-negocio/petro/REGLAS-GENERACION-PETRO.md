@@ -161,7 +161,7 @@ real carga Petro DESPUÉS del cierre/apertura del mes).
     estado 1 GENERADO** (aún no están aprobados ni desembolsados; decisión del usuario, ver
     `crd/DISENO-PRIMERA-CUOTA-SEGUN-ARCHIVO-PETRO.md` §4-bis). Antes del 2026-11-08 sí entraban;
     un préstamo «vivo» que siga marcado en 1 deja de cobrarse hasta que se corrija su estado;
-  - entidad en **ACTIVO (1)** y de la filial;
+  - entidad en **ACTIVO (1)** y de la filial; **o** (desde 2026-12-10) entidad en estado 2 CESANTE, 3 JUBILADO COMPLEMENTARIO, 4 CESANTE DESAFILIADO, 6 JUBILADO APORTANTE o 7 JUBILADO PASIVO **con la marca «cobrar préstamos por Petro»** (`Entidad.cobrarPrestamosPetro` = `CRD.ENTD.ENTDCBPP` = 1, script `crd/sql/472`). El 5 CESANTE FALLECIDO **nunca** entra, tenga o no la marca. El 8 ACTIVO EN MORA sigue fuera (decisión pendiente). La marca **solo** afecta a los préstamos: los aportes (AH) no cambian, el cesante marcado no aporta. Siguen igual rol Petro > 0, filial, producto y estado del préstamo. La carga ya recibe el descuento de un cesante (empareja por rol sin mirar el estado de la entidad; `restaurarActivoPorPago` solo toca ACTIVO EN MORA, así que no lo vuelve a activo);
   - `producto.codigoPetro IS NOT NULL`;
   - cuota `(estado IS NULL OR estado NOT IN (4 PAGADA, 7 CANCELADA_ANTICIPADA))` — el `IS NULL`
     es necesario porque `NOT IN` contra NULL descarta la fila.

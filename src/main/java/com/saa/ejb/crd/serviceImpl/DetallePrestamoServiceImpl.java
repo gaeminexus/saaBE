@@ -2,12 +2,20 @@ package com.saa.ejb.crd.serviceImpl;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.saa.basico.ejb.FechaService;
 import com.saa.basico.util.DatosBusqueda;
 import com.saa.basico.util.IncomeException;
 import com.saa.ejb.crd.dao.DetallePrestamoDaoService;
+import com.saa.ejb.crd.dao.PagoPrestamoDaoService;
+import com.saa.ejb.crd.service.MotorPagoPrestamoService;
+import com.saa.ejb.crd.service.dto.SaldosCuota;
+import com.saa.model.crd.PagoPrestamo;
+import com.saa.rubros.EstadoCuotaPrestamo;
 import com.saa.ejb.crd.service.DetallePrestamoService;
 import com.saa.model.crd.DetallePrestamo;
 import com.saa.model.crd.NombreEntidadesCredito;
@@ -24,6 +32,12 @@ public class DetallePrestamoServiceImpl implements DetallePrestamoService {
     
     @EJB
     private FechaService fechaService;
+
+    @EJB
+    private PagoPrestamoDaoService pagoPrestamoDaoService;
+
+    @EJB
+    private MotorPagoPrestamoService motorPagoPrestamoService;
 
     /**
      * Recupera un registro de DetallePrestamo por su ID.
@@ -225,4 +239,42 @@ public class DetallePrestamoServiceImpl implements DetallePrestamoService {
 			java.time.LocalDateTime fechaInicio, java.time.LocalDateTime fechaFin) throws Throwable {
 		return detallePrestamoDaoService.calcularInteresMoraDelMesBatch(codigosPrestamos, fechaInicio, fechaFin);
 	}
+
+    @Override
+    public void completarSaldoPendiente(List<DetallePrestamo> cuotas) throws Throwable {
+        if (cuotas == null || cuotas.isEmpty()) {
+            return;
+        }
+        // Pagos vigentes de todas las cuotas, en lotes (Oracle no admite más de 1000 en un IN). Misma lectura que PrestamoServiceImpl.calcularSaldosEnLote.
+        List<Long> ids = new ArrayList<>();
+        for (DetallePrestamo c : cuotas) {
+            if (c.getCodigo() != null) {
+                ids.add(c.getCodigo());
+            }
+        }
+        Map<Long, List<PagoPrestamo>> pagosPorCuota = new LinkedHashMap<>();
+        for (int i = 0; i < ids.size(); i += 500) {
+            List<Long> bloque = ids.subList(i, Math.min(i + 500, ids.size()));
+            for (Object[] fila : pagoPrestamoDaoService.selectDatosPagosVigentes(bloque)) {
+                Long idCuota = fila[0] != null ? ((Number) fila[0]).longValue() : null;
+                PagoPrestamo pago = new PagoPrestamo();
+                pago.setDesgravamen(fila[1] != null ? ((Number) fila[1]).doubleValue() : 0.0);
+                pago.setMoraPagada(fila[2] != null ? ((Number) fila[2]).doubleValue() : 0.0);
+                pago.setInteresVencidoPagado(fila[3] != null ? ((Number) fila[3]).doubleValue() : 0.0);
+                pago.setInteresPagado(fila[4] != null ? ((Number) fila[4]).doubleValue() : 0.0);
+                pago.setCapitalPagado(fila[5] != null ? ((Number) fila[5]).doubleValue() : 0.0);
+                pago.setValorSeguroIncendio(fila[6] != null ? ((Number) fila[6]).doubleValue() : 0.0);
+                pagosPorCuota.computeIfAbsent(idCuota, k -> new ArrayList<>()).add(pago);
+            }
+        }
+        for (DetallePrestamo cuota : cuotas) {
+            Long estado = cuota.getEstado();
+            if (estado != null && (estado.intValue() == EstadoCuotaPrestamo.PAGADA || estado.intValue() == EstadoCuotaPrestamo.CANCELADA_ANTICIPADA)) {
+                cuota.setSaldoPendiente(0.0);
+                continue;
+            }
+            SaldosCuota saldos = motorPagoPrestamoService.calcularSaldosCuota(cuota, pagosPorCuota.getOrDefault(cuota.getCodigo(), new ArrayList<>()));
+            cuota.setSaldoPendiente(Math.max(0.0, Math.round(saldos.getTotalPendiente() * 100.0) / 100.0));
+        }
+    }
 }

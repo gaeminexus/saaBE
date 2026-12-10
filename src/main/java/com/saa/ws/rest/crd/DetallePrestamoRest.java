@@ -11,12 +11,14 @@ import com.saa.model.crd.NombreEntidadesCredito;
 import jakarta.ejb.EJB;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -77,9 +79,14 @@ public class DetallePrestamoRest {
     @GET
     @Path("/getByMesAnio/{mes}/{anio}")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getByMesAnio(@PathParam("mes") Long mes, @PathParam("anio") Long anio) {
+    public Response getByMesAnio(@PathParam("mes") Long mes, @PathParam("anio") Long anio,
+            @QueryParam("conSaldo") @DefaultValue("false") boolean conSaldo) {
         try {
             List<DetallePrestamo> detalles = detallePrestamoService.selectByMesAnio(mes, anio);
+            if (conSaldo) {
+                // Con ?conSaldo=true cada cuota trae saldoPendiente (transitorio, solo lectura). Sin el parámetro, la respuesta no cambia.
+                detallePrestamoService.completarSaldoPendiente(detalles);
+            }
             if (detalles.isEmpty()) {
                 return Response.status(Response.Status.NOT_FOUND).entity("getByMesAnio con mes " + mes + " no encontrado").type(MediaType.APPLICATION_JSON).build();
             }

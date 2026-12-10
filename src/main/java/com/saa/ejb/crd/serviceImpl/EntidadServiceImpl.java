@@ -78,6 +78,7 @@ public class EntidadServiceImpl implements EntidadService {
             ValidacionFichaParticipe.validar(registro);
             RolPetro.validar(registro, entidadDaoService);
             conservarFechaJubilacion(registro);
+            normalizarCobrarPrestamosPetro(registro);
             entidadDaoService.save(registro, registro.getCodigo());
         }
     }
@@ -104,6 +105,7 @@ public class EntidadServiceImpl implements EntidadService {
         ValidacionFichaParticipe.validar(entidad);
         RolPetro.validar(entidad, entidadDaoService);
         conservarFechaJubilacion(entidad);
+        normalizarCobrarPrestamosPetro(entidad);
         if(entidad.getCodigo() == null){
         	// La entidad nace pendiente de ser reportada en el G41.
         	// Antes se usaba el rubro genérico Estado.ACTIVO (1), que no
@@ -303,6 +305,30 @@ public class EntidadServiceImpl implements EntidadService {
 	 * Un guardado que no trae la fecha de jubilacion (hay pantallas que guardan la entidad sin ese campo) no borra la que ya esta:
 	 * si la entrante es nula y la guardada no, se conserva la guardada.
 	 */
+	/**
+	 * Marca «cobrar préstamos por Petro» (ENTDCBPP, NOT NULL): solo 0 o 1. Si el cliente no la manda (un FE que no la conoce), la
+	 * entidad existente conserva la que tenía y la nueva queda en 0, para que un PUT sin el campo no apague la marca.
+	 */
+	private void normalizarCobrarPrestamosPetro(Entidad entrante) throws Throwable {
+		if (entrante == null) {
+			return;
+		}
+		Long marca = entrante.getCobrarPrestamosPetro();
+		if (marca != null && marca != 0L && marca != 1L) {
+			throw new IncomeException("cobrarPrestamosPetro debe ser 0 o 1");
+		}
+		if (marca == null) {
+			Long conservada = 0L;
+			if (entrante.getCodigo() != null) {
+				Entidad guardada = entidadDaoService.find(new Entidad(), entrante.getCodigo());
+				if (guardada != null && guardada.getCobrarPrestamosPetro() != null) {
+					conservada = guardada.getCobrarPrestamosPetro();
+				}
+			}
+			entrante.setCobrarPrestamosPetro(conservada);
+		}
+	}
+
 	private void conservarFechaJubilacion(Entidad entrante) throws Throwable {
 		if (entrante == null || entrante.getCodigo() == null || entrante.getFechaJubilacion() != null) {
 			return;

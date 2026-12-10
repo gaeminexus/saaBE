@@ -283,7 +283,8 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
         System.out.println("PrestamoCanceladoDaoService.operacionFinal - " + tam(ids));
         return porLotes("SELECT x.prst, x.k, x.cod, x.fch FROM ("
             + " SELECT o.prst, o.k, o.cod, o.fch,"
-            + "        ROW_NUMBER() OVER (PARTITION BY o.prst ORDER BY o.fch DESC, o.cod DESC) AS rn FROM ("
+            // Empate de fecha: gana el EVENTO sobre el pago suelto (los códigos de EVPR y de PGPR son secuencias distintas, comparar uno con otro era arbitrario).
+            + "        ROW_NUMBER() OVER (PARTITION BY o.prst ORDER BY o.fch DESC, CASE WHEN o.k = 'E' THEN 1 ELSE 0 END DESC, o.cod DESC) AS rn FROM ("
             + "   SELECT e.PRSTCDGO AS prst, 'E' AS k, e.EVPRCDGO AS cod, e.EVPRFCHA AS fch FROM CRD.EVPR e"
             + "    WHERE e.PRSTCDGO IN (:ids) AND e.EVPRESTD = 1"
             + "      AND e.EVPRTPOO NOT IN ('" + NOVACION + "', '" + REESTRUCTURACION + "')"
@@ -291,6 +292,16 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
             + "   SELECT dq.PRSTCDGO, 'P', g.PGPRCDGO, g.PGPRFCHA FROM CRD.PGPR g JOIN CRD.DTPR dq ON dq.DTPRCDGO = g.DTPRCDGO"
             + "    WHERE dq.PRSTCDGO IN (:ids) AND g.EVPRCDGO IS NULL AND NVL(g.PGPRANUL, 0) = 0"
             + " ) o) x WHERE x.rn = 1", ids);
+    }
+
+    @Override
+    public List<Object[]> origenPagosPorEvento(List<Long> idsEvento) {
+        System.out.println("PrestamoCanceladoDaoService.origenPagosPorEvento - " + tam(idsEvento));
+        return porLotes("SELECT g.EVPRCDGO, MAX(g.CRARCDGO), MAX(c.FLLLCDGO),"
+            + " MAX(CASE WHEN g.PGPRTPOO = 'DESCUENTO_NOMINA' THEN 1 ELSE 0 END),"
+            + " MAX(CASE WHEN g.PGPRTPOO IN ('MIGRACION', 'DEP') THEN 1 ELSE 0 END)"
+            + " FROM CRD.PGPR g LEFT JOIN CRD.CRAR c ON c.CRARCDGO = g.CRARCDGO"
+            + " WHERE g.EVPRCDGO IN (:ids) AND NVL(g.PGPRANUL, 0) = 0 GROUP BY g.EVPRCDGO", idsEvento);
     }
 
     @Override

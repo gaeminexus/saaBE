@@ -11,6 +11,9 @@ import com.saa.ejb.crd.service.dto.ResultadoDeclararPlazoVencido;
 import com.saa.ejb.crd.service.dto.ResultadoRevertirPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudDeclararPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudLiquidarPlazoVencido;
+import com.saa.ejb.crd.service.dto.SolicitudReliquidarPlazoVencido;
+import com.saa.ejb.crd.service.dto.LiquidacionPlazoVencido;
+import com.saa.model.crd.HistoricoLiquidacionPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudRevertirPlazoVencido;
 import com.saa.model.crd.DeclaracionPlazoVencido;
 
@@ -41,6 +44,8 @@ public interface DeclaracionPlazoVencidoService extends EntityService<Declaracio
     String ERR_PRESTAMO_NO_EN_PLAZO_VENCIDO = "PRESTAMO_NO_EN_PLAZO_VENCIDO";
     /** 409 - Se pide el documento de liquidación de una declaración todavía en estado 1 DECLARADA (§8) */
     String ERR_NO_LIQUIDADA = "NO_LIQUIDADA";
+    /** 404 - La declaración no tiene esa versión de la liquidación */
+    String ERR_VERSION_NO_ENCONTRADA = "VERSION_NO_ENCONTRADA";
 
     /**
      * Préstamos EN_MORA (11) con su cuadro calculado a {@code fechaCorte}. No graba nada (§3).
@@ -76,6 +81,32 @@ public interface DeclaracionPlazoVencidoService extends EntityService<Declaracio
      * @throws Throwable Si la declaración no existe, ya está liquidada o revertida, o la fecha es inválida
      */
     DeclaracionPlazoVencidoDTO liquidar(Long idDeclaracion, SolicitudLiquidarPlazoVencido solicitud) throws Throwable;
+
+    /**
+     * Vista previa de la liquidación a otra fecha de corte (entre el memorando y hoy). SOLO LECTURA: no graba nada ni toca la
+     * liquidación vigente. Sirve para una declaración DECLARADA o LIQUIDADA.
+     *
+     * @throws Throwable Si la declaración no existe o está revertida, o la fecha es inválida
+     */
+    LiquidacionPlazoVencido vistaPreviaLiquidacion(Long idDeclaracion, LocalDate fechaCorte) throws Throwable;
+
+    /**
+     * Recalcula la liquidación de una declaración LIQUIDADA a una fecha nueva: copia la vigente a CRD.LQPV (versión siguiente) y
+     * sobrescribe PLVNLQ*. El memorando no se toca. Sin asiento (D17).
+     *
+     * @throws Throwable NO_LIQUIDADA si está en DECLARADA, DECLARACION_REVERTIDA si está revertida, PARAMETRO_INVALIDO si falta fecha, usuario o motivo
+     */
+    DeclaracionPlazoVencidoDTO reliquidar(Long idDeclaracion, SolicitudReliquidarPlazoVencido solicitud) throws Throwable;
+
+    /** Todas las versiones de la liquidación (las reemplazadas y la vigente, esta última con vigente=true), de la más vieja a la más nueva. */
+    List<LiquidacionPlazoVencido> listarLiquidaciones(Long idDeclaracion) throws Throwable;
+
+    /**
+     * La liquidación reemplazada de esa versión (CRD.LQPV), o {@code null} si la versión pedida es la vigente (sale de PLVN).
+     *
+     * @throws Throwable VERSION_NO_ENCONTRADA si la declaración no tiene esa versión
+     */
+    HistoricoLiquidacionPlazoVencido obtenerVersionHistorica(Long idDeclaracion, Long version) throws Throwable;
 
     /**
      * Revierte una declaración DECLARADA o LIQUIDADA (§7): devuelve el seguro a las cuotas que

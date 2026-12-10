@@ -172,6 +172,14 @@ public interface PrestamoCanceladoDaoService {
     List<Object[]> cobrosPorEvento(List<Long> idsEvento);
 
     /**
+     * Rastro del origen del dinero en los PAGOS de cada evento (un pago de una carga Petro/ARCH puede llevar evento: el canal no es caja).
+     *
+     * @param idsEvento códigos de EVPR
+     * @return filas {@code [EVPRCDGO, CRARCDGO de la carga (o null), FLLLCDGO de esa carga (o null), 1 si algún pago es DESCUENTO_NOMINA, 1 si algún pago es MIGRACION o DEP]}
+     */
+    List<Object[]> origenPagosPorEvento(List<Long> idsEvento);
+
+    /**
      * El acuerdo de condonación de cada evento ({@code ACCN.EVPRCDGO}).
      *
      * @param idsEvento códigos de EVPR

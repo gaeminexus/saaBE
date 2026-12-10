@@ -16,15 +16,18 @@ import com.saa.ejb.crd.service.DeclaracionPlazoVencidoService;
 import com.saa.ejb.crd.service.dto.CandidatoPlazoVencido;
 import com.saa.ejb.crd.service.dto.DeclaracionPlazoVencidoDTO;
 import com.saa.ejb.crd.service.dto.EncabezadoPlazoVencido;
+import com.saa.ejb.crd.service.dto.LiquidacionPlazoVencido;
 import com.saa.ejb.crd.service.dto.ResultadoDeclararPlazoVencido;
 import com.saa.ejb.crd.service.dto.ResultadoRevertirPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudDeclararPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudDocumentosPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudLiquidarPlazoVencido;
+import com.saa.ejb.crd.service.dto.SolicitudReliquidarPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudRevertirPlazoVencido;
 import com.saa.ejb.crd.util.NumeroALetrasUtil;
 import com.saa.ejb.reporte.service.ReporteService;
 import com.saa.model.crd.DeclaracionPlazoVencido;
+import com.saa.model.crd.HistoricoLiquidacionPlazoVencido;
 import com.saa.model.crd.NombreEntidadesCredito;
 
 import jakarta.ejb.EJB;
@@ -158,6 +161,21 @@ public class DeclaracionPlazoVencidoRest {
         }
     }
 
+    /** POST /plvn/{id}/reliquidar {fechaCorte, usuario, motivo} - solo sobre LIQUIDADA: guarda la vigente en CRD.LQPV y la recalcula. */
+    @POST
+    @Path("/{id}/reliquidar")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response reliquidar(@PathParam("id") Long id, SolicitudReliquidarPlazoVencido solicitud) {
+        System.out.println("LLEGA AL SERVICIO reliquidar - PLVN id: " + id);
+        try {
+            DeclaracionPlazoVencidoDTO resultado = declaracionPlazoVencidoService.reliquidar(id, solicitud);
+            return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaError(e);
+        }
+    }
+
     @POST
     @Path("/{id}/revertir")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -192,8 +210,9 @@ public class DeclaracionPlazoVencidoRest {
 
     @GET
     @Path("/{id}/liquidacion")
-    public Response liquidacion(@PathParam("id") Long id, @QueryParam("formato") @DefaultValue("PDF") String formato) {
-        System.out.println("LLEGA AL SERVICIO liquidacion - PLVN id: " + id + " - formato: " + formato);
+    public Response liquidacion(@PathParam("id") Long id, @QueryParam("formato") @DefaultValue("PDF") String formato,
+            @QueryParam("version") Long version) {
+        System.out.println("LLEGA AL SERVICIO liquidacion - PLVN id: " + id + " - formato: " + formato + " - version: " + version);
         try {
             validarFormato(formato);
             DeclaracionPlazoVencido d = buscarEntidad(id);
@@ -201,8 +220,53 @@ public class DeclaracionPlazoVencidoRest {
                 throw new IncomeException(DeclaracionPlazoVencidoService.ERR_NO_LIQUIDADA
                     + ": la declaración " + id + " todavía no fue liquidada");
             }
+            String sufijo = "";
+            if (version != null) {
+                // Sin version = la vigente. Con version: una reemplazada (CRD.LQPV) o la vigente (sale de PLVN igual).
+                HistoricoLiquidacionPlazoVencido h = declaracionPlazoVencidoService.obtenerVersionHistorica(id, version);
+                if (h != null) {
+                    // d es una copia desconectada que solo se imprime: se le ponen los valores de esa versión.
+                    d.setFechaCorteLiquidacion(h.getFechaCorte());
+                    d.setLiquidacionSaldoCapital(h.getSaldoCapital());
+                    d.setLiquidacionInteres(h.getInteres());
+                    d.setLiquidacionDesgravamen(h.getDesgravamen());
+                    d.setLiquidacionSeguro(h.getSeguro());
+                    d.setLiquidacionMora(h.getMora());
+                    d.setLiquidacionTotal(h.getTotal());
+                    d.setLiquidacionCuotasImpagas(h.getCuotasImpagas());
+                    sufijo = "_V" + version;
+                }
+            }
             byte[] bytes = generarLiquidacion(d, formato);
-            return respuestaArchivo(bytes, formato, nombreArchivoLiquidacion(d));
+            return respuestaArchivo(bytes, formato, nombreArchivoLiquidacion(d) + sufijo);
+        } catch (Throwable e) {
+            return respuestaError(e);
+        }
+    }
+
+    /** GET /plvn/{id}/liquidacion/vista-previa?fechaCorte=yyyy-MM-dd - solo lectura: la liquidación a esa fecha, sin grabar. */
+    @GET
+    @Path("/{id}/liquidacion/vista-previa")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response vistaPreviaLiquidacion(@PathParam("id") Long id, @QueryParam("fechaCorte") String fechaCorte) {
+        System.out.println("LLEGA AL SERVICIO vista-previa liquidacion - PLVN id: " + id + " - fechaCorte: " + fechaCorte);
+        try {
+            LiquidacionPlazoVencido vista = declaracionPlazoVencidoService.vistaPreviaLiquidacion(id, parseFecha(fechaCorte));
+            return Response.status(Response.Status.OK).entity(vista).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaError(e);
+        }
+    }
+
+    /** GET /plvn/{id}/liquidaciones - todas las versiones de la liquidación (las reemplazadas y la vigente con vigente=true). */
+    @GET
+    @Path("/{id}/liquidaciones")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response liquidaciones(@PathParam("id") Long id) {
+        System.out.println("LLEGA AL SERVICIO liquidaciones - PLVN id: " + id);
+        try {
+            List<LiquidacionPlazoVencido> versiones = declaracionPlazoVencidoService.listarLiquidaciones(id);
+            return Response.status(Response.Status.OK).entity(versiones).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return respuestaError(e);
         }
@@ -574,7 +638,8 @@ public class DeclaracionPlazoVencidoRest {
                 || DeclaracionPlazoVencidoService.ERR_PRESTAMO_NO_EN_PLAZO_VENCIDO.equals(codigo)
                 || DeclaracionPlazoVencidoService.ERR_NO_LIQUIDADA.equals(codigo)) {
             status = Response.Status.CONFLICT.getStatusCode();
-        } else if (DeclaracionPlazoVencidoService.ERR_DECLARACION_NO_ENCONTRADA.equals(codigo)) {
+        } else if (DeclaracionPlazoVencidoService.ERR_DECLARACION_NO_ENCONTRADA.equals(codigo)
+                || DeclaracionPlazoVencidoService.ERR_VERSION_NO_ENCONTRADA.equals(codigo)) {
             status = Response.Status.NOT_FOUND.getStatusCode();
         } else if (DeclaracionPlazoVencidoService.ERR_CALCULO_NO_CUADRA.equals(codigo)) {
             status = HTTP_REGLA_DE_NEGOCIO;

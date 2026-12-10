@@ -234,6 +234,38 @@ es siempre el compuesto). La constante del prefijo vive en un solo lugar del bac
 
 ---
 
+## 6bis. Recalcular la liquidación (pedido del cliente, 2026-12-10)
+
+La liquidación (§6) es una foto y se queda vieja: la mora sigue corriendo y los pagos siguen entrando. Se puede **recalcular a otra fecha** sin tocar el memorando. Sin asiento (D17). Nada de cartera ni de contabilidad cambia: no se toca `PLVNFCCR` ni el estado.
+
+**DDL:** `crd/sql/471` (tabla `CRD.LQPV`, histórico). Va **antes del EAR** que trae esto.
+
+### `GET /rest/plvn/{id}/liquidacion/vista-previa?fechaCorte=yyyy-MM-dd` — solo lectura
+
+- La liquidación a esa fecha, **sin grabar nada** y sin tocar la vigente. Sirve para una declaración DECLARADA o LIQUIDADA.
+- Mismas reglas de fecha del §6: no futura, no anterior al memorando → **400** `PARAMETRO_INVALIDO`. Revertida → **409** `DECLARACION_REVERTIDA`. No existe → **404**.
+- **200:** `{ fechaCorte, saldoCapital, interesVencido, desgravamen, seguroIncendio, mora, total, cuotasImpagas }` (usuario y fecha vienen null). El FE la compara con `liquidacion` de `getId`.
+
+### `POST /rest/plvn/{id}/reliquidar`
+
+**Cuerpo:** `{ "fechaCorte": "2026-12-10", "usuario": "grobayo", "motivo": "Cambió la mora desde la liquidación" }` — los tres son obligatorios (motivo hasta 500 caracteres).
+
+- **Solo sobre LIQUIDADA.** En DECLARADA → **409** `NO_LIQUIDADA` (usar `liquidar`). Revertida → **409** `DECLARACION_REVERTIDA`. Falta un campo o la fecha es inválida → **400** `PARAMETRO_INVALIDO`.
+- Lo hace quien liquida (el BE no distingue roles: la pantalla muestra el botón al mismo perfil).
+- En **una transacción**: copia la liquidación vigente (`PLVNLQ*`, `PLVNFCLQ`, usuario y fecha) a `CRD.LQPV` con la versión siguiente (1, 2, 3…), más quién la reemplazó, cuándo y el motivo; luego sobrescribe `PLVNLQ*` con el cálculo nuevo. Sigue LIQUIDADA.
+- **200:** la declaración completa (§9). `liquidacion` trae la nueva.
+
+### `GET /rest/plvn/{id}/liquidaciones`
+
+- Todas las versiones, de la más vieja a la más nueva: las reemplazadas (`vigente: false`, con `usuarioReemplazo`, `fechaReemplazo`, `motivoReemplazo`) y al final la vigente (`vigente: true`). `version` es 1, 2, 3…; la vigente es la mayor. Una declaración nunca reliquidada trae solo la vigente (versión 1).
+
+### PDF de la liquidación: `GET /rest/plvn/{id}/liquidacion?formato=&version=`
+
+- Sin `version`: la vigente (igual que antes). Con `version=N`: esa versión; si es la vigente sale de PLVN, si es una reemplazada sale de `CRD.LQPV`. Una versión que no existe → **404** `VERSION_NO_ENCONTRADA`. El archivo lleva el sufijo `_V<N>` cuando es una reemplazada.
+- **El memorando NO se recalcula**: sigue saliendo de su foto, a la fecha en que se declaró.
+
+---
+
 ## 7. `POST /rest/plvn/{id}/revertir`
 
 **Cuerpo:** `{ "usuario": "grobayo", "motivo": "El partícipe firmó acuerdo de pago" }`
@@ -272,7 +304,7 @@ es siempre el compuesto). La constante del prefijo vive en un solo lugar del bac
   `Content-Disposition: attachment; filename="ORDEN_DE_COBRO_<APELLIDOS_NOMBRES>.pdf"` o
   `"LIQUIDACION_<...>.docx"`.
 - `formato` por defecto: `PDF`. Cualquier otro valor → **400**.
-- **Se llenan desde la foto de `PLVN`**, nunca desde las cuotas. Reimprimir da siempre el mismo documento.
+- **Se llenan desde la foto de `PLVN`**, nunca desde las cuotas. Reimprimir da siempre el mismo documento. Para actualizar la liquidación hay que **reliquidar** (§6bis); el memorando no se recalcula.
 - `liquidacion` sobre una declaración en estado 1 → **409** `NO_LIQUIDADA`.
 - Una declaración REVERTIDA **sí se puede reimprimir**, porque es un documento que existió. Lleva la
   marca «REVERTIDA» en el encabezado.

@@ -1396,7 +1396,7 @@ public class GeneracionArchivoPetroServiceImpl implements GeneracionArchivoPetro
     private void recopilarPrestamos(Long mes, Long anio, Map<String, List<LineaArchivo>> datosPorProducto,
                                     Long codigoFilial) throws Exception {
         System.out.println("Recopilando cuotas de préstamos de la filial " + codigoFilial + "...");
-        System.out.println("Filtros: Entidad en estado ACTIVO, Préstamo en estado VIGENTE o EN MORA (un préstamo GENERADO aún no está aprobado ni desembolsado)");
+        System.out.println("Filtros: Entidad en estado ACTIVO (o cesante/jubilado 2,3,4,6,7 con la marca cobrarPrestamosPetro), Préstamo en estado VIGENTE o EN MORA (un préstamo GENERADO aún no está aprobado ni desembolsado)");
         System.out.println("Incluyendo cuotas en estado: PENDIENTE, ACTIVA, EMITIDA, EN_MORA, PARCIAL, VENCIDA y sin estado");
         System.out.println("Excluyendo cuotas en estado: 4 (PAGADA), 7 (CANCELADA_ANTICIPADA)");
 
@@ -1408,6 +1408,15 @@ public class GeneracionArchivoPetroServiceImpl implements GeneracionArchivoPetro
         final List<Long> ESTADOS_PRESTAMO_A_COBRAR = Arrays.asList(
                 (long) EstadoPrestamo.VIGENTE,
                 (long) EstadoPrestamo.EN_MORA);
+
+        // Cesantes y jubilados con la marca «cobrar préstamos por Petro» (ENTDCBPP = 1): se cobran igual que un ACTIVO. El 5 CESANTE
+        // FALLECIDO nunca entra, tenga o no la marca. El 8 ACTIVO EN MORA queda fuera, como hasta ahora (decisión pendiente del usuario).
+        final List<Long> ESTADOS_NO_ACTIVOS_CON_MARCA_PETRO = Arrays.asList(
+                (long) EstadoParticipeEntidad.CESANTE,
+                (long) EstadoParticipeEntidad.JUBILADO_COMPLEMENTARIO,
+                (long) EstadoParticipeEntidad.CESANTE_DESAFILIADO,
+                (long) EstadoParticipeEntidad.JUBILADO_APORTANTE,
+                (long) EstadoParticipeEntidad.JUBILADO_PASIVO);
 
         // Seguros de incendio acumulados por entidad (producto HS)
         Map<Long, LineaArchivo> segurosPorEntidad = new LinkedHashMap<>();
@@ -1429,7 +1438,8 @@ public class GeneracionArchivoPetroServiceImpl implements GeneracionArchivoPetro
         String jpql = "SELECT dp FROM DetallePrestamo dp " +
                      "WHERE dp.fechaVencimiento <= :finMes " +
                      "AND dp.prestamo.idEstado IN :estadosPrestamo " +
-                     "AND dp.prestamo.entidad.idEstado = :estadoActivo " +
+                     "AND (dp.prestamo.entidad.idEstado = :estadoActivo " +
+                     "     OR (dp.prestamo.entidad.idEstado IN :estadosNoActivosCobrables AND dp.prestamo.entidad.cobrarPrestamosPetro = 1)) " +
                      "AND dp.prestamo.entidad.filial.codigo = :codigoFilial " +
                      "AND dp.prestamo.producto.codigoPetro IS NOT NULL " +
                      condicionIdentificadorFilial("dp.prestamo.entidad", codigoFilial) +
@@ -1439,6 +1449,7 @@ public class GeneracionArchivoPetroServiceImpl implements GeneracionArchivoPetro
         Query query = em.createQuery(jpql);
         query.setParameter("finMes", finMes);
         query.setParameter("estadoActivo", (long) EstadoParticipeEntidad.ACTIVO);
+        query.setParameter("estadosNoActivosCobrables", ESTADOS_NO_ACTIVOS_CON_MARCA_PETRO);
         query.setParameter("codigoFilial", codigoFilial);
         query.setParameter("estadosPrestamo", ESTADOS_PRESTAMO_A_COBRAR);
         query.setParameter("estadoPagada", ESTADO_PAGADA);

@@ -16,6 +16,13 @@ public class LiquidacionPlazoVencido {
     private Long cuotasImpagas;
     private String usuario;
     private LocalDateTime fecha;
+    /** Solo en el listado de versiones: 1, 2, 3... (la vigente es la mayor). */
+    private Long version;
+    private Boolean vigente;
+    /** Solo en versiones reemplazadas: quién, cuándo y por qué se reemplazó. */
+    private String usuarioReemplazo;
+    private LocalDateTime fechaReemplazo;
+    private String motivoReemplazo;
 
     public LocalDate getFechaCorte() { return fechaCorte; }
     public void setFechaCorte(LocalDate fechaCorte) { this.fechaCorte = fechaCorte; }
@@ -46,4 +53,19 @@ public class LiquidacionPlazoVencido {
 
     public LocalDateTime getFecha() { return fecha; }
     public void setFecha(LocalDateTime fecha) { this.fecha = fecha; }
+
+    public Long getVersion() { return version; }
+    public void setVersion(Long version) { this.version = version; }
+
+    public Boolean getVigente() { return vigente; }
+    public void setVigente(Boolean vigente) { this.vigente = vigente; }
+
+    public String getUsuarioReemplazo() { return usuarioReemplazo; }
+    public void setUsuarioReemplazo(String usuarioReemplazo) { this.usuarioReemplazo = usuarioReemplazo; }
+
+    public LocalDateTime getFechaReemplazo() { return fechaReemplazo; }
+    public void setFechaReemplazo(LocalDateTime fechaReemplazo) { this.fechaReemplazo = fechaReemplazo; }
+
+    public String getMotivoReemplazo() { return motivoReemplazo; }
+    public void setMotivoReemplazo(String motivoReemplazo) { this.motivoReemplazo = motivoReemplazo; }
 }

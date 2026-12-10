@@ -290,6 +290,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
         Map<Long, Object[]> cobros = porPrimeraColumna(dao.cobrosPorEvento(idsEvento));
         Map<Long, Object[]> acuerdos = porPrimeraColumna(dao.acuerdosPorEvento(idsEvento));
         Map<Long, Object[]> capitalEvento = porPrimeraColumna(dao.capitalPorEvento(idsEvento));
+        Map<Long, Object[]> origenPagosEvento = porPrimeraColumna(dao.origenPagosPorEvento(idsEvento));
 
         // Préstamo nuevo: por PRSTPROR (novación/reestructuración) o por la marca D-021 de la precancelación.
         List<Long> idsSustituidos = new ArrayList<>();
@@ -401,7 +402,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
                     advertencias.add("evento de sustitución en un préstamo 3/4");
                 }
                 completarPago(f, estado, id, idDeudor, origenDao, opFinal.get(id), eventos, pagosSinEvento,
-                    cobros, acuerdos, capitalEvento, aportes.get(id), nuevosD, advertencias);
+                    cobros, acuerdos, capitalEvento, aportes.get(id), nuevosD, origenPagosEvento, advertencias);
             }
             f.setObservacionReporte(advertencias.isEmpty() ? null : String.join("; ", advertencias));
             filas.add(f);
@@ -447,7 +448,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
     private void completarPago(PrestamoCanceladoFila f, long estado, Long id, Long idDeudor, String origenDao,
             Object[] op, Map<Long, Object[]> eventos, Map<Long, Object[]> pagosSinEvento,
             Map<Long, Object[]> cobros, Map<Long, Object[]> acuerdos, Map<Long, Object[]> capitalEvento, List<Object[]> aportesPrestamo,
-            Map<Long, Object[]> nuevosD, List<String> advertencias) {
+            Map<Long, Object[]> nuevosD, Map<Long, Object[]> origenPagosEvento, List<String> advertencias) {
 
         if (op == null) {
             f.setForma(FORMA_SIN_DETERMINAR);
@@ -553,7 +554,7 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
             } else if (aportes > TOLERANCIA) {
                 canal = CANAL_APORTES;
             } else {
-                canal = CANAL_CAJA;
+                canal = canalSinAportesDeEvento(origenPagosEvento.get(codigo), advertencias);
             }
             f.setCanal(canal);
 
@@ -623,6 +624,34 @@ public class ReportePrestamoCanceladoServiceImpl implements ReportePrestamoCance
             advertencias.add("origen del dinero SIN_DATO: " + clasificado.causa);
         }
         f.setCanal(canal);
+    }
+
+    /**
+     * Un evento sin aportes NO es caja por defecto: sus pagos (PGPR con EVPRCDGO) pueden venir de una carga Petro/ARCH (CRARCDGO) o ser
+     * de tipo DESCUENTO_NOMINA o MIGRACION. Solo si no hay ese rastro es CAJA. Mismas reglas de {@code CanalPagoSinEvento}.
+     */
+    private static String canalSinAportesDeEvento(Object[] origen, List<String> advertencias) {
+        if (origen == null) {
+            return CANAL_CAJA;
+        }
+        Long idCarga = lng(origen[1]);
+        Long filialCarga = lng(origen[2]);
+        boolean descuentoNomina = num(origen[3]) > 0;
+        boolean migracion = num(origen[4]) > 0;
+        if (migracion) {
+            return CANAL_MIGRACION;
+        }
+        if (descuentoNomina) {
+            return CANAL_DESCUENTO_ROL_PETRO;
+        }
+        if (filialCarga != null) {
+            return filialCarga.longValue() == Filiales.ARCH ? CANAL_ARCH : CANAL_DESCUENTO_ROL_PETRO;
+        }
+        if (idCarga != null) {
+            advertencias.add("origen del dinero SIN_DATO: los pagos del evento vienen de una carga (código " + idCarga + ") cuya filial no está registrada");
+            return CANAL_SIN_DATO;
+        }
+        return CANAL_CAJA;
     }
 
     // =====================================================================

@@ -113,4 +113,11 @@ public interface DetallePrestamoService extends EntityService<DetallePrestamo> {
 	 */
 	List<Object[]> calcularInteresMoraDelMesBatch(List<Long> codigosPrestamos,
 		LocalDateTime fechaInicio, LocalDateTime fechaFin) throws Throwable;
+
+    /**
+     * Llena {@code saldoPendiente} (transitorio) de cada cuota con el saldo real del motor de pagos ({@code SaldosCuota.totalPendiente}),
+     * SOLO LECTURA: usa la variante pura (no autocorrige ni persiste) y los pagos vigentes traídos en lote (una consulta cada 500 cuotas).
+     * Una cuota PAGADA o CANCELADA_ANTICIPADA queda en 0. Nunca negativo.
+     */
+    void completarSaldoPendiente(List<DetallePrestamo> cuotas) throws Throwable;
 }

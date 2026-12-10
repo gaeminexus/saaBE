@@ -218,6 +218,14 @@ public class Entidad implements Serializable {
     @Column(name = "ENTDCDDC", length = 10)
     private String codigoDactilar;
 
+    /**
+     * ENTDCBPP (NOT NULL, 0 por defecto): 1 = el archivo Petro cobra los PRÉSTAMOS de este partícipe aunque no esté ACTIVO (cesante,
+     * jubilado: estados 2, 3, 4, 6 y 7; el 5 FALLECIDO nunca). No afecta a los aportes. Script 472. Lo normaliza EntidadServiceImpl.
+     */
+    @Basic
+    @Column(name = "ENTDCBPP")
+    private Long cobrarPrestamosPetro;
+
 
     // ============================================================
     // GETTERS Y SETTERS
@@ -225,6 +233,21 @@ public class Entidad implements Serializable {
 
     public LocalDate getFechaJubilacion() { return fechaJubilacion; }
     public void setFechaJubilacion(LocalDate fechaJubilacion) { this.fechaJubilacion = fechaJubilacion; }
+
+    /**
+     * ENTDCBPP es NOT NULL y Hibernate manda la columna explícita en el INSERT/UPDATE: con el campo en null el DEFAULT 0 de Oracle NO aplica
+     * (ORA-01400 / ORA-01407). Cualquier camino que guarde una entidad sin pasar por EntidadServiceImpl (cargas, procesos batch, save directo) queda cubierto aquí.
+     */
+    @jakarta.persistence.PrePersist
+    @jakarta.persistence.PreUpdate
+    void valoresPorDefecto() {
+        if (cobrarPrestamosPetro == null) {
+            cobrarPrestamosPetro = 0L;
+        }
+    }
+
+    public Long getCobrarPrestamosPetro() { return cobrarPrestamosPetro; }
+    public void setCobrarPrestamosPetro(Long cobrarPrestamosPetro) { this.cobrarPrestamosPetro = cobrarPrestamosPetro; }
 
     public String getCodigoDactilar() { return codigoDactilar; }
     public void setCodigoDactilar(String codigoDactilar) { this.codigoDactilar = codigoDactilar; }

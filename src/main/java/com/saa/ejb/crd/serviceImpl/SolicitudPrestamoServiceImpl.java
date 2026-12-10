@@ -1419,6 +1419,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             r.producto = p.getProducto() != null ? p.getProducto().getNombre() : null;
             r.estado = p.getIdEstado();
             r.monto = p.getMontoSolicitado();
+            r.montoOriginal = p.getTotalPrestamo();
             r.valorCuota = p.getValorCuota();
             r.diasVencido = p.getDiasVencido();
             // La calificación de riesgo del préstamo: el mismo servicio y la misma escala del G48, con los días vencidos de hoy (sin escala: sin calificación, no es un error).

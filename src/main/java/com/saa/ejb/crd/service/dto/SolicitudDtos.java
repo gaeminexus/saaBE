@@ -154,6 +154,8 @@ public final class SolicitudDtos {
         public String producto;
         public Long estado;
         public Double monto;
+        /** Valor original del préstamo (PRSTTTPR, el que usa el PDF del dash); no cambia {@code monto}. El FE lee montoOriginal ?? monto. */
+        public Double montoOriginal;
         public Double saldoCapital;
         public Double saldoTotal;
         public Long cuotasEnMora;

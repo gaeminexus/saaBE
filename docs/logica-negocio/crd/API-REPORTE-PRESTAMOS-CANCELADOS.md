@@ -189,6 +189,8 @@ Si hay un EVPR `NOVACION`/`REESTRUCTURACION` vigente en un préstamo 3/4, se ign
 4. **nuevo:** el pago tiene aportes usados (PGAP) o su tipo es `PAGO_APORTES` → `MIXTO` (si además hubo efectivo), `APORTES_GARANTE` (si algún aporte es de otra entidad) o `APORTES`;
 5. si nada de lo anterior: `SIN_DATO`.
 
+**Operación final = evento SIN aportes** (2026-12-10): ya **no** es `CAJA` por defecto. Un pago de una carga puede llevar evento. Se miran los pagos del evento (PGPR con `EVPRCDGO`), en este orden: `MIGRACION`/`DEP` → `MIGRACION`; `DESCUENTO_NOMINA` → `DESCUENTO_ROL_PETRO`; carga con filial → `ARCH` (filial 2) o `DESCUENTO_ROL_PETRO`; carga sin filial → `SIN_DATO` (con su causa); sin ninguno de esos rastros → `CAJA`. **Empate de fecha** entre un evento y un pago suelto al elegir la operación final: gana el evento (los códigos de EVPR y de PGPR son secuencias distintas y no se comparan). `crd/sql/473` (solo lectura) cuenta por combinación lo que daba el código anterior y el actual, y da ejemplos.
+
 **Causas de `SIN_DATO`** (siempre en `observacionReporte`, «origen del dinero SIN_DATO: …»):
 - «sin pagos ni eventos registrados (no hay rastro de cómo se canceló)»: estado 3/4 sin ningún EVPR vigente ni PGPR sin evento (préstamo legado; las cuotas figuran pagadas sin pago ni evento);
 - «el evento / el pago de la operación final … no se encontró»: la operación elegida no tiene su detalle (inconsistencia);

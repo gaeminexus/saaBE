@@ -14,6 +14,7 @@ import com.saa.basico.util.DatosBusqueda;
 import com.saa.basico.util.IncomeException;
 import com.saa.ejb.crd.dao.DeclaracionPlazoVencidoDaoService;
 import com.saa.ejb.crd.dao.DetallePlazoVencidoDaoService;
+import com.saa.ejb.crd.dao.HistoricoLiquidacionPlazoVencidoDaoService;
 import com.saa.ejb.crd.dao.DetallePrestamoDaoService;
 import com.saa.ejb.crd.dao.PagoPrestamoDaoService;
 import com.saa.ejb.crd.dao.PrestamoDaoService;
@@ -29,10 +30,12 @@ import com.saa.ejb.crd.service.dto.ResultadoDeclararPlazoVencido;
 import com.saa.ejb.crd.service.dto.ResultadoRevertirPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudDeclararPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudLiquidarPlazoVencido;
+import com.saa.ejb.crd.service.dto.SolicitudReliquidarPlazoVencido;
 import com.saa.ejb.crd.service.dto.SolicitudRevertirPlazoVencido;
 import com.saa.model.crd.DeclaracionPlazoVencido;
 import com.saa.model.crd.DetallePlazoVencido;
 import com.saa.model.crd.DetallePrestamo;
+import com.saa.model.crd.HistoricoLiquidacionPlazoVencido;
 import com.saa.model.crd.NombreEntidadesCredito;
 import com.saa.model.crd.Prestamo;
 import com.saa.rubros.EstadoCuotaPrestamo;
@@ -73,6 +76,9 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
 
     @EJB
     private DetallePlazoVencidoDaoService detallePlazoVencidoDaoService;
+
+    @EJB
+    private HistoricoLiquidacionPlazoVencidoDaoService historicoDaoService;
 
     @EJB
     private PrestamoDaoService prestamoDaoService;
@@ -424,6 +430,26 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": fechaCorte y usuario son obligatorios");
         }
         LocalDate fechaCorte = solicitud.getFechaCorte();
+        validarFechaCorteLiquidacion(declaracion, fechaCorte);
+
+        CandidatoPlazoVencido cuadro = calcularCuadroAFecha(declaracion, fechaCorte);
+
+        aplicarLiquidacion(declaracion, cuadro, fechaCorte, solicitud.getUsuario());
+
+        declaracion = declaracionDaoService.save(declaracion, declaracion.getCodigo());
+        System.out.println("  Declaración " + idDeclaracion + " liquidada - total adeudado: "
+            + declaracion.getLiquidacionTotal());
+
+        return mapearDTO(declaracion);
+    }
+
+    /**
+     * Fecha de corte de una liquidación (la primera o una reliquidación): no futura y no anterior al memorando.
+     */
+    private void validarFechaCorteLiquidacion(DeclaracionPlazoVencido declaracion, LocalDate fechaCorte) {
+        if (fechaCorte == null) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": fechaCorte es obligatoria");
+        }
         if (fechaCorte.isAfter(LocalDate.now())) {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": la fecha de corte " + fechaCorte + " es futura");
         }
@@ -431,7 +457,13 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": la fecha de corte " + fechaCorte
                 + " es anterior a la del memorando (" + declaracion.getFechaCorte() + ")");
         }
+    }
 
+    /**
+     * Cuadro del préstamo de la declaración a {@code fechaCorte}, con sus cinco invariantes verificadas. No graba nada:
+     * lo comparten {@code liquidar}, {@code reliquidar} y la vista previa.
+     */
+    private CandidatoPlazoVencido calcularCuadroAFecha(DeclaracionPlazoVencido declaracion, LocalDate fechaCorte) throws Throwable {
         Long idPrestamo = declaracion.getPrestamo().getCodigo();
         List<DetallePrestamo> cuotas = detallePrestamoDaoService.selectByPrestamo(idPrestamo);
         List<DetallePrestamo> universo = universoCuotas(cuotas);
@@ -443,9 +475,12 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
         Map<Long, LocalDateTime> maxFechaPagoPorPrestamo = cargarMaxFechaPagoPorPrestamo(List.of(idPrestamo));
 
         Prestamo prestamo = prestamoDaoService.find(new Prestamo(), idPrestamo);
-        CandidatoPlazoVencido cuadro = construirCuadro(prestamo, universo, pagosPorCuota,
-            maxFechaPagoPorPrestamo.get(idPrestamo), fechaCorte);
+        return construirCuadro(prestamo, universo, pagosPorCuota, maxFechaPagoPorPrestamo.get(idPrestamo), fechaCorte);
+    }
 
+    /** Escribe en PLVN la liquidación (PLVNLQ*) con el cuadro dado y deja la declaración LIQUIDADA. No guarda. */
+    private void aplicarLiquidacion(DeclaracionPlazoVencido declaracion, CandidatoPlazoVencido cuadro, LocalDate fechaCorte,
+            String usuario) {
         declaracion.setFechaCorteLiquidacion(fechaCorte);
         declaracion.setLiquidacionSaldoCapital(cuadro.getCapital().getSaldo());
         declaracion.setLiquidacionInteres(cuadro.getInteres().getSaldo());
@@ -454,15 +489,165 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
         declaracion.setLiquidacionMora(cuadro.getMora().getSaldo());
         declaracion.setLiquidacionTotal(cuadro.getTotalPorCobrar());
         declaracion.setLiquidacionCuotasImpagas(cuadro.getCuotasPendientes());
-        declaracion.setUsuarioLiquidacion(solicitud.getUsuario());
+        declaracion.setUsuarioLiquidacion(usuario);
         declaracion.setFechaLiquidacion(LocalDateTime.now());
         declaracion.setEstado(DeclaracionPlazoVencido.ESTADO_LIQUIDADA);
+    }
 
+    // ========================================================================
+    // GET /{id}/liquidacion/vista-previa, POST /{id}/reliquidar, GET /{id}/liquidaciones
+    // ========================================================================
+
+    @Override
+    public LiquidacionPlazoVencido vistaPreviaLiquidacion(Long idDeclaracion, LocalDate fechaCorte) throws Throwable {
+        System.out.println("vistaPreviaLiquidacion - DeclaracionPlazoVencido - idDeclaracion: " + idDeclaracion + " - fechaCorte: " + fechaCorte);
+        DeclaracionPlazoVencido declaracion = buscarDeclaracion(idDeclaracion);
+        if (declaracion.getEstado() != null && declaracion.getEstado() == DeclaracionPlazoVencido.ESTADO_REVERTIDA) {
+            throw new IncomeException(ERR_DECLARACION_REVERTIDA + ": la declaración " + idDeclaracion + " está revertida");
+        }
+        validarFechaCorteLiquidacion(declaracion, fechaCorte);
+        CandidatoPlazoVencido cuadro = calcularCuadroAFecha(declaracion, fechaCorte);
+        LiquidacionPlazoVencido vista = new LiquidacionPlazoVencido();
+        vista.setFechaCorte(fechaCorte);
+        vista.setSaldoCapital(cuadro.getCapital().getSaldo());
+        vista.setInteresVencido(cuadro.getInteres().getSaldo());
+        vista.setDesgravamen(cuadro.getDesgravamen().getSaldo());
+        vista.setSeguroIncendio(cuadro.getSeguroIncendio().getSaldo());
+        vista.setMora(cuadro.getMora().getSaldo());
+        vista.setTotal(cuadro.getTotalPorCobrar());
+        vista.setCuotasImpagas(cuadro.getCuotasPendientes());
+        return vista;
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public DeclaracionPlazoVencidoDTO reliquidar(Long idDeclaracion, SolicitudReliquidarPlazoVencido solicitud) throws Throwable {
+        System.out.println("reliquidar - DeclaracionPlazoVencido - idDeclaracion: " + idDeclaracion);
+
+        DeclaracionPlazoVencido declaracion = buscarDeclaracion(idDeclaracion);
+        if (declaracion.getEstado() != null && declaracion.getEstado() == DeclaracionPlazoVencido.ESTADO_REVERTIDA) {
+            throw new IncomeException(ERR_DECLARACION_REVERTIDA + ": la declaración " + idDeclaracion + " está revertida");
+        }
+        if (declaracion.getEstado() == null || declaracion.getEstado() != DeclaracionPlazoVencido.ESTADO_LIQUIDADA
+                || declaracion.getFechaLiquidacion() == null) {
+            throw new IncomeException(ERR_NO_LIQUIDADA + ": la declaración " + idDeclaracion
+                + " todavía no fue liquidada; use liquidar");
+        }
+        if (solicitud == null || solicitud.getFechaCorte() == null || solicitud.getUsuario() == null
+                || solicitud.getUsuario().trim().isEmpty() || solicitud.getMotivo() == null
+                || solicitud.getMotivo().trim().isEmpty()) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": fechaCorte, usuario y motivo son obligatorios");
+        }
+        String motivo = solicitud.getMotivo().trim();
+        if (motivo.length() > 500) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": el motivo no puede pasar de 500 caracteres");
+        }
+        LocalDate fechaCorte = solicitud.getFechaCorte();
+        validarFechaCorteLiquidacion(declaracion, fechaCorte);
+
+        CandidatoPlazoVencido cuadro = calcularCuadroAFecha(declaracion, fechaCorte);
+
+        // La vigente pasa al histórico ANTES de sobrescribirla; el unique (PLVN, versión) es la red para dos usuarios a la vez.
+        long siguiente = 1;
+        for (HistoricoLiquidacionPlazoVencido previa : historicoDaoService.selectByDeclaracion(idDeclaracion)) {
+            if (previa.getVersion() != null && previa.getVersion() >= siguiente) {
+                siguiente = previa.getVersion() + 1;
+            }
+        }
+        HistoricoLiquidacionPlazoVencido historico = new HistoricoLiquidacionPlazoVencido();
+        historico.setDeclaracion(declaracion);
+        historico.setVersion(siguiente);
+        historico.setFechaCorte(declaracion.getFechaCorteLiquidacion());
+        historico.setSaldoCapital(declaracion.getLiquidacionSaldoCapital());
+        historico.setInteres(declaracion.getLiquidacionInteres());
+        historico.setDesgravamen(declaracion.getLiquidacionDesgravamen());
+        historico.setSeguro(declaracion.getLiquidacionSeguro());
+        historico.setMora(declaracion.getLiquidacionMora());
+        historico.setTotal(declaracion.getLiquidacionTotal());
+        historico.setCuotasImpagas(declaracion.getLiquidacionCuotasImpagas());
+        historico.setUsuarioLiquidacion(declaracion.getUsuarioLiquidacion());
+        historico.setFechaLiquidacion(declaracion.getFechaLiquidacion());
+        historico.setUsuarioReemplazo(solicitud.getUsuario().trim());
+        historico.setFechaReemplazo(LocalDateTime.now());
+        historico.setMotivoReemplazo(motivo);
+        historicoDaoService.save(historico, null);
+
+        aplicarLiquidacion(declaracion, cuadro, fechaCorte, solicitud.getUsuario().trim());
         declaracion = declaracionDaoService.save(declaracion, declaracion.getCodigo());
-        System.out.println("  Declaración " + idDeclaracion + " liquidada - total adeudado: "
+        System.out.println("  Declaración " + idDeclaracion + " reliquidada (versión " + (siguiente + 1) + ") - total adeudado: "
             + declaracion.getLiquidacionTotal());
 
         return mapearDTO(declaracion);
+    }
+
+    @Override
+    public List<LiquidacionPlazoVencido> listarLiquidaciones(Long idDeclaracion) throws Throwable {
+        System.out.println("listarLiquidaciones - DeclaracionPlazoVencido - idDeclaracion: " + idDeclaracion);
+        DeclaracionPlazoVencido declaracion = buscarDeclaracion(idDeclaracion);
+        List<LiquidacionPlazoVencido> resultado = new ArrayList<>();
+        long maxVersion = 0;
+        for (HistoricoLiquidacionPlazoVencido h : historicoDaoService.selectByDeclaracion(idDeclaracion)) {
+            LiquidacionPlazoVencido l = new LiquidacionPlazoVencido();
+            l.setVersion(h.getVersion());
+            l.setVigente(Boolean.FALSE);
+            l.setFechaCorte(h.getFechaCorte());
+            l.setSaldoCapital(h.getSaldoCapital());
+            l.setInteresVencido(h.getInteres());
+            l.setDesgravamen(h.getDesgravamen());
+            l.setSeguroIncendio(h.getSeguro());
+            l.setMora(h.getMora());
+            l.setTotal(h.getTotal());
+            l.setCuotasImpagas(h.getCuotasImpagas());
+            l.setUsuario(h.getUsuarioLiquidacion());
+            l.setFecha(h.getFechaLiquidacion());
+            l.setUsuarioReemplazo(h.getUsuarioReemplazo());
+            l.setFechaReemplazo(h.getFechaReemplazo());
+            l.setMotivoReemplazo(h.getMotivoReemplazo());
+            resultado.add(l);
+            if (h.getVersion() != null && h.getVersion() > maxVersion) {
+                maxVersion = h.getVersion();
+            }
+        }
+        if (declaracion.getFechaLiquidacion() != null) {
+            LiquidacionPlazoVencido l = new LiquidacionPlazoVencido();
+            l.setVersion(maxVersion + 1);
+            l.setVigente(Boolean.TRUE);
+            l.setFechaCorte(declaracion.getFechaCorteLiquidacion());
+            l.setSaldoCapital(declaracion.getLiquidacionSaldoCapital());
+            l.setInteresVencido(declaracion.getLiquidacionInteres());
+            l.setDesgravamen(declaracion.getLiquidacionDesgravamen());
+            l.setSeguroIncendio(declaracion.getLiquidacionSeguro());
+            l.setMora(declaracion.getLiquidacionMora());
+            l.setTotal(declaracion.getLiquidacionTotal());
+            l.setCuotasImpagas(declaracion.getLiquidacionCuotasImpagas());
+            l.setUsuario(declaracion.getUsuarioLiquidacion());
+            l.setFecha(declaracion.getFechaLiquidacion());
+            resultado.add(l);
+        }
+        return resultado;
+    }
+
+    @Override
+    public HistoricoLiquidacionPlazoVencido obtenerVersionHistorica(Long idDeclaracion, Long version) throws Throwable {
+        DeclaracionPlazoVencido declaracion = buscarDeclaracion(idDeclaracion);
+        long vigente = 1;
+        HistoricoLiquidacionPlazoVencido encontrada = null;
+        for (HistoricoLiquidacionPlazoVencido h : historicoDaoService.selectByDeclaracion(idDeclaracion)) {
+            if (h.getVersion() != null && h.getVersion() >= vigente) {
+                vigente = h.getVersion() + 1;
+            }
+            if (h.getVersion() != null && h.getVersion().equals(version)) {
+                encontrada = h;
+            }
+        }
+        if (encontrada != null) {
+            return encontrada;
+        }
+        if (version != null && version == vigente && declaracion.getFechaLiquidacion() != null) {
+            return null; // es la vigente: el documento sale de PLVN
+        }
+        throw new IncomeException(ERR_VERSION_NO_ENCONTRADA + ": la declaración " + idDeclaracion
+            + " no tiene la versión " + version + " de la liquidación");
     }
 
     // ========================================================================
