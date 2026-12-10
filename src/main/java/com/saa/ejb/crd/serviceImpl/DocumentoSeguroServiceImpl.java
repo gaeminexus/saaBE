@@ -478,8 +478,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         ResultadoCalculoDistribucion calculo = calcularDistribucionAditiva(doc);
         if (!calculo.cuadra) {
             throw new IncomeException(ERR_DISTRIBUCION_NO_CUADRA + ": el documento " + id + " no cuadra —"
-                + " valorTotal $" + redondear(doc.getValorTotal()) + ", préstamos $" + redondear(calculo.sumaPrestamos)
-                + ", cuotas $" + redondear(calculo.sumaCuotas) + "; no se graba nada");
+                + " valorTotal $" + redondear(doc.getValorTotal()) + ", ya cobrado $" + redondear(calculo.valorCobrado)
+                + ", préstamos $" + redondear(calculo.sumaPrestamos) + ", cuotas $" + redondear(calculo.sumaCuotas) + "; no se graba nada");
         }
 
         List<Long> idsCuotasConPeso = new ArrayList<>();
@@ -583,8 +583,20 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                 new ArrayList<>());
             List<ItemCuotaCalculo> conPeso = new ArrayList<>();
             List<ItemCuotaCalculo> sinPeso = new ArrayList<>();
+            long cuotasPagadas = 0;
+            double cobrado = 0.0;
             for (DetallePrestamo cuota : todas) {
-                if (esPagadaOCancelada(cuota) || !vencimientoEnRango(cuota, inicio, fin)) {
+                if (!vencimientoEnRango(cuota, inicio, fin)) {
+                    continue;
+                }
+                Long estadoCuota = cuota.getEstado();
+                if (estadoCuota != null && estadoCuota == EstadoCuotaPrestamo.CANCELADA_ANTICIPADA) {
+                    continue;
+                }
+                if (estadoCuota != null && estadoCuota == EstadoCuotaPrestamo.PAGADA) {
+                    // S18: lo ya cobrado en una cuota pagada de la vigencia. Pesa en los meses cubiertos y se descuenta de la parte del préstamo.
+                    cuotasPagadas++;
+                    cobrado = redondear(cobrado + seguroActualDe(cuota, campo));
                     continue;
                 }
                 ItemCuotaCalculo c = new ItemCuotaCalculo();
@@ -608,7 +620,10 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             item.base = nvl(p.getBase());
             item.cuotasConPeso = conPeso;
             item.cuotasSinPeso = sinPeso;
-            item.mesesCubiertos = conPeso.size();
+            // S18: meses cubiertos = todas las cuotas de la vigencia que no están canceladas anticipadas (pagadas y pendientes).
+            item.cuotasPendientes = conPeso.size() + sinPeso.size();
+            item.valorCobrado = cobrado;
+            item.mesesCubiertos = cuotasPagadas + item.cuotasPendientes;
 
             if (item.mesesCubiertos == 0) {
                 item.peso = 0.0;
@@ -634,19 +649,68 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         }
 
         double valorTotal = nvl(doc.getValorTotal());
-        double[] rawPrestamos = new double[conPesoItems.size()];
+
+        // S18, paso 1: la parte anual de cada préstamo (peso por meses cubiertos, pagados incluidos).
+        double[] rawPartes = new double[conPesoItems.size()];
         for (int i = 0; i < conPesoItems.size(); i++) {
-            rawPrestamos[i] = valorTotal * conPesoItems.get(i).peso / sumaPesos;
+            rawPartes[i] = valorTotal * conPesoItems.get(i).peso / sumaPesos;
         }
-        double[] valoresPrestamos = redondearConSobranteAlMayor(rawPrestamos, valorTotal);
-        double sumaPrestamos = 0.0;
+        double[] partes = redondearConSobranteAlMayor(rawPartes, valorTotal);
+        double sumaCobrado = 0.0;
         for (int i = 0; i < conPesoItems.size(); i++) {
-            conPesoItems.get(i).valorAsignado = valoresPrestamos[i];
-            sumaPrestamos = redondear(sumaPrestamos + valoresPrestamos[i]);
+            conPesoItems.get(i).valorParte = partes[i];
+            sumaCobrado = redondear(sumaCobrado + conPesoItems.get(i).valorCobrado);
+        }
+
+        // S18, paso 2: lo que falta por repartir en las cuotas pendientes = valorTotal − lo ya cobrado.
+        double aDistribuir = redondear(valorTotal - sumaCobrado);
+        if (aDistribuir < -TOLERANCIA) {
+            throw new IncomeException(ERR_DISTRIBUCION_NO_CUADRA + ": el documento " + doc.getCodigo() + " no se puede distribuir:"
+                + " lo ya cobrado en las cuotas pagadas de la vigencia ($" + sumaCobrado + ") supera el valor total del documento ($"
+                + redondear(valorTotal) + "); no se graba nada");
+        }
+        aDistribuir = Math.max(0.0, aDistribuir);
+
+        // Reparten solo los préstamos con cuotas pendientes (con peso). Cada uno: parte − cobrado, sin bajar de 0; el exceso de los que
+        // ya cobraron de más, y lo que le falta cobrar a quien ya no tiene cuotas pendientes, se compensa en los demás en proporción
+        // a su «a distribuir» (patrón del déficit), de modo que Σ a distribuir = valorTotal − Σ cobrado.
+        List<ItemPrestamoCalculo> reparten = new ArrayList<>();
+        for (ItemPrestamoCalculo item : conPesoItems) {
+            if (!item.cuotasConPeso.isEmpty()) {
+                reparten.add(item);
+            }
+        }
+        if (aDistribuir > TOLERANCIA && reparten.isEmpty()) {
+            throw new IncomeException(ERR_SIN_CUOTAS_EN_VIGENCIA + ": el documento " + doc.getCodigo() + " tiene $" + aDistribuir
+                + " por repartir y ningún préstamo con cuotas pendientes dentro de la vigencia [" + inicio + ", " + fin + "]");
+        }
+        double sumaBrutos = 0.0;
+        double sumaPesosReparten = 0.0;
+        double[] brutos = new double[reparten.size()];
+        for (int i = 0; i < reparten.size(); i++) {
+            brutos[i] = Math.max(0.0, reparten.get(i).valorParte - reparten.get(i).valorCobrado);
+            sumaBrutos += brutos[i];
+            sumaPesosReparten += reparten.get(i).peso;
+        }
+        double[] rawAsignados = new double[reparten.size()];
+        for (int i = 0; i < reparten.size(); i++) {
+            if (aDistribuir <= TOLERANCIA) {
+                rawAsignados[i] = 0.0;
+            } else if (sumaBrutos > 0.0) {
+                rawAsignados[i] = brutos[i] * aDistribuir / sumaBrutos;
+            } else {
+                rawAsignados[i] = aDistribuir * reparten.get(i).peso / sumaPesosReparten;
+            }
+        }
+        double[] asignados = redondearConSobranteAlMayor(rawAsignados, reparten.isEmpty() ? 0.0 : (aDistribuir <= TOLERANCIA ? 0.0 : aDistribuir));
+        double sumaPrestamos = 0.0;
+        for (int i = 0; i < reparten.size(); i++) {
+            reparten.get(i).valorAsignado = asignados[i];
+            sumaPrestamos = redondear(sumaPrestamos + asignados[i]);
         }
 
         double sumaCuotasTotal = 0.0;
-        for (ItemPrestamoCalculo item : conPesoItems) {
+        for (ItemPrestamoCalculo item : reparten) {
             double sumaSICP = 0.0;
             for (ItemCuotaCalculo c : item.cuotasConPeso) {
                 sumaSICP += c.saldoInicialCapital;
@@ -666,10 +730,13 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
 
         ResultadoCalculoDistribucion resultado = new ResultadoCalculoDistribucion();
         resultado.valorTotal = valorTotal;
+        resultado.valorCobrado = sumaCobrado;
+        resultado.valorADistribuir = aDistribuir;
         resultado.sumaPrestamos = sumaPrestamos;
         resultado.sumaCuotas = sumaCuotasTotal;
-        resultado.cuadra = Math.abs(redondear(valorTotal - sumaPrestamos)) <= TOLERANCIA
-            && Math.abs(redondear(valorTotal - sumaCuotasTotal)) <= TOLERANCIA;
+        // S18: el documento cuadra cuando lo repartido en pendientes + lo ya cobrado = valorTotal.
+        resultado.cuadra = Math.abs(redondear(valorTotal - (sumaPrestamos + sumaCobrado))) <= TOLERANCIA
+            && Math.abs(redondear(valorTotal - (sumaCuotasTotal + sumaCobrado))) <= TOLERANCIA;
         resultado.prestamosSinCuotasEnVigencia = sinCuotas;
         resultado.items = conPesoItems;
         return resultado;
@@ -678,6 +745,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
     private PreviewDistribucionSeguro toPreviewDTO(ResultadoCalculoDistribucion calculo) {
         PreviewDistribucionSeguro dto = new PreviewDistribucionSeguro();
         dto.setValorTotal(calculo.valorTotal);
+        dto.setValorCobrado(calculo.valorCobrado);
+        dto.setValorADistribuir(calculo.valorADistribuir);
         dto.setSumaPrestamos(calculo.sumaPrestamos);
         dto.setSumaCuotas(calculo.sumaCuotas);
         dto.setCuadra(calculo.cuadra);
@@ -690,7 +759,10 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             p.setBase(item.base);
             p.setMesesCubiertos(item.mesesCubiertos);
             p.setPeso(item.peso);
+            p.setValorParte(item.valorParte);
+            p.setValorCobrado(item.valorCobrado);
             p.setValorAsignado(item.valorAsignado);
+            p.setCuotasPendientes(item.cuotasPendientes);
             List<CuotaDistribucionPreview> cuotas = new ArrayList<>();
             for (ItemCuotaCalculo c : item.cuotasConPeso) {
                 cuotas.add(toCuotaPreview(c, false));
@@ -1496,7 +1568,10 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         Prestamo prestamo;
         double base;
         long mesesCubiertos;
+        long cuotasPendientes;
         double peso;
+        double valorParte;
+        double valorCobrado;
         double valorAsignado;
         List<ItemCuotaCalculo> cuotasConPeso;
         List<ItemCuotaCalculo> cuotasSinPeso;
@@ -1504,6 +1579,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
 
     private static class ResultadoCalculoDistribucion {
         double valorTotal;
+        double valorCobrado;
+        double valorADistribuir;
         double sumaPrestamos;
         double sumaCuotas;
         boolean cuadra;

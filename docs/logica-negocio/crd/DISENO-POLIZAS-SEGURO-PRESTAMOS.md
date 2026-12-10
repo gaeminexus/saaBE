@@ -315,3 +315,25 @@ Por política de gerencia, unas veces el listado incluye los préstamos de **pla
   incendio sí, los otros no, sin script de relleno). Con la política en `true`, la declaración de plazo vencido no genera la exclusión `PLAZO_VENCIDO`
   (antes solo incendio). Las notas copian el valor de su factura.
 - ⛔ **Depende del script de `POSG.POSGINPV` (`NUMBER(1)`, nulo)**: la entidad ya la mapea; sin la columna, el EAR falla en toda consulta de `POSG`.
+
+## 9. S18 — 2026-12-09: la distribución descuenta lo ya cobrado en las cuotas pagadas de la vigencia
+
+**Por qué (medido en producción el 2026-12-09).** Factura de desgravamen 002-002-000137309: vigencia 01/08/2026–01/08/2027, valor 158.275,32, 1063 préstamos. Dentro de esa
+vigencia 873 préstamos ya tenían **3171 cuotas pagadas** (`DTPRESTD` 4), todas con `DTPRDSGR` > 0, que suman **35.175,64**: Petro ya cobró ese desgravamen de agosto a noviembre.
+Las cuotas pendientes (1060 préstamos, 9200 cuotas) sumaban 104.592,38. `calcularDistribucionAditiva` ponía los **158.275,32 completos** en las pendientes y no descontaba lo cobrado:
+el socio habría pagado 35.175,64 + 158.275,32. Era un cobro doble.
+
+**Regla (factura y ND, cualquier campo de seguro con `seguroActualDe(cuota, campo)`; la NC no cambia):**
+1. **Parte anual** de cada préstamo = `valorTotal × peso_i / Σpeso`. El peso usa como meses cubiertos **todas** las cuotas de la vigencia que no estén CANCELADA ANTICIPADA (7), pagadas
+   incluidas (antes solo las no pagadas: quien paga al día no queda con menos peso por haber pagado). La base y `mesesVigencia` no cambian.
+2. **Cobrado** = suma del seguro del campo en las cuotas PAGADAS (4) del préstamo dentro de la vigencia. Una cuota PARCIAL no es PAGADA: sigue entre las pendientes y su cobrado entra
+   por el piso (`pisoPagado`/`aplicarPisoParcial`: no baja de lo ya pagado), así no se cuenta dos veces.
+3. **A distribuir** = `max(0, parte − cobrado)`. Lo que cobraron de más los préstamos que quedan en 0, y lo que le falta cobrar a quien ya no tiene cuotas pendientes, se compensa en los demás **en
+   proporción a su «a distribuir»** (patrón del déficit). Resultado: `Σ a distribuir = valorTotal − Σ cobrado` y `Σ a distribuir + Σ cobrado = valorTotal`. Si `Σ cobrado > valorTotal`:
+   422 `DISTRIBUCION_NO_CUADRA` y no se graba nada.
+4. El «a distribuir» de cada préstamo se reparte en sus cuotas **pendientes** por `DTPRSICP`, con el piso parcial, como antes. Un préstamo con cuotas pagadas y **ninguna pendiente** en la vigencia
+   entra con su parte y su cobrado y recibe 0 (su PSPR queda con `PSPRVLAS` 0 y 0 cuotas repartidas); ya no sale en `prestamosSinCuotasEnVigencia`, que ahora es solo el que no tiene ninguna cuota en la vigencia.
+5. `cuadra` compara `valorTotal` contra `Σ cuotas nuevas + Σ cobrado`.
+
+**Persistencia sin DDL:** `PSPRVLAS` guarda lo que efectivamente se repartió en pendientes. `valorParte` y `valorCobrado` se ven en la vista previa; el rastro de lo escrito en cada cuota queda en `PSCT`
+(anterior/nuevo). No hay columnas nuevas.

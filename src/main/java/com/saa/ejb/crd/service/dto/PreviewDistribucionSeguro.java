@@ -7,6 +7,10 @@ import java.util.List;
 public class PreviewDistribucionSeguro {
 
     private double valorTotal;
+    /** S18: Σ del seguro ya cobrado en las cuotas pagadas de la vigencia. */
+    private double valorCobrado;
+    /** S18: valorTotal − valorCobrado: lo que se reparte en las cuotas pendientes. */
+    private double valorADistribuir;
     private double sumaPrestamos;
     private double sumaCuotas;
     private boolean cuadra;
@@ -15,6 +19,12 @@ public class PreviewDistribucionSeguro {
 
     public double getValorTotal() { return valorTotal; }
     public void setValorTotal(double valorTotal) { this.valorTotal = valorTotal; }
+
+    public double getValorCobrado() { return valorCobrado; }
+    public void setValorCobrado(double valorCobrado) { this.valorCobrado = valorCobrado; }
+
+    public double getValorADistribuir() { return valorADistribuir; }
+    public void setValorADistribuir(double valorADistribuir) { this.valorADistribuir = valorADistribuir; }
 
     public double getSumaPrestamos() { return sumaPrestamos; }
     public void setSumaPrestamos(double sumaPrestamos) { this.sumaPrestamos = sumaPrestamos; }
