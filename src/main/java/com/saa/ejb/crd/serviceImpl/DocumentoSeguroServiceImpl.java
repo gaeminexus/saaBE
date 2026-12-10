@@ -1268,9 +1268,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
     // ========================================================================
 
     @Override
-    public NovedadesSeguro novedades(Long idFactura, LocalDate desde, LocalDate hasta) throws Throwable {
+    public NovedadesSeguro novedades(Long idFactura, LocalDate desde, LocalDate hasta, Boolean incluirPlazoVencido) throws Throwable {
         System.out.println("DocumentoSeguroServiceImpl.novedades - idFactura: " + idFactura
-            + " - desde: " + desde + " - hasta: " + hasta);
+            + " - desde: " + desde + " - hasta: " + hasta + " - incluirPlazoVencido: " + incluirPlazoVencido);
         if (desde == null || hasta == null) {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": desde y hasta son obligatorias");
         }
@@ -1306,8 +1306,12 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             idsYaIncluidos.add(p.getPrestamo().getCodigo());
         }
 
-        List<ItemCandidato> elegiblesHoy = calcularCandidatos(factura.getTipoSeguro(), LocalDate.now(), politicaDe(factura));
+        // S25: la bandera de la solicitud (si viene) sobreescribe la política guardada de la factura; null = la de la factura, y si esa es null la de antes por tipo.
+        Boolean politica = incluirPlazoVencido != null ? incluirPlazoVencido : politicaDe(factura);
+        boolean plazoVencidoEfectivo = incluyePlazoVencido(factura.getTipoSeguro(), politica);
+        List<ItemCandidato> elegiblesHoy = calcularCandidatos(factura.getTipoSeguro(), LocalDate.now(), politica);
         NovedadesSeguro resultado = new NovedadesSeguro();
+        resultado.setIncluirPlazoVencido(plazoVencidoEfectivo);
         for (ItemCandidato item : elegiblesHoy) {
             if (!idsYaIncluidos.contains(item.prestamo.getCodigo())) {
                 resultado.getInclusiones().add(toCandidatoDTO(item));
@@ -1417,8 +1421,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
 
         // Si el listado incluyó el plazo vencido (S17; incendio siempre lo incluyó, DISENO-SEGURO-INCENDIO-PLAZO-VENCIDO.md),
         // una declaración de plazo vencido no excluye. Si no lo incluyó, sí.
-        boolean esIncendio = incluyePlazoVencido(factura.getTipoSeguro(), politicaDe(factura));
-        List<DeclaracionPlazoVencido> declaraciones = esIncendio ? new ArrayList<>() : declaracionPlazoVencidoDaoService
+        List<DeclaracionPlazoVencido> declaraciones = plazoVencidoEfectivo ? new ArrayList<>() : declaracionPlazoVencidoDaoService
             .selectVivasByPrestamosYRango(idsFamiliaPrestamosList, desdeHora, hastaHora);
         for (DeclaracionPlazoVencido declaracion : declaraciones) {
             ExclusionSeguro ex = new ExclusionSeguro();
@@ -1459,7 +1462,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
 
     @Override
     public com.saa.ejb.crd.service.dto.ResultadoMarcarExcel marcarDesdeExcel(Long idFactura, String tipo, java.io.InputStream archivo,
-            LocalDate desde, LocalDate hasta) throws Throwable {
+            LocalDate desde, LocalDate hasta, Boolean incluirPlazoVencido) throws Throwable {
         System.out.println("DocumentoSeguroServiceImpl.marcarDesdeExcel - idFactura: " + idFactura + " - tipo: " + tipo);
         String t = tipo == null ? "" : tipo.trim().toUpperCase();
         if (!t.equals("INCLUSION") && !t.equals("EXCLUSION")) {
@@ -1471,7 +1474,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         DocumentoSeguro factura = buscarDocumento(idFactura);
         LocalDate d = desde != null ? desde : (factura.getFechaCorte() != null ? factura.getFechaCorte().plusDays(1) : LocalDate.now());
         LocalDate h = hasta != null ? hasta : LocalDate.now();
-        NovedadesSeguro novedades = novedades(idFactura, d, h);
+        NovedadesSeguro novedades = novedades(idFactura, d, h, incluirPlazoVencido);
 
         // Candidatos: [id, número de préstamo, cédula normalizada], sin repetir préstamo.
         Map<Long, String[]> candidatos = new java.util.LinkedHashMap<>();
@@ -1622,9 +1625,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
     }
 
     @Override
-    public byte[] excelBajas(Long idFactura, LocalDate desde, LocalDate hasta) throws Throwable {
+    public byte[] excelBajas(Long idFactura, LocalDate desde, LocalDate hasta, Boolean incluirPlazoVencido) throws Throwable {
         System.out.println("DocumentoSeguroServiceImpl.excelBajas - idFactura: " + idFactura + " - desde: " + desde + " - hasta: " + hasta);
-        NovedadesSeguro novedades = novedades(idFactura, desde, hasta);
+        NovedadesSeguro novedades = novedades(idFactura, desde, hasta, incluirPlazoVencido);
         DocumentoSeguro factura = buscarDocumento(idFactura);
         // Las bajas pendientes: los cancelados (de los dos grupos) y las precancelaciones de las exclusiones que todavía no salieron en una NC.
         // Los abonos a capital NO van aquí (el usuario pidió los cancelados): para agregarlos, sumar acá las exclusiones ABONO_CAPITAL.
@@ -1873,7 +1876,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         nota.setPadre(factura);
         nota.setEstado(EstadoDocumentoSeguro.DOCUMENTO_REGISTRADO);
         nota.setFechaCorte(factura.getFechaCorte());
-        nota.setIncluirPlazoVencido(factura.getIncluirPlazoVencido());
+        // S25: la solicitud puede traer su propia bandera de plazo vencido (para una inclusión); null = la política de la factura.
+        nota.setIncluirPlazoVencido(solicitud.getIncluirPlazoVencido() != null
+            ? (solicitud.getIncluirPlazoVencido().booleanValue() ? 1L : 0L) : factura.getIncluirPlazoVencido());
         nota.setAseguradora(solicitud.getAseguradora());
         nota.setRuc(solicitud.getRuc());
         nota.setNumeroPoliza(solicitud.getNumeroPoliza());

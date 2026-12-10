@@ -227,6 +227,7 @@ Cuerpo: `{ "usuario": "x", "motivo": "..." }`. El motivo es obligatorio.
 ## 7. Novedades — inclusiones (ND) y exclusiones (NC)
 
 ### `GET /posg/{idFactura}/novedades?desde=&hasta=`
+**`incluirPlazoVencido` (Boolean, opcional, S25)** — en este endpoint, en `/novedades/excel`, `/novedades/bajas/excel` y `POST /novedades/marcar-excel`: `null` = la política guardada de la factura (`POSGINPV`; si es nula, la de antes por tipo: incendio sí, los demás no); `true`/`false` la sobreescribe SOLO para calcular los candidatos de inclusión y las exclusiones PLAZO_VENCIDO (con plazo vencido incluido, una declaración de plazo vencido no excluye). La respuesta trae `incluirPlazoVencido` (Boolean) con el valor efectivo usado, para que el FE ponga el check en el valor real. Los préstamos de plazo vencido solo entran si además les queda al menos una cuota no pagada con vencimiento posterior a hoy (S15).
 Contra una factura en estado 3 o 4, del mismo tipo:
 - **inclusiones:** elegibles hoy que **no** están en la factura ni en ninguna ND viva de ella.
 - **exclusiones:** préstamos de la factura o sus ND que, en el rango, se **precancelaron**, tuvieron un
@@ -265,6 +266,7 @@ Compara contra los candidatos de las novedades **de esa factura**: `INCLUSION` =
 
 - Crea un `POSG` con la clase indicada, `padre = idFactura`, la **vigencia de la factura** y estado 2,
   más sus `PSPR` (novedad 2 si es ND, 3 si es NC).
+- `incluirPlazoVencido` (Boolean, opcional, S25) en el cuerpo: la política de plazo vencido de una inclusión; `null` = la de la factura. Queda guardada en la nota. `registrarNota` no valida que los préstamos sean candidatos de las novedades: acepta cualquiera (también los de plazo vencido).
 - **409** `PRESTAMO_YA_EN_NOTA_CREDITO` (S22) si es NC (clase 3) y algún préstamo ya salió en otra NC no anulada de la factura; el mensaje lista los préstamos y la nota. Una NC anulada libera los préstamos.
 - **409** `HAY_PRESTAMOS_SIN_SUMA_ASEGURADA` (NUEVO 2026-10-12, S16.9) si es ND (clase 2) de tipo 2 o 3 y
   algún préstamo no tiene suma asegurada. Antes se grababa con base 0. La NC no cambia.

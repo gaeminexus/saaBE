@@ -16,6 +16,11 @@ public class SolicitudNotaSeguro {
     private String claveAcceso;
     private LocalDate fechaEmision;
     private Double valorTotal;
+    /** S25: política de plazo vencido de una inclusión; null = la de la factura. */
+    private Boolean incluirPlazoVencido;
+
+    public Boolean getIncluirPlazoVencido() { return incluirPlazoVencido; }
+    public void setIncluirPlazoVencido(Boolean incluirPlazoVencido) { this.incluirPlazoVencido = incluirPlazoVencido; }
 
     public Long getClase() { return clase; }
     public void setClase(Long clase) { this.clase = clase; }
