@@ -181,3 +181,15 @@ Armado por omen-saa-1-arb a pedido del líder.
 - **De dónde sale:** saaFE rama `ear/prod-1208l` (`4b1684a` = saaFE de prod-1208k `0e955a1` + cherry-pick de `fec5752`); saaBE igual a prod-1208k. **No** trae lo que main recibió después de prod-1208k (anticipos por finiquito de RRHH, equipo 2).
 - **Qué trae:** «Proceso de Mayorización» muestra solo los detalles activos del rubro 49; con el script `cnt/sql/463` (ya corrido) desaparecen MAYORIZACION CIERRE y DESMAYORIZACION CIERRE.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1208k.
+
+---
+
+# prod-1209 (2026-12-09, encima de prod-1208l)
+
+Armado por omen-saa-2-arb a pedido del líder, para cargar la factura de desgravamen de agosto.
+
+- `F:\ears\asoprep\prod-1209\SaaEAR.ear`, SHA-256 `6d5fbc8e0fab5af5bd41b9888cd82e30c76c3abdc8c6677c135d4033eba4f435`. Zip (EAR + LEEME + script e2-142) partido en `prod-1209\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209` (`7b7db664` = prod-1208k/l `005e8c9a` + cherry-pick de `4d669f36`, `b5d8f714`, `7fafafa6`); saaFE `f1849fc` (origin/main = prod-1208l + `8819565`, `1d047a4`, `f1849fc`). **No** trae lo que omen-saa-1 fusionó en main el 2026-12-09 (pasos 14/15 del cierre de cartera, acuerdo de condonación, control devengo-libro; scripts 464/465).
+- **Qué trae:** listado de seguros cuenta solo lo concedido hasta la fecha de corte y check «Incluir plazo vencido» (S17, `crd/DISENO-POLIZAS-SEGURO-PRESTAMOS.md`); el finiquito cierra sin asiento los anticipos que descontó y «Cerrar por finiquito» en anticipos; filtro de fecha de la Consulta de Préstamos.
+- **Script ANTES del EAR:** `crd/sql/e2-142-posg-incluir-plazo-vencido.sql` (CRD.POSG.POSGINPV). Vuelta atrás: prod-1208l.
+- **No verificado:** sin prueba contra la base, en WildFly ni en navegador. Verificado en el EAR: el FE trae el check y el BE mapea POSGINPV.
