@@ -241,3 +241,15 @@ Armado por omen-saa-2-arb a pedido del líder, antes de distribuir la factura de
 - **Qué trae:** S21 — incendio/prendario reparten en partes iguales por cuota (centavos a la última), vigencia de 12 meses, NC de incendio por suma asegurada entre préstamos y partes iguales dentro.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209d.
 - **No verificado:** sin prueba contra la base.
+
+---
+
+# prod-1209f (2026-12-09, encima de prod-1209e)
+
+Armado por omen-saa-2-arb a pedido del líder: la factura de incendio salía «No cuadra» (cuotas 8,60 de más).
+
+- `F:\ears\asoprep\prod-1209f\SaaEAR.ear`, SHA-256 `f2ae6986599445affb9f5279d8d8c6da196b2722f69fedbe33195b56fad6be21`. Zip (EAR + LEEME) partido en `prod-1209f\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209f` (`c42582e6` = prod-1209e `2b343656` + cherry-pick de `9e35bed4`); saaFE `ear/prod-1209f` = origin/main `341c740`.
+- **Qué trae:** S18b — lo ya pagado de una cuota parcial cuenta como cobrado y la parte nueva se suma encima (la distribución cuadra por construcción); `motivoNoCuadra` en la vista previa y en la confirmación.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209e.
+- **No verificado:** sin prueba contra la base.
