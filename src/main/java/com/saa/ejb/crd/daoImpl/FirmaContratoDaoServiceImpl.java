@@ -48,4 +48,18 @@ public class FirmaContratoDaoServiceImpl extends EntityDaoImpl<FirmaContrato> im
             Long.valueOf(EstadoFirmaContrato.PENDIENTE_ENVIO), Long.valueOf(EstadoFirmaContrato.ENVIADO)));
         return query.getResultList();
     }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public FirmaContrato selectByIdExterno(String idExterno) throws Throwable {
+        System.out.println("Ingresa al metodo selectByIdExterno de FirmaContrato");
+        if (idExterno == null || idExterno.trim().isEmpty()) {
+            return null;
+        }
+        Query query = em.createQuery(" select f from FirmaContrato f where f.idExterno = :idExterno order by f.codigo desc");
+        query.setParameter("idExterno", idExterno.trim());
+        query.setMaxResults(1);
+        List<FirmaContrato> lista = query.getResultList();
+        return lista.isEmpty() ? null : lista.get(0);
+    }
 }

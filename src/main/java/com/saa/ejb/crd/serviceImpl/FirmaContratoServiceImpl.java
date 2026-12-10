@@ -292,6 +292,32 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
     public ResultadoOperacionFirma actualizarEstado(Long idFirma, String usuario) throws Throwable {
         System.out.println("actualizarEstado - FirmaContrato - idFirma: " + idFirma);
         usuario = usuarioValidacionService.validar(usuario);
+        return actualizarEstadoInterno(idFirma, usuario);
+    }
+
+    /** Usuario de auditoría del webhook (no es un usuario del sistema: el aviso no trae sesión, por eso no pasa por la validación de usuario). */
+    static final String USUARIO_WEBHOOK = "WEBHOOK-SECURITYDATA";
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public com.saa.ejb.crd.service.dto.ResultadoWebhookFirma procesarWebhook(String processId) throws Throwable {
+        FirmaContrato firma = firmaContratoDaoService.selectByIdExterno(processId);
+        if (firma == null) {
+            return new com.saa.ejb.crd.service.dto.ResultadoWebhookFirma(false, false, "processId desconocido");
+        }
+        long estado = firma.getEstado() != null ? firma.getEstado().longValue() : -1L;
+        if (estado == EstadoFirmaContrato.FIRMADO) {
+            return new com.saa.ejb.crd.service.dto.ResultadoWebhookFirma(false, false, "el trámite ya está firmado");
+        }
+        if (estado != EstadoFirmaContrato.ENVIADO) {
+            return new com.saa.ejb.crd.service.dto.ResultadoWebhookFirma(false, false, "el trámite está en estado " + estado + ": sin acción");
+        }
+        // El camino de «actualizar»: pregunta al proveedor (no se confía en el aviso); maneja completado, rechazado, vencido y anulado.
+        ResultadoOperacionFirma r = actualizarEstadoInterno(firma.getCodigo(), USUARIO_WEBHOOK);
+        return new com.saa.ejb.crd.service.dto.ResultadoWebhookFirma(r.isExito(), !r.isExito(), r.isExito() ? r.getMensaje() : r.getMensaje());
+    }
+
+    private ResultadoOperacionFirma actualizarEstadoInterno(Long idFirma, String usuario) throws Throwable {
         FirmaContrato firma = cargar(idFirma);
         List<FirmanteContrato> firmantes = firmanteContratoDaoService.selectByFirma(idFirma);
 

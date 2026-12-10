@@ -60,6 +60,13 @@ public interface FirmaContratoService extends EntityService<FirmaContrato> {
      */
     ResultadoOperacionFirma cargarFirmadoManual(Long idContrato, String usuario, byte[] pdf) throws Throwable;
 
+    /**
+     * Webhook de Security Data (trámite completado). NO confía en el aviso: busca el trámite por processId y, si está ENVIADO, corre el mismo camino de
+     * «actualizar» (consulta el estado al proveedor, baja el firmado, lo guarda y activa al partícipe). Usuario de auditoría WEBHOOK-SECURITYDATA.
+     * Trámite desconocido, ya firmado o sin acción: procesado=false sin error. Falla del proveedor o de la base: errorInterno=true.
+     */
+    com.saa.ejb.crd.service.dto.ResultadoWebhookFirma procesarWebhook(String processId) throws Throwable;
+
     /** Historial de trámites de un contrato (el más reciente primero) con sus firmantes. */
     List<TramiteFirma> consultarPorContrato(Long idContrato) throws Throwable;
 }

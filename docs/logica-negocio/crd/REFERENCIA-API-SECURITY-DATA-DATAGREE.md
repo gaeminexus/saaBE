@@ -50,8 +50,8 @@ correo), `showPdf`, `methodNotification` (`ENVIO_OTPN_CORREO`, `ENVIO_OTPN_WSS`,
   (`TP_SIGNER_EMBEDDED`, §3) firma **automáticamente al final**, sin notificación.
 - Seguimiento: `GET /taskDetail/{processId}` (estado, firmantes con evidencias Enviado/Leído/Pre-Firmado/Firmado/
   Rechazado, `rejectionReason`; `pdfId` **solo** en `SC_ESTADO_CONTRATO_COMPLETADO`) → `POST /base64?pdfId=` → PDF
-  firmado. Webhook opcional (lo registra Security Data con nuestro endpoint; el servidor está dentro de ASOPREP, así
-  que por ahora consulta, no webhook).
+  firmado. Webhook: Security Data lo llama (POST, BEARER_TOKEN) a `/SaaBE/rest/frcn/webhook/securitydata` cuando el trámite queda COMPLETADO;
+  el SAA no confía en el aviso: consulta `taskDetail` y baja el firmado por este mismo flujo. Ver `API-FIRMA-ELECTRONICA-CONTRATO.md` «Webhook de Security Data». «Actualizar estado» queda de respaldo.
 - `GET /cancelTask/{processId}` (solo en PROCESO), `POST /reactivateTask/{processId}` (CADUCADO o RECHAZADO_BIOMETRIX,
   con `motivo`), `GET /traceabilityCertificate/{processId}` (certificado de trazabilidad en base64, solo COMPLETADO).
 

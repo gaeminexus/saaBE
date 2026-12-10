@@ -26,4 +26,7 @@ public interface FirmaContratoDaoService extends EntityDao<FirmaContrato> {
      * @throws Throwable : Excepcion
      */
     List<FirmaContrato> selectVivosByContrato(Long idContrato) throws Throwable;
+
+    /** El trámite cuyo id en el proveedor (FRCNIDEX = processId TASK-…) es el dado; null si no hay. Si hubiera varios, el más reciente. */
+    FirmaContrato selectByIdExterno(String idExterno) throws Throwable;
 }

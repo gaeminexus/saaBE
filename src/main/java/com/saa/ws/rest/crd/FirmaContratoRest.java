@@ -1,16 +1,21 @@
 package com.saa.ws.rest.crd;
 
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.saa.basico.util.IncomeException;
 import com.saa.basico.util.UsuarioInvalidoException;
 import com.saa.ejb.crd.dao.FirmaContratoDaoService;
 import com.saa.ejb.crd.service.FirmaContratoService;
 import com.saa.ejb.crd.service.dto.ArchivoFirma;
 import com.saa.ejb.crd.service.dto.ResultadoOperacionFirma;
+import com.saa.ejb.crd.service.dto.ResultadoWebhookFirma;
 import com.saa.ejb.crd.service.dto.SolicitudEnvioFirma;
 import com.saa.ejb.crd.service.dto.TramiteFirma;
 import com.saa.model.crd.FirmaContrato;
@@ -20,6 +25,7 @@ import jakarta.ejb.EJB;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.FormParam;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -34,6 +40,9 @@ import jakarta.ws.rs.core.Response;
  */
 @Path("frcn")
 public class FirmaContratoRest {
+
+    private static final String PROPIEDAD_WEBHOOK_TOKEN = "saa.firma.securitydata.webhookToken";
+    private static final ObjectMapper WEBHOOK_JSON = new ObjectMapper();
 
     @EJB
     private FirmaContratoDaoService firmaContratoDaoService;
@@ -160,6 +169,59 @@ public class FirmaContratoRest {
         } catch (Throwable e) {
             return respuestaError(e);
         }
+    }
+
+    /**
+     * POST /rest/frcn/webhook/securitydata — aviso de Security Data cuando un trámite llega a SC_ESTADO_CONTRATO_COMPLETADO. Autenticación BEARER_TOKEN fijo
+     * (propiedad de sistema saa.firma.securitydata.webhookToken; sin ella 503). El cuerpo se lee como árbol (acepta la variante con «body»). NO se confía
+     * en el aviso: el servicio le pregunta al proveedor. Responde 200 {procesado, motivo}; 500 solo si falló confirmar con el proveedor (para que reintenten).
+     * Nunca se loguea el token ni el cuerpo: solo processId, status y cantidad de PDFs.
+     */
+    @POST
+    @Path("/webhook/securitydata")
+    @Consumes(MediaType.WILDCARD)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response webhookSecurityData(@HeaderParam("Authorization") String autorizacion, String cuerpo) {
+        String configurado = System.getProperty(PROPIEDAD_WEBHOOK_TOKEN);
+        if (configurado == null || configurado.isEmpty()) {
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE).entity(mapa(false, "webhook deshabilitado: falta configurar el token")).type(MediaType.APPLICATION_JSON).build();
+        }
+        String recibido = autorizacion != null && autorizacion.regionMatches(true, 0, "Bearer ", 0, 7) ? autorizacion.substring(7).trim() : null;
+        if (recibido == null || recibido.isEmpty() || !MessageDigest.isEqual(configurado.getBytes(StandardCharsets.UTF_8), recibido.getBytes(StandardCharsets.UTF_8))) {
+            return Response.status(Response.Status.UNAUTHORIZED).entity(mapa(false, "No autorizado")).type(MediaType.APPLICATION_JSON).build();
+        }
+        try {
+            JsonNode json = cuerpo == null || cuerpo.trim().isEmpty() ? null : WEBHOOK_JSON.readTree(cuerpo);
+            if (json != null && json.has("body")) { // variante «N8N»: el mismo objeto dentro de «body» (objeto o texto JSON)
+                JsonNode interno = json.get("body");
+                json = interno.isTextual() ? WEBHOOK_JSON.readTree(interno.asText()) : interno;
+            }
+            String processId = json != null && json.hasNonNull("processId") ? json.get("processId").asText() : null;
+            String status = json != null && json.hasNonNull("status") ? json.get("status").asText() : null;
+            int pdfs = json != null && json.has("detailPdfs") && json.get("detailPdfs").isArray() ? json.get("detailPdfs").size() : 0;
+            System.out.println("WEBHOOK SecurityData - processId: " + processId + " - status: " + status + " - pdfs: " + pdfs);
+            if (processId == null || processId.trim().isEmpty()) {
+                return Response.status(Response.Status.OK).entity(mapa(false, "sin processId")).type(MediaType.APPLICATION_JSON).build();
+            }
+            ResultadoWebhookFirma r = firmaContratoService.procesarWebhook(processId.trim());
+            if (r.isErrorInterno()) {
+                return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(mapa(false, r.getMotivo())).type(MediaType.APPLICATION_JSON).build();
+            }
+            if (!r.isProcesado()) {
+                System.out.println("WEBHOOK SecurityData sin acción - processId: " + processId + " - " + r.getMotivo());
+            }
+            return Response.status(Response.Status.OK).entity(mapa(r.isProcesado(), r.getMotivo())).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            System.err.println("WEBHOOK SecurityData - error interno: " + e.getClass().getSimpleName());
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(mapa(false, "error interno")).type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    private static Map<String, Object> mapa(boolean procesado, String motivo) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("procesado", procesado);
+        m.put("motivo", motivo);
+        return m;
     }
 
     /**
