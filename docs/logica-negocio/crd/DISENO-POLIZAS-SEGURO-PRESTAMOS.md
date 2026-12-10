@@ -376,3 +376,16 @@ dejaron un evento de precancelación.
 - **Base:** la del PSPR si está en la familia; si no, saldo insoluto al corte (S19) en desgravamen y suma asegurada en incendio y prendario.
 - **`montoAbonado`** en las exclusiones: el broker necesita cuánto bajó el saldo para calcular la nota de crédito.
 - La nota de crédito acepta préstamos fuera de la familia: sin cuotas pendientes no reduce nada y se informa como no aplicable.
+
+## 12. S21 — 2026-12-09: incendio y prendario reparten en partes iguales por cuota, y la vigencia cuenta 12 meses
+
+**Partes iguales (decisión del usuario).** La suma asegurada no baja mes a mes: en incendio y prendario cada cuota pendiente del préstamo lleva el mismo valor (`asignado / n`), no uno proporcional a `DTPRSICP`. Desgravamen sigue por `DTPRSICP` (S2).
+- Una cuota pendiente con `DTPRSICP` nulo o ≤ 0 recibe su parte igual (en desgravamen sigue como `sinPeso`).
+- Centavos: cada cuota lleva el valor redondeado a 2 decimales y la **última** pendiente (vencimiento más tardío de la vigencia) lleva `asignado − suma de las demás`. Ejemplo con resto: 100,00 / 3 → 33,33 / 33,33 / 33,34.
+- Piso parcial: una cuota PARCIAL no baja de lo ya pagado y no se toca; lo que sobra se reparte en partes iguales entre las demás y los centavos van a la última de esas. Si la última de la vigencia es la que quedó en el piso, el ajuste va a la última no fija.
+- El reparto ENTRE préstamos (parte, asignado) sigue con el redondeo de siempre.
+- NC de incendio y prendario: también partes iguales entre las cuotas pendientes, con el piso de siempre (0 y lo ya pagado) y los centavos en la última cuota que pueda bajarse. El reparto es de un solo nivel: cada cuota pesa 1, sea de uno u otro préstamo de la nota.
+- Caso real: préstamo 66905 de la factura de incendio, asignado 247,64 y 9 pendientes; la cuota 96 es PARCIAL con 99,72 ya pagado. Antes: 99,72 y 18,63 / 18,59 / … / 18,35. Ahora: 99,72 y 8 × 18,49 (147,92 / 8 exacto, sin centavos).
+
+**Meses de la vigencia.** `mesesEntre` contaba meses calendario inclusive y del 01/08/2026 al 01/08/2027 daba 13. Ahora `ChronoUnit.MONTHS.between(inicio, fin + 1 día)`, mínimo 1: 01/08/2026–01/08/2027 → 12 y 01/08/2026–31/07/2027 → 12. Solo lo usa `calcularDistribucionAditiva` (peso del préstamo = base × meses cubiertos / meses de la vigencia); el divisor es común a todos los préstamos, así que no cambia el reparto, solo el peso que se muestra.
+
