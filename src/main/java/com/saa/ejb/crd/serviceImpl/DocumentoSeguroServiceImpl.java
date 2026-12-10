@@ -1113,35 +1113,22 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
 
         double totalAAplicar = nvl(doc.getValorTotal());
         double totalAplicado = 0.0;
-        // S21: en partes iguales cada cuota baja total/N redondeado; el resto de centavos va a la última cuota (vencimiento más tardío) que pueda absorberlo.
-        double resto = 0.0;
-        ItemReduccionCuota ultimaQuePuede = null;
-        if (partesIguales && sumaSICPTotal > 0.0) {
-            double parteIgual = redondear(totalAAplicar / sumaSICPTotal);
-            resto = redondear(totalAAplicar - parteIgual * sumaSICPTotal);
-            if (Math.abs(resto) > 0.0) {
-                for (ItemReduccionPrestamo ip : itemsPrestamo) {
-                    for (ItemReduccionCuota ic : ip.cuotas) {
-                        double maxReducible = Math.max(0.0, redondear(ic.anterior - ic.piso));
-                        if (parteIgual + resto >= 0.0 && parteIgual + resto <= maxReducible + TOLERANCIA
-                                && (ultimaQuePuede == null || venceDespues(ic.cuota, ultimaQuePuede.cuota))) {
-                            ultimaQuePuede = ic;
-                        }
-                    }
+        if (partesIguales) {
+            reducirNCPorSumaAsegurada(itemsPrestamo, totalAAplicar);
+        } else {
+            for (ItemReduccionPrestamo ip : itemsPrestamo) {
+                for (ItemReduccionCuota ic : ip.cuotas) {
+                    double rawReduccion = sumaSICPTotal > 0.0
+                        ? totalAAplicar * ic.peso / sumaSICPTotal : 0.0;
+                    double maxReducible = Math.max(0.0, redondear(ic.anterior - ic.piso));
+                    ic.aplicado = redondear(Math.min(rawReduccion, maxReducible));
+                    ic.nuevo = redondear(ic.anterior - ic.aplicado);
                 }
             }
         }
         for (ItemReduccionPrestamo ip : itemsPrestamo) {
             double aplicadoPrestamo = 0.0;
             for (ItemReduccionCuota ic : ip.cuotas) {
-                double rawReduccion = sumaSICPTotal > 0.0
-                    ? totalAAplicar * ic.peso / sumaSICPTotal : 0.0;
-                if (partesIguales) {
-                    rawReduccion = redondear(totalAAplicar / sumaSICPTotal) + (ic == ultimaQuePuede ? resto : 0.0);
-                }
-                double maxReducible = Math.max(0.0, redondear(ic.anterior - ic.piso));
-                ic.aplicado = redondear(Math.min(rawReduccion, maxReducible));
-                ic.nuevo = redondear(ic.anterior - ic.aplicado);
                 aplicadoPrestamo += ic.aplicado;
             }
             ip.aplicado = redondear(aplicadoPrestamo);
@@ -1158,6 +1145,72 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         resultado.totalAplicado = totalAplicado;
         resultado.noAplicado = redondear(totalAAplicar - totalAplicado);
         return resultado;
+    }
+
+    /**
+     * S21: NC de incendio y prendario, en DOS niveles como la factura. Entre préstamos, por suma asegurada (la base del PSPR de la nota; si es 0 o nula, la suma asegurada
+     * actual del préstamo; si ningún préstamo tiene, pesan igual). Dentro de cada préstamo, en partes iguales entre sus cuotas reducibles, con el piso de siempre (0 y lo ya
+     * pagado); los centavos van a la última cuota reducible del préstamo, para que cada uno cuadre por su lado. Lo que un préstamo no puede absorber no se pasa a otro: se informa.
+     */
+    private void reducirNCPorSumaAsegurada(List<ItemReduccionPrestamo> itemsPrestamo, double total) {
+        List<ItemReduccionPrestamo> conCuotas = new ArrayList<>();
+        for (ItemReduccionPrestamo ip : itemsPrestamo) {
+            if (!ip.cuotas.isEmpty()) {
+                conCuotas.add(ip);
+            }
+        }
+        if (conCuotas.isEmpty() || total <= 0.0) {
+            for (ItemReduccionPrestamo ip : itemsPrestamo) {
+                for (ItemReduccionCuota ic : ip.cuotas) {
+                    ic.aplicado = 0.0;
+                    ic.nuevo = redondear(ic.anterior);
+                }
+            }
+            return;
+        }
+        double[] pesos = new double[conCuotas.size()];
+        double sumaPesos = 0.0;
+        for (int i = 0; i < pesos.length; i++) {
+            PrestamoSeguro ps = conCuotas.get(i).prestamoSeguro;
+            double w = nvl(ps.getBase());
+            if (w <= 0.0) {
+                w = nvl(ps.getPrestamo().getValorAsegurado());
+            }
+            pesos[i] = Math.max(0.0, w);
+            sumaPesos += pesos[i];
+        }
+        if (sumaPesos <= 0.0) {
+            for (int i = 0; i < pesos.length; i++) {
+                pesos[i] = 1.0;
+            }
+            sumaPesos = pesos.length;
+        }
+        double[] raw = new double[pesos.length];
+        for (int i = 0; i < pesos.length; i++) {
+            raw[i] = total * pesos[i] / sumaPesos;
+        }
+        double[] porPrestamo = redondearConSobranteAlMayor(raw, total);
+        for (int i = 0; i < conCuotas.size(); i++) {
+            List<ItemReduccionCuota> cuotas = conCuotas.get(i).cuotas;
+            int n = cuotas.size();
+            double parte = redondear(porPrestamo[i] / n);
+            double resto = redondear(porPrestamo[i] - parte * n);
+            // La última cuota (vencimiento más tardío) que pueda absorber el resto de centavos.
+            ItemReduccionCuota ultima = null;
+            for (ItemReduccionCuota ic : cuotas) {
+                double max = Math.max(0.0, redondear(ic.anterior - ic.piso));
+                double conResto = parte + resto;
+                if (conResto >= 0.0 && conResto <= max + TOLERANCIA && (ultima == null || venceDespues(ic.cuota, ultima.cuota))) {
+                    ultima = ic;
+                }
+            }
+            for (ItemReduccionCuota ic : cuotas) {
+                double max = Math.max(0.0, redondear(ic.anterior - ic.piso));
+                double raw1 = parte + (ic == ultima ? resto : 0.0);
+                ic.aplicado = redondear(Math.min(raw1, max));
+                ic.nuevo = redondear(ic.anterior - ic.aplicado);
+            }
+        }
     }
 
     // ========================================================================

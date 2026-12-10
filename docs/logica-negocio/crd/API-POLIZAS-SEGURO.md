@@ -255,7 +255,7 @@ Contra una factura en estado 3 o 4, del mismo tipo:
 - **ND, al distribuir:** como el §5, entre los préstamos incluidos, con sus cuotas desde la emisión de
   la ND hasta el fin de la vigencia.
 - **NC, al distribuir:** **resta** el valor entre las cuotas **que todavía existan** de esos
-  préstamos, dentro de la vigencia, en proporción a su `DTPRSICP` (incendio y prendario, S21: en partes iguales entre las cuotas, con los centavos en la última cuota que pueda absorberlos). El seguro de una cuota no baja de 0
+  préstamos, dentro de la vigencia, en proporción a su `DTPRSICP` (incendio y prendario, S21: en dos niveles como la factura: entre préstamos por la suma asegurada —la base del PSPR de la nota, o la suma asegurada actual si es 0— y dentro de cada préstamo en partes iguales entre sus cuotas, con los centavos en la última cuota reducible de cada préstamo). El seguro de una cuota no baja de 0
   ni de lo ya pagado. Lo que no se puede aplicar (el préstamo precancelado ya no tiene cuotas) **se
   informa**, no es error: la invariante de la NC es Σ aplicado ≤ total.
 
