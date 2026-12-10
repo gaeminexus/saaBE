@@ -248,12 +248,20 @@ Contra una factura en estado 3 o 4, del mismo tipo:
   - **`notaCredito`** (String, S22; también en `exclusiones[]`): el número de documento de la nota de crédito **viva** (no anulada) más reciente de la familia en la que el préstamo ya tiene PSPR; `null` si
     no ha salido en ninguna (el número interno si la nota todavía no tiene número de documento).
 
+### `POST /posg/{idFactura}/novedades/marcar-excel?tipo=INCLUSION|EXCLUSION&desde=&hasta=` (S23)
+`multipart/form-data`, campo `archivo` (.xlsx). Lee la **primera hoja**; busca en el encabezado (fila 1, sin importar mayúsculas, tildes ni separadores) una columna de **número de préstamo** («Número de préstamo», «Numero», «Prestamo») y/o de **cédula** («Nro_Cedula», «Cédula», «Cedula»). Prefiere el número de préstamo; si no hay esa columna, la cédula normalizada (solo letras y números, mayúsculas) y, si tiene 9 dígitos, prueba también con un cero a la izquierda (el Excel del broker la trae sin él).
+Compara contra los candidatos de las novedades **de esa factura**: `INCLUSION` = inclusiones; `EXCLUSION` = exclusiones + cancelados sin nota de crédito. `desde`/`hasta` son opcionales: sin rango, desde el día siguiente al corte de la factura hasta hoy.
+`{ "idsPrestamo": [...], "noEncontrados": [{ "fila": 5, "valor": "..." }], "ambiguos": [{ "fila": 7, "valor": "...", "idsPrestamo": [...] }] }`. **Ambiguo** = una cédula con más de un préstamo candidato: se marcan todos y se reportan. `fila` es la fila del Excel (1 = encabezado). Sin columna reconocible: 400 `PARAMETRO_INVALIDO`.
+
 ### `POST /posg/{idFactura}/nota`
 ```json
 { "clase": 2, "prestamos": [4567, 4568], "usuario": "x",
   "aseguradora": "...", "ruc": "...", "numeroPoliza": "...", "numeroDocumento": "...", "claveAcceso": "...",
   "fechaEmision": "...", "valorTotal": 120.50 }
 ```
+
+**Clase del documento (S23):** `clase` acepta **1 (FACTURA de inclusión)**, 2 (NOTA_DEBITO) y 3 (NOTA_CREDITO). La factura de inclusión es un documento HIJO de la factura principal (`idPadre` = la principal) y se comporta como la ND: inclusiones, reparto aditivo desde su emisión, familia, «ya incluidos», clave de acceso y anular. **Factura principal** = `idPadre` nulo; la factura de inclusión trae `clase = 1` con `idPadre` (el DTO ya lo expone como `idPadre`). Una factura de inclusión **no tiene** listado ni novedades propias: `GET /novedades` sobre ella da 409 `FACTURA_INVALIDA`; la principal la cuenta en su familia.
+
 - Crea un `POSG` con la clase indicada, `padre = idFactura`, la **vigencia de la factura** y estado 2,
   más sus `PSPR` (novedad 2 si es ND, 3 si es NC).
 - **409** `PRESTAMO_YA_EN_NOTA_CREDITO` (S22) si es NC (clase 3) y algún préstamo ya salió en otra NC no anulada de la factura; el mensaje lista los préstamos y la nota. Una NC anulada libera los préstamos.

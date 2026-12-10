@@ -676,7 +676,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                 + " no tiene ningún préstamo");
         }
 
-        boolean esNotaDebito = doc.getClase() != null && doc.getClase() == ClaseDocumentoSeguro.NOTA_DEBITO;
+        // S23: una factura de inclusión (clase FACTURA con padre) se comporta como la ND: cubre la vigencia restante desde su emisión.
+        boolean esNotaDebito = esDocumentoDeInclusion(doc);
         // La ND cubre la vigencia RESTANTE: desde su propia emisión hasta el fin de la vigencia
         // de la factura (contrato §7); la factura cubre su vigencia completa.
         LocalDate inicio = esNotaDebito ? doc.getFechaEmision() : doc.getFechaInicio();
@@ -1194,7 +1195,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         if (doc.getEstado() != null && doc.getEstado() == EstadoDocumentoSeguro.ANULADO) {
             throw new IncomeException(ERR_ESTADO_INVALIDO + ": el documento " + id + " ya está anulado");
         }
-        if (doc.getClase() != null && doc.getClase() == ClaseDocumentoSeguro.FACTURA) {
+        if (esFacturaPrincipal(doc)) {
             List<DocumentoSeguro> notas = documentoSeguroDaoService.selectNotasByPadre(id);
             List<String> vivas = new ArrayList<>();
             for (DocumentoSeguro nota : notas) {
@@ -1274,8 +1275,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": desde y hasta son obligatorias");
         }
         DocumentoSeguro factura = buscarDocumento(idFactura);
-        if (factura.getClase() == null || factura.getClase() != ClaseDocumentoSeguro.FACTURA) {
-            throw new IncomeException(ERR_FACTURA_INVALIDA + ": el documento " + idFactura + " no es una factura");
+        if (!esFacturaPrincipal(factura)) {
+            throw new IncomeException(ERR_FACTURA_INVALIDA + ": el documento " + idFactura + " no es una factura principal"
+                + " (una factura de inclusión no tiene novedades propias: las cuenta la principal)");
         }
         if (factura.getEstado() == null || (factura.getEstado() != EstadoDocumentoSeguro.DISTRIBUIDO
                 && factura.getEstado() != EstadoDocumentoSeguro.LIBERADO_A_PAGO)) {
@@ -1291,7 +1293,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         idsDocumentosND.add(idFactura);
         for (DocumentoSeguro nota : notas) {
             idsFamilia.add(nota.getCodigo());
-            boolean esNDViva = nota.getClase() != null && nota.getClase() == ClaseDocumentoSeguro.NOTA_DEBITO
+            boolean esNDViva = esDocumentoDeInclusion(nota)
                 && (nota.getEstado() == null || nota.getEstado() != EstadoDocumentoSeguro.ANULADO);
             if (esNDViva) {
                 idsDocumentosND.add(nota.getCodigo());
@@ -1398,6 +1400,137 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         }
 
         return resultado;
+    }
+
+    @Override
+    public com.saa.ejb.crd.service.dto.ResultadoMarcarExcel marcarDesdeExcel(Long idFactura, String tipo, java.io.InputStream archivo,
+            LocalDate desde, LocalDate hasta) throws Throwable {
+        System.out.println("DocumentoSeguroServiceImpl.marcarDesdeExcel - idFactura: " + idFactura + " - tipo: " + tipo);
+        String t = tipo == null ? "" : tipo.trim().toUpperCase();
+        if (!t.equals("INCLUSION") && !t.equals("EXCLUSION")) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": tipo debe ser INCLUSION o EXCLUSION");
+        }
+        if (archivo == null) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": falta el archivo Excel (campo archivo)");
+        }
+        DocumentoSeguro factura = buscarDocumento(idFactura);
+        LocalDate d = desde != null ? desde : (factura.getFechaCorte() != null ? factura.getFechaCorte().plusDays(1) : LocalDate.now());
+        LocalDate h = hasta != null ? hasta : LocalDate.now();
+        NovedadesSeguro novedades = novedades(idFactura, d, h);
+
+        // Candidatos: [id, número de préstamo, cédula normalizada], sin repetir préstamo.
+        Map<Long, String[]> candidatos = new java.util.LinkedHashMap<>();
+        if (t.equals("INCLUSION")) {
+            for (CandidatoSeguro c : novedades.getInclusiones()) {
+                candidatos.putIfAbsent(c.getIdPrestamo(), new String[] {c.getNumeroPrestamo(),
+                    com.saa.ejb.crd.util.ExcelListadoBroker.normalizarCedula(c.getCedula())});
+            }
+        } else {
+            for (ExclusionSeguro ex : novedades.getExclusiones()) {
+                candidatos.putIfAbsent(ex.getIdPrestamo(), new String[] {ex.getNumeroPrestamo(),
+                    com.saa.ejb.crd.util.ExcelListadoBroker.normalizarCedula(ex.getCedula())});
+            }
+            for (CanceladoSeguro c : novedades.getCancelados()) {
+                if (c.getNotaCredito() == null) {
+                    candidatos.putIfAbsent(c.getIdPrestamo(), new String[] {c.getNumeroPrestamo(),
+                        com.saa.ejb.crd.util.ExcelListadoBroker.normalizarCedula(c.getCedula())});
+                }
+            }
+        }
+        Map<String, List<Long>> porNumero = new HashMap<>();
+        Map<String, List<Long>> porCedula = new HashMap<>();
+        for (Map.Entry<Long, String[]> e : candidatos.entrySet()) {
+            String numero = normalizarNumero(e.getValue()[0]);
+            if (!numero.isEmpty()) {
+                porNumero.computeIfAbsent(numero, k -> new ArrayList<>()).add(e.getKey());
+            }
+            if (!e.getValue()[1].isEmpty()) {
+                porCedula.computeIfAbsent(e.getValue()[1], k -> new ArrayList<>()).add(e.getKey());
+            }
+        }
+
+        com.saa.ejb.crd.service.dto.ResultadoMarcarExcel resultado = new com.saa.ejb.crd.service.dto.ResultadoMarcarExcel();
+        java.util.LinkedHashSet<Long> marcados = new java.util.LinkedHashSet<>();
+        try (org.apache.poi.ss.usermodel.Workbook libro = org.apache.poi.ss.usermodel.WorkbookFactory.create(archivo)) {
+            org.apache.poi.ss.usermodel.Sheet hoja = libro.getNumberOfSheets() > 0 ? libro.getSheetAt(0) : null;
+            org.apache.poi.ss.usermodel.Row encabezado = hoja != null ? hoja.getRow(hoja.getFirstRowNum()) : null;
+            if (encabezado == null) {
+                throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": el Excel no tiene encabezado en la primera hoja");
+            }
+            int colNumero = -1;
+            int colCedula = -1;
+            org.apache.poi.ss.usermodel.DataFormatter formato = new org.apache.poi.ss.usermodel.DataFormatter();
+            for (org.apache.poi.ss.usermodel.Cell celda : encabezado) {
+                String nombre = normalizarEncabezado(formato.formatCellValue(celda));
+                if (colNumero < 0 && (nombre.equals("numerodeprestamo") || nombre.equals("numeroprestamo") || nombre.equals("numero")
+                        || nombre.equals("prestamo") || nombre.equals("nroprestamo") || nombre.equals("nprestamo"))) {
+                    colNumero = celda.getColumnIndex();
+                }
+                if (colCedula < 0 && (nombre.equals("nrocedula") || nombre.equals("cedula") || nombre.equals("numerocedula")
+                        || nombre.equals("identificacion"))) {
+                    colCedula = celda.getColumnIndex();
+                }
+            }
+            if (colNumero < 0 && colCedula < 0) {
+                throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": el encabezado (fila 1) del Excel no tiene una columna de número de préstamo"
+                    + " (Número de préstamo, Numero, Prestamo) ni de cédula (Nro_Cedula, Cédula, Cedula)");
+            }
+            // Preferencia: número de préstamo; si no hay esa columna, la cédula.
+            boolean porNumeroDePrestamo = colNumero >= 0;
+            int col = porNumeroDePrestamo ? colNumero : colCedula;
+            for (int i = hoja.getFirstRowNum() + 1; i <= hoja.getLastRowNum(); i++) {
+                org.apache.poi.ss.usermodel.Row fila = hoja.getRow(i);
+                if (fila == null) {
+                    continue;
+                }
+                String crudo = formato.formatCellValue(fila.getCell(col)).trim();
+                if (crudo.isEmpty()) {
+                    continue;
+                }
+                int numeroFila = i + 1;
+                List<Long> coincidencias;
+                if (porNumeroDePrestamo) {
+                    coincidencias = porNumero.get(normalizarNumero(crudo));
+                } else {
+                    String ced = com.saa.ejb.crd.util.ExcelListadoBroker.normalizarCedula(crudo);
+                    coincidencias = porCedula.get(ced);
+                    // El Excel del broker trae la cédula sin el cero inicial: con 9 dígitos se prueba también con un cero a la izquierda.
+                    if (coincidencias == null && ced.length() == 9) {
+                        coincidencias = porCedula.get("0" + ced);
+                    }
+                }
+                if (coincidencias == null || coincidencias.isEmpty()) {
+                    resultado.getNoEncontrados().add(new com.saa.ejb.crd.service.dto.ResultadoMarcarExcel.NoEncontrado(numeroFila, crudo));
+                } else {
+                    marcados.addAll(coincidencias);
+                    if (coincidencias.size() > 1) {
+                        resultado.getAmbiguos().add(new com.saa.ejb.crd.service.dto.ResultadoMarcarExcel.Ambiguo(numeroFila, crudo,
+                            new ArrayList<>(coincidencias)));
+                    }
+                }
+            }
+        } catch (IncomeException e) {
+            throw e;
+        } catch (java.io.IOException | org.apache.poi.EncryptedDocumentException | IllegalArgumentException e) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": no se pudo leer el archivo como Excel (.xlsx): " + e.getMessage());
+        }
+        resultado.setIdsPrestamo(new ArrayList<>(marcados));
+        return resultado;
+    }
+
+    /** Encabezado sin mayúsculas, tildes ni separadores: «Número de préstamo» → «numerodeprestamo», «Nro_Cedula» → «nrocedula». */
+    private static String normalizarEncabezado(String texto) {
+        String sinTildes = java.text.Normalizer.normalize(texto == null ? "" : texto, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return sinTildes.toLowerCase().replaceAll("[^a-z0-9]", "");
+    }
+
+    /** Número de préstamo comparable: sin espacios ni ceros a la izquierda, y «123.0» de una celda numérica queda «123». */
+    private static String normalizarNumero(String numero) {
+        String n = numero == null ? "" : numero.trim();
+        if (n.matches("\\d+\\.0+")) {
+            n = n.substring(0, n.indexOf('.'));
+        }
+        return n.replaceFirst("^0+(?=.)", "");
     }
 
     /** S22: por préstamo, la nota de crédito VIVA (no anulada) más reciente de la familia donde el préstamo tiene PSPR. */
@@ -1607,17 +1740,18 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": no se recibió el cuerpo de la solicitud");
         }
         DocumentoSeguro factura = buscarDocumento(idFactura);
-        if (factura.getClase() == null || factura.getClase() != ClaseDocumentoSeguro.FACTURA) {
-            throw new IncomeException(ERR_FACTURA_INVALIDA + ": el documento " + idFactura + " no es una factura");
+        if (!esFacturaPrincipal(factura)) {
+            throw new IncomeException(ERR_FACTURA_INVALIDA + ": el documento " + idFactura + " no es una factura principal");
         }
         if (factura.getEstado() == null || (factura.getEstado() != EstadoDocumentoSeguro.DISTRIBUIDO
                 && factura.getEstado() != EstadoDocumentoSeguro.LIBERADO_A_PAGO)) {
             throw new IncomeException(ERR_FACTURA_INVALIDA + ": la factura " + idFactura + " está en estado "
                 + factura.getEstado() + "; tiene que estar DISTRIBUIDA (3) o LIBERADA (4)");
         }
-        if (solicitud.getClase() == null || (solicitud.getClase() != ClaseDocumentoSeguro.NOTA_DEBITO
+        if (solicitud.getClase() == null || (solicitud.getClase() != ClaseDocumentoSeguro.FACTURA
+                && solicitud.getClase() != ClaseDocumentoSeguro.NOTA_DEBITO
                 && solicitud.getClase() != ClaseDocumentoSeguro.NOTA_CREDITO)) {
-            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": clase debe ser 2 (NOTA_DEBITO) o 3 (NOTA_CREDITO)");
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": clase debe ser 1 (FACTURA de inclusión), 2 (NOTA_DEBITO) o 3 (NOTA_CREDITO)");
         }
         if (solicitud.getPrestamos() == null || solicitud.getPrestamos().isEmpty()) {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": prestamos es obligatorio y no puede estar vacío");
@@ -1658,7 +1792,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         List<Prestamo> prestamosNota = new ArrayList<>();
         List<Double> basesNota = new ArrayList<>();
         List<String> sinSuma = new ArrayList<>();
-        boolean validaSuma = solicitud.getClase() == ClaseDocumentoSeguro.NOTA_DEBITO
+        boolean validaSuma = solicitud.getClase() != ClaseDocumentoSeguro.NOTA_CREDITO
             && factura.getTipoSeguro() != TipoSeguro.DESGRAVAMEN;
         for (Long idPrestamo : solicitud.getPrestamos()) {
             Prestamo prestamo = prestamoDaoService.find(new Prestamo(), idPrestamo);
@@ -1698,7 +1832,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         nota.setFechaDocumento(LocalDateTime.now());
         nota = documentoSeguroDaoService.save(nota, null);
 
-        long novedad = solicitud.getClase() == ClaseDocumentoSeguro.NOTA_DEBITO
+        long novedad = solicitud.getClase() != ClaseDocumentoSeguro.NOTA_CREDITO
             ? NovedadPrestamoSeguro.INCLUSION : NovedadPrestamoSeguro.EXCLUSION;
         for (int i = 0; i < prestamosNota.size(); i++) {
             Prestamo prestamo = prestamosNota.get(i);
@@ -1807,7 +1941,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         dto.setSumaBase(redondear(sumaBase));
         dto.setSumaDistribuida(redondear(sumaDistribuida));
 
-        if (doc.getClase() == null || doc.getClase() == ClaseDocumentoSeguro.FACTURA) {
+        if (esFacturaPrincipal(doc)) {
             for (DocumentoSeguro nota : documentoSeguroDaoService.selectNotasByPadre(doc.getCodigo())) {
                 dto.getNotas().add(toDTO(nota));
             }
@@ -1920,9 +2054,22 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         return doc;
     }
 
+    /** S23: factura PRINCIPAL = sin padre (la que genera el listado y tiene las novedades); las notas y la factura de inclusión son hijas. */
+    private static boolean esFacturaPrincipal(DocumentoSeguro doc) {
+        return doc.getPadre() == null && (doc.getClase() == null || doc.getClase() == ClaseDocumentoSeguro.FACTURA);
+    }
+
+    /** S23: documento que INCLUYE préstamos: la nota de débito o la factura de inclusión (clase FACTURA con padre). */
+    private static boolean esDocumentoDeInclusion(DocumentoSeguro doc) {
+        if (doc.getClase() == null) {
+            return false;
+        }
+        return doc.getClase() == ClaseDocumentoSeguro.NOTA_DEBITO
+            || (doc.getClase() == ClaseDocumentoSeguro.FACTURA && doc.getPadre() != null);
+    }
+
     private List<Long> idsFamilia(DocumentoSeguro doc) throws Throwable {
-        Long idFactura = doc.getClase() == null || doc.getClase() == ClaseDocumentoSeguro.FACTURA
-            ? doc.getCodigo() : doc.getPadre().getCodigo();
+        Long idFactura = esFacturaPrincipal(doc) ? doc.getCodigo() : doc.getPadre().getCodigo();
         List<Long> ids = new ArrayList<>();
         ids.add(idFactura);
         for (DocumentoSeguro nota : documentoSeguroDaoService.selectNotasByPadre(idFactura)) {
