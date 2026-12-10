@@ -46,6 +46,9 @@ public interface DocumentoSeguroService {
     /** Paso 1 (vista previa) — {@code GET /posg/listado/preview} (contrato §3). */
     List<CandidatoSeguro> previewListado(Long tipoSeguro, LocalDate fechaCorte) throws Throwable;
 
+    /** Igual, con {@code incluirPlazoVencido} (S17); null = el comportamiento de siempre (incendio sí; los otros no). */
+    List<CandidatoSeguro> previewListado(Long tipoSeguro, LocalDate fechaCorte, Boolean incluirPlazoVencido) throws Throwable;
+
     /** Paso 1 — {@code POST /posg/listado} (contrato §3). */
     DocumentoSeguroDTO generarListado(SolicitudGenerarListado solicitud) throws Throwable;
 

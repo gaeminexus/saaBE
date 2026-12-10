@@ -95,9 +95,14 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
 
     @Override
     public List<CandidatoSeguro> previewListado(Long tipoSeguro, LocalDate fechaCorte) throws Throwable {
+        return previewListado(tipoSeguro, fechaCorte, null);
+    }
+
+    @Override
+    public List<CandidatoSeguro> previewListado(Long tipoSeguro, LocalDate fechaCorte, Boolean incluirPlazoVencido) throws Throwable {
         System.out.println("DocumentoSeguroServiceImpl.previewListado - tipoSeguro: " + tipoSeguro
-            + " - fechaCorte: " + fechaCorte);
-        List<ItemCandidato> candidatos = calcularCandidatos(tipoSeguro, fechaCorte);
+            + " - fechaCorte: " + fechaCorte + " - incluirPlazoVencido: " + incluirPlazoVencido);
+        List<ItemCandidato> candidatos = calcularCandidatos(tipoSeguro, fechaCorte, incluirPlazoVencido);
         List<CandidatoSeguro> resultado = new ArrayList<>();
         for (ItemCandidato item : candidatos) {
             resultado.add(toCandidatoDTO(item));
@@ -124,7 +129,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": elija al menos un préstamo");
         }
 
-        List<ItemCandidato> candidatos = calcularCandidatos(solicitud.getTipoSeguro(), solicitud.getFechaCorte());
+        List<ItemCandidato> candidatos = calcularCandidatos(solicitud.getTipoSeguro(), solicitud.getFechaCorte(),
+            solicitud.getIncluirPlazoVencido());
 
         // S16.2/S16.3: con idsPrestamo se trabaja solo con los elegidos; cada id tiene que estar
         // entre los candidatos recalculados acá (la base nunca la manda el FE). Un id repetido
@@ -168,6 +174,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         doc.setClase(ClaseDocumentoSeguro.FACTURA);
         doc.setEstado(EstadoDocumentoSeguro.LISTADO_ENVIADO);
         doc.setFechaCorte(solicitud.getFechaCorte());
+        // S17: se guarda la política con que se generó (la resuelta, no el null) para que las novedades recalculen igual.
+        doc.setIncluirPlazoVencido(incluyePlazoVencido(solicitud.getTipoSeguro(), solicitud.getIncluirPlazoVencido()) ? 1L : 0L);
         doc.setObservacion(solicitud.getObservacion());
         doc.setUsuarioListado(solicitud.getUsuario());
         doc.setFechaListado(LocalDateTime.now());
@@ -189,7 +197,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
     }
 
     /** Universo elegible con su base — compartido por {@link #previewListado} y {@link #generarListado}. */
-    private List<ItemCandidato> calcularCandidatos(Long tipoSeguro, LocalDate fechaCorte) throws Throwable {
+    private List<ItemCandidato> calcularCandidatos(Long tipoSeguro, LocalDate fechaCorte, Boolean incluirPlazoVencido) throws Throwable {
         if (tipoSeguro == null || (tipoSeguro != TipoSeguro.DESGRAVAMEN && tipoSeguro != TipoSeguro.INCENDIO
                 && tipoSeguro != TipoSeguro.PRENDARIO)) {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": tipoSeguro debe ser 1, 2 o 3");
@@ -201,20 +209,25 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         // DESGRAVAMEN: una sola consulta agregada (DISENO-PREVIEW-DESGRAVAMEN-RAPIDO.md). Mismo universo, mismo plazo
         // vigente (S15) y misma base que el camino por entidades de abajo, sin hidratar préstamos, cuotas ni pagos.
         if (tipoSeguro == TipoSeguro.DESGRAVAMEN) {
-            return calcularCandidatosDesgravamen(fechaCorte);
+            return calcularCandidatosDesgravamen(fechaCorte, incluyePlazoVencido(tipoSeguro, incluirPlazoVencido));
         }
 
-        // Elegibles: PRSTIDST IN (2 VIGENTE, 11 EN_MORA). Para INCENDIO también el 8 (DE PLAZO VENCIDO): D13 del diseño
-        // de plazo vencido quedó revocado para incendio el 2026-11-11 (DISENO-SEGURO-INCENDIO-PLAZO-VENCIDO.md).
-        // El prendario sigue sin el 8.
-        List<Long> estados = tipoSeguro == TipoSeguro.INCENDIO
+        // Elegibles: PRSTIDST IN (2 VIGENTE, 11 EN_MORA) y, si la política lo incluye (S17), el 8 (DE PLAZO VENCIDO).
+        // Sin parámetro: incendio sí (D13 revocado el 2026-11-11, DISENO-SEGURO-INCENDIO-PLAZO-VENCIDO.md); prendario y desgravamen no.
+        List<Long> estados = incluyePlazoVencido(tipoSeguro, incluirPlazoVencido)
             ? Arrays.asList((long) EstadoPrestamo.VIGENTE, (long) EstadoPrestamo.EN_MORA,
                 (long) EstadoPrestamo.DE_PLAZO_VENCIDO)
             : Arrays.asList((long) EstadoPrestamo.VIGENTE, (long) EstadoPrestamo.EN_MORA);
         List<Prestamo> prestamos = prestamoDaoService.selectByEstados(estados);
 
         List<Prestamo> filtrados = new ArrayList<>();
+        // S17: solo lo concedido hasta el día de corte inclusive (PRSTFCHA trae horas por el desfase de zona: < corte + 1 a las 00:00).
+        LocalDateTime hastaConcesion = fechaCorte.plusDays(1).atStartOfDay();
         for (Prestamo prestamo : prestamos) {
+            LocalDateTime concesion = prestamo.getFecha() != null ? prestamo.getFecha() : prestamo.getFechaInicio();
+            if (concesion == null || !concesion.isBefore(hastaConcesion)) {
+                continue;
+            }
             if (tipoSeguro == TipoSeguro.DESGRAVAMEN) {
                 filtrados.add(prestamo);
                 continue;
@@ -293,9 +306,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
      * código, idAsoprep, estado, partícipe y tipo, lo que usa {@link #toCandidatoDTO}); para persistir se usa una
      * referencia.
      */
-    private List<ItemCandidato> calcularCandidatosDesgravamen(LocalDate fechaCorte) throws Throwable {
+    private List<ItemCandidato> calcularCandidatosDesgravamen(LocalDate fechaCorte, boolean incluirPlazoVencido) throws Throwable {
         List<ItemCandidato> resultado = new ArrayList<>();
-        for (Object[] fila : prestamoDaoService.selectCandidatosDesgravamen(fechaCorte)) {
+        for (Object[] fila : prestamoDaoService.selectCandidatosDesgravamen(fechaCorte, incluirPlazoVencido)) {
             Prestamo p = new Prestamo();
             p.setCodigo(((Number) fila[0]).longValue());
             p.setIdAsoprep(fila[1] != null ? ((Number) fila[1]).longValue() : null);
@@ -317,6 +330,19 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             resultado.add(item);
         }
         return resultado;
+    }
+
+    /** S17: política de plazo vencido. Null = la de siempre: incendio sí; desgravamen y prendario no. */
+    private static boolean incluyePlazoVencido(Long tipoSeguro, Boolean incluirPlazoVencido) {
+        if (incluirPlazoVencido != null) {
+            return incluirPlazoVencido.booleanValue();
+        }
+        return tipoSeguro != null && tipoSeguro == TipoSeguro.INCENDIO;
+    }
+
+    /** La política con que se generó un documento; nulo (documento anterior a S17) = la de siempre. */
+    private static Boolean politicaDe(DocumentoSeguro doc) {
+        return doc.getIncluirPlazoVencido() == null ? null : Boolean.valueOf(doc.getIncluirPlazoVencido().longValue() == 1L);
     }
 
     private CandidatoSeguro toCandidatoDTO(ItemCandidato item) {
@@ -978,7 +1004,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             idsYaIncluidos.add(p.getPrestamo().getCodigo());
         }
 
-        List<ItemCandidato> elegiblesHoy = calcularCandidatos(factura.getTipoSeguro(), LocalDate.now());
+        List<ItemCandidato> elegiblesHoy = calcularCandidatos(factura.getTipoSeguro(), LocalDate.now(), politicaDe(factura));
         NovedadesSeguro resultado = new NovedadesSeguro();
         for (ItemCandidato item : elegiblesHoy) {
             if (!idsYaIncluidos.contains(item.prestamo.getCodigo())) {
@@ -1017,8 +1043,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             resultado.getExclusiones().add(ex);
         }
 
-        // INCENDIO: el plazo vencido ya no excluye (DISENO-SEGURO-INCENDIO-PLAZO-VENCIDO.md); desgravamen y prendario sí.
-        boolean esIncendio = factura.getTipoSeguro() != null && factura.getTipoSeguro() == TipoSeguro.INCENDIO;
+        // Si el listado incluyó el plazo vencido (S17; incendio siempre lo incluyó, DISENO-SEGURO-INCENDIO-PLAZO-VENCIDO.md),
+        // una declaración de plazo vencido no excluye. Si no lo incluyó, sí.
+        boolean esIncendio = incluyePlazoVencido(factura.getTipoSeguro(), politicaDe(factura));
         List<DeclaracionPlazoVencido> declaraciones = esIncendio ? new ArrayList<>() : declaracionPlazoVencidoDaoService
             .selectVivasByPrestamosYRango(idsFamiliaPrestamosList, desdeHora, hastaHora);
         for (DeclaracionPlazoVencido declaracion : declaraciones) {
@@ -1109,6 +1136,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         nota.setPadre(factura);
         nota.setEstado(EstadoDocumentoSeguro.DOCUMENTO_REGISTRADO);
         nota.setFechaCorte(factura.getFechaCorte());
+        nota.setIncluirPlazoVencido(factura.getIncluirPlazoVencido());
         nota.setAseguradora(solicitud.getAseguradora());
         nota.setRuc(solicitud.getRuc());
         nota.setNumeroPoliza(solicitud.getNumeroPoliza());

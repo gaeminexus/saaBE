@@ -67,6 +67,14 @@ public class DocumentoSeguro implements Serializable {
     @Column(name = "POSGFCCT")
     private LocalDate fechaCorte;
 
+    /**
+     * 1 = el listado incluyó los préstamos de plazo vencido (estado 8), 0 = no. NULO = documento anterior a S17: vale el
+     * comportamiento de entonces (incendio sí, desgravamen y prendario no). Depende del script de la columna POSGINPV.
+     */
+    @Basic
+    @Column(name = "POSGINPV")
+    private Long incluirPlazoVencido;
+
     // ============================================================
     // Documento de la aseguradora (paso 2)
     // ============================================================
@@ -189,6 +197,9 @@ public class DocumentoSeguro implements Serializable {
 
     public Long getEstado() { return estado; }
     public void setEstado(Long estado) { this.estado = estado; }
+
+    public Long getIncluirPlazoVencido() { return incluirPlazoVencido; }
+    public void setIncluirPlazoVencido(Long incluirPlazoVencido) { this.incluirPlazoVencido = incluirPlazoVencido; }
 
     public LocalDate getFechaCorte() { return fechaCorte; }
     public void setFechaCorte(LocalDate fechaCorte) { this.fechaCorte = fechaCorte; }

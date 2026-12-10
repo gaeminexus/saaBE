@@ -85,7 +85,10 @@ La suma asegurada **no** genera ningún asiento: la garantía en cuentas de orde
 
 > **Rendimiento (2026-11-08):** para **desgravamen** el universo y la base salen de **una sola consulta agregada** (`PrestamoDaoService.selectCandidatosDesgravamen`: préstamos 2 y 11, plazo vigente «>» corte, saldo = Σ por cuota no 4/7 de `GREATEST(0, ROUND(DTPRCPTL − Σ PGPRCPPG no anulados, 2))`), sin cargar préstamos, cuotas ni pagos como entidades. El contrato y los números **no cambian** (comparado préstamo por préstamo contra el cálculo anterior: 0 diferencias). Incendio y prendario siguen por el camino de siempre.
 
-### `GET /posg/listado/preview?tipoSeguro=1&fechaCorte=yyyy-MM-dd`
+### `GET /posg/listado/preview?tipoSeguro=1&fechaCorte=yyyy-MM-dd&incluirPlazoVencido=true|false`
+`fechaCorte` (S17, 2026-12-09) cuenta los préstamos **a esa fecha**: solo entran los concedidos hasta el día de corte inclusive
+(`COALESCE(PRSTFCHA, PRSTFCIN) < corte + 1 día`); la base sigue siendo el saldo de hoy. `incluirPlazoVencido` (opcional): `true` → estados 2, 11 y 8 (plazo vencido);
+`false` → 2 y 11; **ausente** → como siempre (incendio sí, desgravamen y prendario no). Igual en `GET /posg/listado/preview/excel`.
 Devuelve los elegibles con su base, **sin grabar**:
 ```json
 [{ "idPrestamo": 4567, "numeroPrestamo": "60123", "nombreParticipe": "...", "cedula": "...",
@@ -95,7 +98,8 @@ Devuelve los elegibles con su base, **sin grabar**:
 consulta por préstamo.
 
 ### `POST /posg/listado`
-Cuerpo: `{ "tipoSeguro": 2, "fechaCorte": "2026-10-01", "usuario": "x", "observacion": "...", "idsPrestamo": [4567, 4568] }`.
+Cuerpo: `{ "tipoSeguro": 2, "fechaCorte": "2026-10-01", "usuario": "x", "observacion": "...", "idsPrestamo": [4567, 4568], "incluirPlazoVencido": true }`.
+`incluirPlazoVencido` (Boolean, opcional, S17): misma regla que en el preview; el documento guarda la política con que se generó (la usan las novedades). Ver DISENO-POLIZAS-SEGURO-PRESTAMOS.md §8.
 - Crea un `POSG` (clase 1, estado 1) y un `PSPR` (novedad 1) por cada préstamo con su base congelada.
 - **`idsPrestamo` (NUEVO 2026-10-12, S16 del diseño), opcional.** Si viene, el documento lleva **solo**
   esos préstamos. El servidor recalcula candidatos y base; la base que muestre el FE no viaja.

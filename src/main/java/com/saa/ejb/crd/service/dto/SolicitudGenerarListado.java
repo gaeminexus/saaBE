@@ -12,6 +12,12 @@ public class SolicitudGenerarListado {
     /** S16: préstamos elegidos. Null = comportamiento anterior (todos los candidatos). */
     private java.util.List<Long> idsPrestamo;
 
+    /** S17: incluir los préstamos de plazo vencido (estado 8). Null = el comportamiento de siempre (incendio sí; desgravamen y prendario no). */
+    private Boolean incluirPlazoVencido;
+
+    public Boolean getIncluirPlazoVencido() { return incluirPlazoVencido; }
+    public void setIncluirPlazoVencido(Boolean incluirPlazoVencido) { this.incluirPlazoVencido = incluirPlazoVencido; }
+
     public Long getTipoSeguro() { return tipoSeguro; }
     public void setTipoSeguro(Long tipoSeguro) { this.tipoSeguro = tipoSeguro; }
 

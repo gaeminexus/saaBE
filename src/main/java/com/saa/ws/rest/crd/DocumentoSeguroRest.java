@@ -111,10 +111,11 @@ public class DocumentoSeguroRest {
     @Path("/listado/preview")
     @Produces(MediaType.APPLICATION_JSON)
     public Response previewListado(@QueryParam("tipoSeguro") Long tipoSeguro,
-            @QueryParam("fechaCorte") String fechaCorte) {
+            @QueryParam("fechaCorte") String fechaCorte,
+            @QueryParam("incluirPlazoVencido") Boolean incluirPlazoVencido) {
         try {
             List<CandidatoSeguro> resultado = documentoSeguroService.previewListado(tipoSeguro,
-                parseFecha(fechaCorte));
+                parseFecha(fechaCorte), incluirPlazoVencido);
             return Response.ok(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return respuestaError(e);
@@ -125,10 +126,11 @@ public class DocumentoSeguroRest {
     @Path("/listado/preview/excel")
     @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     public Response previewListadoExcel(@QueryParam("tipoSeguro") Long tipoSeguro,
-            @QueryParam("fechaCorte") String fechaCorte) {
+            @QueryParam("fechaCorte") String fechaCorte,
+            @QueryParam("incluirPlazoVencido") Boolean incluirPlazoVencido) {
         try {
             List<CandidatoSeguro> candidatos = documentoSeguroService.previewListado(tipoSeguro,
-                parseFecha(fechaCorte));
+                parseFecha(fechaCorte), incluirPlazoVencido);
             byte[] bytes = excelListado(candidatos);
             return respuestaExcel(bytes, "listado_preview.xlsx");
         } catch (Throwable e) {
