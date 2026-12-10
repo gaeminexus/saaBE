@@ -2,6 +2,7 @@ package com.saa.ejb.crd.service;
 
 import java.util.Map;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.saa.ejb.crd.firma.ProveedorFirmaElectronica.PosicionesFirma;
 import com.saa.ejb.crd.firma.SecurityDataPruebas.Archivo;
 
@@ -22,4 +23,26 @@ public interface SecurityDataPruebasService {
 
     /** Paso 5, «calcular para el contrato»: dónde firman el partícipe y el representante en el PDF de ese contrato. */
     PosicionesFirma calcularPosiciones(Long idContrato) throws Throwable;
+
+    /**
+     * «Simulación de contrato»: RPRT_CNTR_ADHS con datos DIGITADOS (alguien que no está en CRD.ENTD), con la marca de agua
+     * «DOCUMENTO DE PRUEBA — SIN VALOR LEGAL», y dónde firma cada uno en ESE PDF. No lee ni graba la base.
+     *
+     * @param simulacion el objeto {@code simulacion} (campos en API-PRUEBAS-SECURITY-DATA.md)
+     */
+    SimulacionContrato simularContrato(JsonNode simulacion) throws Throwable;
+
+    /** El PDF de la simulación y sus posiciones de firma (calculadas con los mismos parámetros). */
+    class SimulacionContrato {
+        private final Archivo archivo;
+        private final PosicionesFirma posiciones;
+
+        public SimulacionContrato(Archivo archivo, PosicionesFirma posiciones) {
+            this.archivo = archivo;
+            this.posiciones = posiciones;
+        }
+
+        public Archivo getArchivo() { return archivo; }
+        public PosicionesFirma getPosiciones() { return posiciones; }
+    }
 }

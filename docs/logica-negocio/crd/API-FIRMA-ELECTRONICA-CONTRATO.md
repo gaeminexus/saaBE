@@ -95,6 +95,9 @@ Security Data avisa cuando el trámite llega a `SC_ESTADO_CONTRATO_COMPLETADO` (
 
 **Lo que recibe saaBE (interno, protegido por `@ClaveMovilRequerida`):** `POST /movil/firma/webhook` `{"processId":"TASK-…"}` → llama a `FirmaContratoService.procesarWebhook`. **No se confía en el aviso:** se busca el trámite por `processId` (el `idExterno` guardado al enviar).
 - Desconocido → `200 {"procesado": false, "motivo": "processId desconocido"}`.
+- Tarea creada desde la consola de pruebas (no está en FRCN, sí en el registro en memoria de la consola) → consulta `taskDetail`, anota
+  status/dateEnd/pdfId en memoria y `200 {"procesado": true, "prueba": true, "motivo": "tarea de prueba de la consola"}`; no graba nada
+  (ver `API-PRUEBAS-SECURITY-DATA.md` §5bis).
 - Ya FIRMADO → `200` idempotente, sin hacer nada.
 - ENVIADO → el mismo camino de «actualizar»: consulta `taskDetail` al proveedor, baja el firmado por base64, lo guarda y activa al partícipe (`activarPorContratoFirmado`). Un aviso falso no marca firmado nada que el proveedor no confirme. Se llama sea cual sea el `status` del aviso porque ese camino también maneja rechazado, vencido y anulado. Usuario de auditoría: `WEBHOOK-SECURITYDATA`.
 - Otro estado (pendiente de envío, anulado, rechazado, vencido) → `200` sin acción, con el motivo.

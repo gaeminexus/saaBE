@@ -48,6 +48,8 @@ En el log del servidor solo van el nombre de la operación, el HTTP y la duraci�
 | 10 | `almacenar-delegacion` | JSON | `POST /storeSignatureWithDelegate` |
 | 11 | `revocar-delegacion` | JSON libre | `POST /revokeDelegate` (ruta editable) |
 | 12 | `buscar-delegadas` | `{dni?, names?}` | `POST /findSignatureReferences` (igual que el paso 4 BUSCAR) |
+| 5bis | `simulacion/vista-previa` | JSON (campos de la simulación) | local (genera el PDF de prueba) |
+| 5bis | `GET simulacion/avisos` | — | local (registro en memoria) |
 
 **Enrutamiento (2026-11-11):** la ruta genérica de los pasos JSON solo cubre `autenticar`, `validar-firmante`, `firma-representante`,
 `detalle-tarea`, `descargar-firmado`, `certificado-trazabilidad`, `cancelar-tarea`, `almacenar-delegacion`, `revocar-delegacion` y `buscar-delegadas` (expresión regular en `@Path`). Motivo: un
@@ -92,6 +94,89 @@ Campos con los nombres de Security Data. Obligatorio: `dni`. Defaults: `tpSignat
   contrato (`participe` trae 2: bloque del contrato y Anexo I; `representante` trae 1). Equivalencia con el formulario:
   `numPage→…Pagina`, `x→…X`, `y→…Y`, `width→…Ancho`, `height→…Alto`. Las posiciones son la esquina inferior izquierda del recuadro,
   en puntos PDF con origen abajo a la izquierda (confirmar con el «Simulador de posiciones» del portal).
+
+- **Respuesta (2026-12-10):** `resumen` trae `{exito, processId}` (el `TASK-…` de la tarea creada; null si falló).
+
+### 5bis · Simulación de contrato (2026-12-10)
+Para probar el ciclo completo con personas que **no son partícipes ni existen en `CRD.ENTD`** (trabajadores de ASOPREP), con el
+contrato `RPRT_CNTR_ADHS` en su formato real para que las firmas caigan donde deben. **No se lee ni se graba nada en la base**: el
+backend arma en memoria Entidad, Participe, Contrato y Direccion nuevos con los datos digitados y llama al **mismo**
+`ContratoAdhesionParametros.armar(...)` que el contrato real (`ContratoSimulacionParametros`). El PDF lleva la marca de agua
+**«DOCUMENTO DE PRUEBA — SIN VALOR LEGAL»** en todas las páginas (la firma electrónica es real; el contrato no debe valer). Mismo
+interruptor, misma validación de `usuario`, mismo enmascarado.
+
+**Campos de la simulación** (todos opcionales salvo `cedula` y `nombres`; lo que falte sale en blanco en el PDF):
+
+| Campo | Tipo | Va a | Notas |
+|---|---|---|---|
+| `cedula` | texto | cédula (comparecientes, Anexo I) | **obligatorio** |
+| `nombres` | texto | nombres y apellidos | **obligatorio** (se acepta también `nombre`) |
+| `sexo` | `M`/`F` | casilla del Anexo I | se toma la primera letra (`MASCULINO` sirve) |
+| `estadoCivil` | texto | casilla del Anexo I | `SOLTERO`, `CASADO`, `DIVORCIADO`, `VIUDO`, `UNION LIBRE` (sin importar tildes ni mayúsculas) |
+| `tipoVivienda` | texto | casilla del Anexo I | `PROPIA`, `ALQUILADA`/`ARRENDADA`, `FAMILIAR` |
+| `fechaNacimiento` | `yyyy-MM-dd` o `dd/MM/yyyy` | día/mes/año del Anexo I | otro formato → 400 |
+| `cargasFamiliares` | número | Anexo I | |
+| `correo` | texto | correo personal | (se acepta también `correoPersonal`) |
+| `correoInstitucional` | texto | correo institucional | |
+| `celular` | texto | celular | |
+| `telefono` | texto | teléfono de casa | |
+| `filial` | texto | «Trabajador de …» y «EMPRESA HIDROCARBURÍFERA» | (se acepta también `empresa`) |
+| `rolPetro` | número | «Rol No» | |
+| `direccion` | texto | calles del domicilio | atajo de `callePrincipal` |
+| `provincia`, `canton`, `parroquia`, `barrio`, `callePrincipal`, `calleSecundaria`, `numeroCasa` | texto | dirección domiciliaria desglosada | `calles` = principal + « y » + secundaria + « N° » + número |
+| `cargo` | texto | cargo actual | |
+| `lugarTrabajo` | texto | lugar de trabajo | |
+| `unidadAdministrativa` | texto | unidad administrativa | |
+| `fechaIngreso` | `yyyy-MM-dd` o `dd/MM/yyyy` | fecha de ingreso | otro formato → 400 |
+| `remuneracionUnificada` | número | remuneración | número JSON o texto (`1850.5`, `1.850,50`, `$1850`) |
+| `modalidadLaboral` | `NOMBRAMIENTO`/`CONTRATO` (o 1/2) | casilla del Anexo I | otro valor → 400 |
+| `tituloProfesional`, `nivelEstudios` | texto | título (con respaldo en el nivel) | |
+| `ingresoAdicionalMensual` | número | monto de ingresos adicionales | |
+| `ingresoAdicionalActividad` | texto | actividad o negocio | |
+| `aportes` | objeto | cláusula CUARTA | `{porcentajeJubilacion, porcentajeCesantia, montoJubilacion, montoCesantia}` (números; también se aceptan sueltos en la raíz). **Sin ninguno: 5 % de jubilación y 2 % de cesantía** (opción 3 con los mínimos del modelo). Igual que el contrato real: el % es el TOTAL y el adicional impreso es % − mínimo |
+| `ciudad` | texto | ciudad de la firma | por defecto Quito |
+| `fechaFirma` | `yyyy-MM-dd` o `dd/MM/yyyy` | fecha de la cláusula DÉCIMO SEXTA y del Anexo | por defecto hoy |
+
+**`POST /rest/sdpr/simulacion/vista-previa?usuario=`** — cuerpo JSON con los campos (o `{"simulacion": {…}}`). No llama al proveedor.
+```json
+{ "pdfBase64": "JVBERi0…", "pdfNombre": "contrato-adhesion-simulacion-1700000002.pdf",
+  "posiciones": { "participe": [ {"numPage":4,"x":310.0,"y":674.0,"width":190.0,"height":60.0},
+                                 {"numPage":5,"x":85.0,"y":184.0,"width":190.0,"height":40.0} ],
+                  "representante": [ {"numPage":4,"x":85.0,"y":674.0,"width":190.0,"height":60.0} ] } }
+```
+Las posiciones salen de `PosicionesFirmaContrato.calcular` con los mismos parámetros del PDF (participe 2: contrato + Anexo I;
+representante 1). Errores: 400 `PARAMETRO_INVALIDO` (falta cédula/nombres, fecha o número mal escritos), 409 `FORMATO_CONTRATO_PENDIENTE` /
+`POSICION_FIRMA_NO_ENCONTRADA`.
+
+**`crear-tarea` con `datos.simulacion`** (multipart, igual que el paso 5): `datos = {simulacion:{…campos…}, socioSignatoryId,
+representanteSignatoryId, …defaults del paso 5}` **sin** parte `archivo` y **sin** `idContrato` (si vienen junto con `simulacion` → 400).
+El backend genera el PDF de la simulación y, si no vienen `socioPosiciones`/`socioPagina` (ni `representantePosiciones`/`representantePagina`),
+usa las calculadas sobre ese PDF. Lo digitado manda. Ejemplo de `datos`:
+```json
+{ "simulacion": { "cedula": "1700000002", "nombres": "TRABAJADOR DE PRUEBA", "sexo": "M", "filial": "ASOPREP-FCPC",
+                  "aportes": { "porcentajeJubilacion": 6, "porcentajeCesantia": 3 } },
+  "socioSignatoryId": "…", "representanteSignatoryId": "…", "diasVigencia": 7 }
+```
+
+**Avisos (webhook) de las tareas de la consola.** Toda tarea que crea `crear-tarea` (simulación o no) se recuerda **en memoria**
+(`TareasPruebaConsola`, sin tabla, máximo 200). Cuando Security Data avisa (borde → `POST /movil/firma/webhook`) un `processId` que **no
+está en `CRD.FRCN`** pero sí en ese registro, el backend consulta `taskDetail` (no confía en el aviso, como el flujo real), anota la hora,
+`taskStatus`, `dateEnd` y los `pdfId`, y responde `{procesado: true, prueba: true, motivo: "tarea de prueba de la consola"}`. **No graba nada
+ni toca ningún partícipe.** Si `taskDetail` falla se anota `errorConsulta` y se responde igual 200. Cualquier otro `processId` desconocido
+sigue igual que antes (`procesado:false`, «processId desconocido»).
+⚠️ **Se pierde al redesplegar o reiniciar WildFly**: un aviso que llegue después vuelve a ser «processId desconocido». El firmado se puede
+bajar igual con `detalle-tarea` (6) + `descargar-firmado` (7).
+
+**`GET /rest/sdpr/simulacion/avisos?usuario=`** → arreglo, la más reciente primero:
+```json
+[ { "processId": "TASK-…", "creada": "2026-12-10T13:05:11", "usuario": "…", "pdfNombre": "contrato-adhesion-simulacion-1700000002.pdf",
+    "simulacion": true, "webhookRecibido": true, "webhookHora": "2026-12-10T13:40:02", "avisos": 1,
+    "status": "SC_ESTADO_CONTRATO_COMPLETADO", "dateEnd": "2026-12-17 13:05:11", "pdfIds": ["…"], "errorConsulta": null } ]
+```
+Con el `pdfId` se baja el firmado con `descargar-firmado` (paso 7).
+
+**Marca de agua en `RPRT_CNTR_ADHS`:** parámetro nuevo `MARCA_AGUA` (String), impreso en la banda `background` solo si no es null. El
+contrato real no lo manda y sale **igual** (verificado: mismos elementos, coordenadas y posiciones de firma antes y después, opciones 1, 2 y 3).
 
 ### 6 a 9
 Un solo campo (`processId` o `pdfId`). En 7 y 8 el PDF viene en `pdfBase64` / `pdfNombre`.

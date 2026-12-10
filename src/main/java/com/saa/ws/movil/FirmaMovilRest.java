@@ -51,6 +51,9 @@ public class FirmaMovilRest {
             }
             Map<String, Object> cuerpo = new LinkedHashMap<>();
             cuerpo.put("procesado", r.isProcesado());
+            if (r.isPrueba()) {
+                cuerpo.put("prueba", Boolean.TRUE); // tarea de la consola de pruebas (sdpr): solo se anotó en memoria
+            }
             cuerpo.put("motivo", r.getMotivo());
             return Response.status(Response.Status.OK).entity(cuerpo).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {

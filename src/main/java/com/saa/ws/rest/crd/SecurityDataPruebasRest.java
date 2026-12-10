@@ -2,6 +2,7 @@ package com.saa.ws.rest.crd;
 
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,8 @@ import org.jboss.resteasy.plugins.providers.multipart.MultipartFormDataInput;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.saa.basico.ejb.UsuarioValidacionService;
 import com.saa.basico.util.IncomeException;
 import com.saa.basico.util.UsuarioInvalidoException;
@@ -22,6 +25,7 @@ import com.saa.ejb.crd.firma.ProveedorFirmaElectronica.PosicionesFirma;
 import com.saa.ejb.crd.firma.ProveedorFirmaException;
 import com.saa.ejb.crd.firma.SecurityDataPruebas;
 import com.saa.ejb.crd.firma.SecurityDataPruebas.Archivo;
+import com.saa.ejb.crd.firma.TareasPruebaConsola;
 import com.saa.ejb.crd.service.SecurityDataPruebasService;
 
 import jakarta.ejb.EJB;
@@ -147,17 +151,114 @@ public class SecurityDataPruebasRest {
             Map<String, List<InputPart>> form = input.getFormDataMap();
             JsonNode datos = datos(form);
             List<Archivo> archivos = archivos(form, "archivo");
-            if (archivos.isEmpty() && datos != null && datos.hasNonNull("idContrato")
-                    && !datos.get("idContrato").asText().trim().isEmpty()) {
+            boolean conContrato = datos != null && datos.hasNonNull("idContrato") && !datos.get("idContrato").asText().trim().isEmpty();
+            JsonNode simulacion = datos != null ? datos.get("simulacion") : null;
+            boolean conSimulacion = simulacion != null && !simulacion.isNull();
+            if (conSimulacion && (conContrato || !archivos.isEmpty())) {
+                throw new IncomeException("PARAMETRO_INVALIDO: datos.simulacion va sin archivo y sin idContrato");
+            }
+            if (conSimulacion) {
+                // Simulación: PDF con los datos digitados (marca de agua) y, si no vienen, las posiciones calculadas sobre ESE PDF.
+                SecurityDataPruebasService.SimulacionContrato s = pruebasService.simularContrato(simulacion);
+                archivos.add(s.getArchivo());
+                datos = conPosicionesCalculadas((ObjectNode) datos, s.getPosiciones());
+            } else if (archivos.isEmpty() && conContrato) {
                 try {
                     archivos.add(pruebasService.generarPdfContrato(Long.valueOf(datos.get("idContrato").asText().trim())));
                 } catch (NumberFormatException e) {
                     throw new IncomeException("PARAMETRO_INVALIDO: idContrato debe ser un número");
                 }
             }
-            return ok(SecurityDataPruebas.ejecutar(5, datos, archivos));
+            SecurityDataPruebas.Resultado r = SecurityDataPruebas.ejecutar(5, datos, archivos);
+            // Se recuerda en memoria para reconocer su aviso (webhook); ver TareasPruebaConsola.
+            TareasPruebaConsola.registrar(SecurityDataPruebas.processIdCreado(r), usuario,
+                archivos.isEmpty() ? null : archivos.get(0).getNombre(), conSimulacion);
+            return ok(r);
         } catch (Throwable e) {
             return respuestaError(e);
+        }
+    }
+
+    /**
+     * POST /rest/sdpr/simulacion/vista-previa?usuario — cuerpo JSON con los campos de la simulación (o {@code {simulacion:{…}}}):
+     * {@code {pdfBase64, pdfNombre, posiciones:{participe:[…], representante:[…]}}}. No llama al proveedor ni toca la base.
+     */
+    @POST
+    @Path("/simulacion/vista-previa")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response simulacionVistaPrevia(@QueryParam("usuario") String usuario, String cuerpo) {
+        System.out.println("LLEGA AL SERVICIO POST sdpr/simulacion/vista-previa");
+        try {
+            usuarioValidacionService.validar(usuario);
+            Response bloqueo = bloqueoSiApagado();
+            if (bloqueo != null) {
+                return bloqueo;
+            }
+            JsonNode json = cuerpo == null || cuerpo.trim().isEmpty() ? null : JSON.readTree(cuerpo);
+            if (json != null && json.has("simulacion") && json.get("simulacion").isObject()) {
+                json = json.get("simulacion");
+            }
+            SecurityDataPruebasService.SimulacionContrato s = pruebasService.simularContrato(json);
+            Map<String, Object> posiciones = new LinkedHashMap<>();
+            posiciones.put("participe", posiciones(s.getPosiciones().getParticipe()));
+            posiciones.put("representante", posiciones(s.getPosiciones().getRepresentante()));
+            Map<String, Object> salida = new LinkedHashMap<>();
+            salida.put("pdfBase64", Base64.getEncoder().encodeToString(s.getArchivo().getContenido()));
+            salida.put("pdfNombre", s.getArchivo().getNombre());
+            salida.put("posiciones", posiciones);
+            return Response.ok(salida).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaError(e);
+        }
+    }
+
+    /**
+     * GET /rest/sdpr/simulacion/avisos?usuario — las tareas creadas desde la consola (todas, simulación o no), la más reciente
+     * primero, con si llegó su aviso (webhook) y sus pdfId. En memoria: se pierde al redesplegar.
+     */
+    @GET
+    @Path("/simulacion/avisos")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response simulacionAvisos(@QueryParam("usuario") String usuario) {
+        System.out.println("LLEGA AL SERVICIO GET sdpr/simulacion/avisos");
+        try {
+            usuarioValidacionService.validar(usuario);
+            Response bloqueo = bloqueoSiApagado();
+            if (bloqueo != null) {
+                return bloqueo;
+            }
+            return Response.ok(TareasPruebaConsola.listar()).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaError(e);
+        }
+    }
+
+    /**
+     * Si el formulario no trae posición del socio (ni {@code socioPosiciones} ni {@code socioPagina}), usa las calculadas del
+     * partícipe (2: contrato + Anexo I); igual para el representante (1). Lo que venga digitado manda.
+     */
+    private static JsonNode conPosicionesCalculadas(ObjectNode datos, PosicionesFirma calculadas) {
+        completarPosiciones(datos, "socio", calculadas.getParticipe());
+        completarPosiciones(datos, "representante", calculadas.getRepresentante());
+        return datos;
+    }
+
+    private static void completarPosiciones(ObjectNode datos, String prefijo, List<PosicionFirma> calculadas) {
+        JsonNode varias = datos.get(prefijo + "Posiciones");
+        boolean traeVarias = varias != null && varias.isArray() && varias.size() > 0;
+        boolean traeUna = datos.hasNonNull(prefijo + "Pagina") && !datos.get(prefijo + "Pagina").asText().trim().isEmpty();
+        if (traeVarias || traeUna || calculadas == null || calculadas.isEmpty()) {
+            return;
+        }
+        ArrayNode lista = datos.putArray(prefijo + "Posiciones");
+        for (PosicionFirma p : calculadas) {
+            ObjectNode o = lista.addObject();
+            o.put("pagina", p.getNumPage());
+            o.put("x", p.getX());
+            o.put("y", p.getY());
+            o.put("ancho", p.getWidth());
+            o.put("alto", p.getHeight());
         }
     }
 

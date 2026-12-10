@@ -32,6 +32,11 @@ del P12). La clave (`passSignature`) viaja solo hacia Security Data: **nunca se 
 enmascarada en la petición y en la respuesta. El `referenceCode` del paso 10 es el `signatoryId` de un firmante embebido (createTask / singleUseSignature). Contrato
 en `API-PRUEBAS-SECURITY-DATA.md`. Siguen fuera `customization` y `reactivateTask`.
 
+**Simulación de contrato (2026-12-10, pedido de Mike):** en el paso 5, una tercera fuente de PDF además de «cargar un PDF» y «usar el
+contrato N»: **datos digitados** de alguien que no es partícipe (trabajadores de ASOPREP) → `RPRT_CNTR_ADHS` real con la marca de agua
+«DOCUMENTO DE PRUEBA — SIN VALOR LEGAL», vista previa con las posiciones calculadas, y lista de avisos (webhook) de las tareas creadas desde
+la consola (en memoria: se pierde al redesplegar). Nada se graba. Contrato en `API-PRUEBAS-SECURITY-DATA.md` §5bis.
+
 ## 3. Backend
 - REST `@Path("sdpr")` (Security Data pruebas): un `POST` por paso, `sdpr/{paso}`, cuerpo JSON (multipart en 3 y 5),
   `usuario` validado (U-2). Respuesta común: `{paso, metodo, ruta, peticion, httpStatus, duracionMs, respuesta}`.

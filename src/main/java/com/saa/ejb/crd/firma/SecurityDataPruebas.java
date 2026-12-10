@@ -280,7 +280,7 @@ public final class SecurityDataPruebas {
      */
     private static Resultado crearTarea(Configuracion cfg, JsonNode in, List<Archivo> archivos) throws ProveedorFirmaException {
         if (archivos == null || archivos.isEmpty()) {
-            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": falta el PDF (parte 'archivo') o el idContrato");
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": falta el PDF (parte 'archivo'), el idContrato o datos.simulacion");
         }
         ObjectNode d = SecurityDataProveedor.JSON.createObjectNode();
         d.put("showPdf", in.has("showPdf") ? in.get("showPdf").asBoolean(true) : true);
@@ -310,7 +310,45 @@ public final class SecurityDataPruebas {
             partes.add(Parte.archivo("files", a.getNombre(), a.getContenido()));
         }
         partes.add(Parte.texto("detail", d.toString(), "application/json"));
-        return llamar(cfg, 5, "POST", "/createTask", d, partes, archivos);
+        Resultado r = llamar(cfg, 5, "POST", "/createTask", d, partes, archivos);
+        // El processId (TASK-…) se lee igual que en el flujo real: result como texto o result.processId.
+        String processId = null;
+        JsonNode res = r.crudo == null ? null : r.crudo.get("result");
+        if (r.httpStatus >= 200 && r.httpStatus < 300 && res != null && !res.isNull()) {
+            processId = res.isTextual() ? res.asText() : res.path("processId").asText(null);
+        }
+        Map<String, Object> resumen = new LinkedHashMap<>();
+        resumen.put("exito", processId != null && !processId.trim().isEmpty());
+        resumen.put("processId", processId != null && !processId.trim().isEmpty() ? processId.trim() : null);
+        r.resumen = resumen;
+        return r;
+    }
+
+    /** El processId de una tarea creada (paso 5, {@code resumen.processId}), o null si la creación falló. */
+    @SuppressWarnings("unchecked")
+    public static String processIdCreado(Resultado r) {
+        if (r == null || r.paso != 5 || !(r.resumen instanceof Map)) {
+            return null;
+        }
+        Object id = ((Map<String, Object>) r.resumen).get("processId");
+        return id != null ? id.toString() : null;
+    }
+
+    /**
+     * Para el aviso (webhook) de una tarea de la consola: {@code taskDetail} sin enmascarar, solo para leer taskStatus, dateEnd y
+     * los pdfId. Lanza si no hay comunicación o la respuesta no trae {@code result}.
+     */
+    public static JsonNode detalleTarea(String processId) throws ProveedorFirmaException {
+        Configuracion cfg = new SecurityDataProveedor().configuracion(false);
+        ObjectNode in = SecurityDataProveedor.JSON.createObjectNode();
+        in.put("processId", processId);
+        Resultado r = llamar(cfg, 6, "GET", "/taskDetail/" + id(in, "processId"), null, null, null);
+        JsonNode res = r.crudo == null ? null : r.crudo.get("result");
+        if (r.httpStatus < 200 || r.httpStatus >= 300 || res == null || !res.isObject()) {
+            throw new ProveedorFirmaException(ProveedorFirmaException.RESPUESTA_INVALIDA,
+                "taskDetail respondió HTTP " + r.httpStatus + " sin el detalle de la tarea");
+        }
+        return res;
     }
 
     private static void agregarParticipante(ArrayNode participantes, JsonNode in, String prefijo, String tipoDefecto) {

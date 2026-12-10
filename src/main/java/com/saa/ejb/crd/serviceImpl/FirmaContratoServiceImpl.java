@@ -303,6 +303,9 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
     public com.saa.ejb.crd.service.dto.ResultadoWebhookFirma procesarWebhook(String processId) throws Throwable {
         FirmaContrato firma = firmaContratoDaoService.selectByIdExterno(processId);
         if (firma == null) {
+            if (com.saa.ejb.crd.firma.TareasPruebaConsola.contiene(processId)) {
+                return avisoDeTareaDePrueba(processId);
+            }
             return new com.saa.ejb.crd.service.dto.ResultadoWebhookFirma(false, false, "processId desconocido");
         }
         long estado = firma.getEstado() != null ? firma.getEstado().longValue() : -1L;
@@ -315,6 +318,40 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
         // El camino de «actualizar»: pregunta al proveedor (no se confía en el aviso); maneja completado, rechazado, vencido y anulado.
         ResultadoOperacionFirma r = actualizarEstadoInterno(firma.getCodigo(), USUARIO_WEBHOOK);
         return new com.saa.ejb.crd.service.dto.ResultadoWebhookFirma(r.isExito(), !r.isExito(), r.isExito() ? r.getMensaje() : r.getMensaje());
+    }
+
+    /**
+     * Aviso de una tarea creada desde la consola de pruebas (no está en FRCN, sí en {@link com.saa.ejb.crd.firma.TareasPruebaConsola}).
+     * Como en el flujo real, no se confía en el aviso (solo trae el processId): status, dateEnd y pdfId salen de taskDetail. Se anota en
+     * memoria y NADA más: no se graba ningún trámite ni se toca ningún partícipe. Si taskDetail falla, se anota el error y se responde
+     * igual 200 (el firmado se puede bajar después desde la consola).
+     */
+    private com.saa.ejb.crd.service.dto.ResultadoWebhookFirma avisoDeTareaDePrueba(String processId) {
+        String status = null;
+        String dateEnd = null;
+        List<String> pdfIds = new ArrayList<>();
+        String error = null;
+        try {
+            com.fasterxml.jackson.databind.JsonNode detalle = com.saa.ejb.crd.firma.SecurityDataPruebas.detalleTarea(processId);
+            status = detalle.path("taskStatus").asText(null);
+            dateEnd = detalle.hasNonNull("dateEnd") ? detalle.get("dateEnd").asText()
+                : detalle.path("notification").path("dateEnd").asText(null);
+            com.fasterxml.jackson.databind.JsonNode pdfs = detalle.path("detailPdf");
+            if (pdfs.isArray()) {
+                for (com.fasterxml.jackson.databind.JsonNode p : pdfs) {
+                    String id = p.path("pdfId").asText(null);
+                    if (!vacio(id)) {
+                        pdfIds.add(id);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            error = e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
+        com.saa.ejb.crd.firma.TareasPruebaConsola.anotarAviso(processId, status, dateEnd, pdfIds, error);
+        System.out.println("WEBHOOK SecurityData - tarea de prueba de la consola - processId: " + processId
+            + " - status: " + status + (error != null ? " - sin detalle" : ""));
+        return com.saa.ejb.crd.service.dto.ResultadoWebhookFirma.deTareaDePrueba("tarea de prueba de la consola");
     }
 
     private ResultadoOperacionFirma actualizarEstadoInterno(Long idFirma, String usuario) throws Throwable {
