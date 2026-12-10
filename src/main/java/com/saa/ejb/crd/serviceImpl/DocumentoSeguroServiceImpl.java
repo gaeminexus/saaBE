@@ -600,7 +600,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         if (!calculo.cuadra) {
             throw new IncomeException(ERR_DISTRIBUCION_NO_CUADRA + ": el documento " + id + " no cuadra —"
                 + " valorTotal $" + redondear(doc.getValorTotal()) + ", ya cobrado $" + redondear(calculo.valorCobrado)
-                + ", préstamos $" + redondear(calculo.sumaPrestamos) + ", cuotas $" + redondear(calculo.sumaCuotas) + "; no se graba nada");
+                + ", préstamos $" + redondear(calculo.sumaPrestamos) + ", cuotas $" + redondear(calculo.sumaCuotas) + ". " + calculo.motivoNoCuadra + "; no se graba nada");
         }
 
         List<Long> idsCuotasConPeso = new ArrayList<>();
@@ -718,6 +718,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                 double sicp = nvl(cuota.getSaldoInicialCapital());
                 if (sicp > TOLERANCIA || partesIguales) {
                     c.saldoInicialCapital = Math.max(0.0, sicp);
+                    // S18b: lo ya pagado del seguro de una cuota PARCIAL cuenta como COBRADO del préstamo, igual que las cuotas PAGADAS; a la cuota se le SUMA después su parte.
+                    c.piso = Math.max(0.0, pisoPagado(cuota, pagosPorCuota, campo));
+                    cobrado = redondear(cobrado + c.piso);
                     conPeso.add(c);
                 } else {
                     // ÍTEM 0a, fallback aprobado por el árbitro: DTPRSICP nulo/≤0 — fuera del
@@ -823,27 +826,36 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             sumaPrestamos = redondear(sumaPrestamos + asignados[i]);
         }
 
+        // S18b: el asignado del préstamo se reparte entre sus cuotas pendientes (partes iguales en incendio/prendario, con los centavos a la última; por DTPRSICP en
+        // desgravamen) y a cada cuota se le SUMA lo que ya tenía pagado. Ninguna baja de lo pagado y el préstamo nunca pasa de cobrado + asignado.
         double sumaCuotasTotal = 0.0;
+        StringBuilder descuadrados = new StringBuilder();
         for (ItemPrestamoCalculo item : reparten) {
             double sumaSICP = 0.0;
             for (ItemCuotaCalculo c : item.cuotasConPeso) {
                 sumaSICP += c.saldoInicialCapital;
             }
-            double[] redondeadas;
+            double[] partesCuota;
             if (partesIguales) {
-                redondeadas = repartirPartesIguales(item.cuotasConPeso, item.valorAsignado, pagosPorCuota, campo);
+                partesCuota = repartirPartesIguales(item.cuotasConPeso, item.valorAsignado);
             } else {
                 double[] raw = new double[item.cuotasConPeso.size()];
                 for (int i = 0; i < item.cuotasConPeso.size(); i++) {
                     raw[i] = sumaSICP > 0.0 ? item.valorAsignado * item.cuotasConPeso.get(i).saldoInicialCapital / sumaSICP
                         : 0.0;
                 }
-                raw = aplicarPisoParcial(item.cuotasConPeso, raw, pagosPorCuota, campo);
-                redondeadas = redondearConSobranteAlMayor(raw, item.valorAsignado);
+                partesCuota = redondearConSobranteAlMayor(raw, item.valorAsignado);
             }
+            double sumaPartes = 0.0;
             for (int i = 0; i < item.cuotasConPeso.size(); i++) {
-                item.cuotasConPeso.get(i).seguroNuevo = redondeadas[i];
-                sumaCuotasTotal = redondear(sumaCuotasTotal + redondeadas[i]);
+                ItemCuotaCalculo c = item.cuotasConPeso.get(i);
+                c.seguroNuevo = redondear(c.piso + partesCuota[i]);
+                sumaPartes = redondear(sumaPartes + partesCuota[i]);
+            }
+            sumaCuotasTotal = redondear(sumaCuotasTotal + sumaPartes);
+            if (Math.abs(redondear(item.valorAsignado - sumaPartes)) > TOLERANCIA) {
+                descuadrados.append("; préstamo ").append(numeroPrestamoDe(item.prestamo)).append(" (asignado $")
+                    .append(redondear(item.valorAsignado)).append(", suma de sus cuotas $").append(sumaPartes).append(")");
             }
         }
 
@@ -856,6 +868,13 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         // S18: el documento cuadra cuando lo repartido en pendientes + lo ya cobrado = valorTotal.
         resultado.cuadra = Math.abs(redondear(valorTotal - (sumaPrestamos + sumaCobrado))) <= TOLERANCIA
             && Math.abs(redondear(valorTotal - (sumaCuotasTotal + sumaCobrado))) <= TOLERANCIA;
+        if (!resultado.cuadra) {
+            // S18b: cuando igual no cuadra, la vista previa dice por qué: la diferencia y los préstamos que la causan.
+            resultado.motivoNoCuadra = "valorTotal $" + redondear(valorTotal) + " − (cobrado $" + sumaCobrado + " + préstamos $" + sumaPrestamos
+                + ") = $" + redondear(valorTotal - (sumaPrestamos + sumaCobrado)) + "; valorTotal − (cobrado + cuotas $" + sumaCuotasTotal
+                + ") = $" + redondear(valorTotal - (sumaCuotasTotal + sumaCobrado))
+                + (descuadrados.length() > 0 ? ". Préstamos cuyas cuotas no suman su asignado" + descuadrados : ".");
+        }
         resultado.prestamosSinCuotasEnVigencia = sinCuotas;
         resultado.items = conPesoItems;
         return resultado;
@@ -869,6 +888,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         dto.setSumaPrestamos(calculo.sumaPrestamos);
         dto.setSumaCuotas(calculo.sumaCuotas);
         dto.setCuadra(calculo.cuadra);
+        dto.setMotivoNoCuadra(calculo.motivoNoCuadra);
         dto.setPrestamosSinCuotasEnVigencia(calculo.prestamosSinCuotasEnVigencia);
         List<PrestamoDistribucionPreview> prestamos = new ArrayList<>();
         for (ItemPrestamoCalculo item : calculo.items) {
@@ -910,94 +930,31 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
     }
 
     /**
-     * El piso de una cuota PARCIAL (o cualquiera con algo ya pagado de este campo): no baja de
-     * lo ya cobrado. El déficit que eso genera se resta, proporcional, de las cuotas del MISMO
-     * préstamo que no estén en el piso — si TODAS están en el piso, el déficit queda sin
-     * resolver y lo atrapa la invariante dura más arriba (nunca se fuerza un negativo).
-     */
-    private double[] aplicarPisoParcial(List<ItemCuotaCalculo> cuotas, double[] raw,
-            Map<Long, double[]> pagosPorCuota, long campo) {
-        double[] ajustado = Arrays.copyOf(raw, raw.length);
-        boolean[] floreado = new boolean[raw.length];
-        double deficit = 0.0;
-        for (int i = 0; i < cuotas.size(); i++) {
-            double piso = pisoPagado(cuotas.get(i).cuota, pagosPorCuota, campo);
-            if (piso > ajustado[i] + TOLERANCIA) {
-                deficit += (piso - ajustado[i]);
-                ajustado[i] = piso;
-                floreado[i] = true;
-            }
-        }
-        if (deficit > 0.0) {
-            double sumaNoFloreado = 0.0;
-            for (int i = 0; i < ajustado.length; i++) {
-                if (!floreado[i]) {
-                    sumaNoFloreado += ajustado[i];
-                }
-            }
-            if (sumaNoFloreado > 0.0) {
-                for (int i = 0; i < ajustado.length; i++) {
-                    if (!floreado[i]) {
-                        ajustado[i] = ajustado[i] - deficit * ajustado[i] / sumaNoFloreado;
-                    }
-                }
-            }
-        }
-        return ajustado;
-    }
-
-    /**
      * S21: reparto en partes IGUALES de un préstamo (incendio y prendario). Cada cuota lleva {@code total / n} redondeado a 2 decimales y la ÚLTIMA (la de vencimiento
-     * más tardío) lleva {@code total − suma de las demás}, para que el préstamo cuadre al centavo. Una cuota cuyo piso (lo ya pagado) supera su parte queda en el piso y no se
-     * toca; lo que sobra se reparte en partes iguales entre las demás y los centavos van a la última de ESAS. Si todas quedan en el piso, el déficit no se fuerza.
+     * más tardío) lleva {@code total − suma de las demás}, para que el préstamo cuadre al centavo. S18b: lo ya pagado de una cuota PARCIAL no entra aquí; se le suma después
+     * (cuenta como cobrado del préstamo), así que todas las cuotas pendientes reciben su parte igual.
      */
-    private double[] repartirPartesIguales(List<ItemCuotaCalculo> cuotas, double total,
-            Map<Long, double[]> pagosPorCuota, long campo) {
+    private double[] repartirPartesIguales(List<ItemCuotaCalculo> cuotas, double total) {
         int n = cuotas.size();
         double[] resultado = new double[n];
-        boolean[] fija = new boolean[n];
-        double restante = total;
-        int libres = n;
-        boolean cambio = true;
-        while (cambio && libres > 0) {
-            cambio = false;
-            double parte = redondear(restante / libres);
-            for (int i = 0; i < n; i++) {
-                if (fija[i]) {
-                    continue;
-                }
-                double piso = pisoPagado(cuotas.get(i).cuota, pagosPorCuota, campo);
-                if (piso > parte + TOLERANCIA) {
-                    fija[i] = true;
-                    resultado[i] = piso;
-                    restante = redondear(restante - piso);
-                    libres--;
-                    cambio = true;
-                    break;
-                }
-            }
-        }
-        if (libres == 0) {
+        if (n == 0) {
             return resultado;
         }
-        double parte = Math.max(0.0, redondear(restante / libres));
-        int ultima = -1;
+        double parte = redondear(total / n);
+        int ultima = 0;
         double sumaOtras = 0.0;
         for (int i = 0; i < n; i++) {
-            if (fija[i]) {
-                continue;
-            }
             resultado[i] = parte;
-            if (ultima < 0 || venceDespues(cuotas.get(i).cuota, cuotas.get(ultima).cuota)) {
+            if (venceDespues(cuotas.get(i).cuota, cuotas.get(ultima).cuota)) {
                 ultima = i;
             }
         }
         for (int i = 0; i < n; i++) {
-            if (!fija[i] && i != ultima) {
+            if (i != ultima) {
                 sumaOtras += resultado[i];
             }
         }
-        resultado[ultima] = Math.max(0.0, redondear(restante - sumaOtras));
+        resultado[ultima] = redondear(total - sumaOtras);
         return resultado;
     }
 
@@ -1972,6 +1929,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         double saldoInicialCapital;
         double seguroAnterior;
         double seguroNuevo;
+        /** S18b: lo ya pagado del seguro de esta cuota (PARCIAL). Cuenta como cobrado del préstamo; seguroNuevo = piso + su parte. */
+        double piso;
     }
 
     private static class ItemPrestamoCalculo {
@@ -1995,6 +1954,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         double sumaPrestamos;
         double sumaCuotas;
         boolean cuadra;
+        String motivoNoCuadra;
         List<PrestamoSinCuotasEnVigencia> prestamosSinCuotasEnVigencia;
         List<ItemPrestamoCalculo> items;
     }

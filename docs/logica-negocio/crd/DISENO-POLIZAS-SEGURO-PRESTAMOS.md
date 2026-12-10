@@ -389,3 +389,15 @@ dejaron un evento de precancelación.
 
 **Meses de la vigencia.** `mesesEntre` contaba meses calendario inclusive y del 01/08/2026 al 01/08/2027 daba 13. Ahora `ChronoUnit.MONTHS.between(inicio, fin + 1 día)`, mínimo 1: 01/08/2026–01/08/2027 → 12 y 01/08/2026–31/07/2027 → 12. Solo lo usa `calcularDistribucionAditiva` (peso del préstamo = base × meses cubiertos / meses de la vigencia); el divisor es común a todos los préstamos, así que no cambia el reparto, solo el peso que se muestra.
 
+## 13. S18b — 2026-12-09: lo ya pagado de una cuota parcial cuenta como cobrado, y la distribución cuadra siempre
+
+**El caso (factura de incendio 002-002-000137724, ya con S21):** valor total 22.318,82; ya cobrado 7.287,17; a distribuir 15.031,65; suma de préstamos 15.031,65; suma de CUOTAS 15.040,25: 8,60 de más, «No cuadra» y no se podía distribuir.
+
+**Causa.** El piso parcial. Una cuota PARCIAL con más seguro pagado que su parte quedaba fija en el piso, y el déficit se descontaba de las demás cuotas del MISMO préstamo. Si el piso pasaba de todo el asignado del préstamo (por ejemplo, su única cuota pendiente es parcial con más pagado que el asignado), no había de dónde descontar y el préstamo sumaba más que su asignado. Con partes iguales pasa más seguido que con DTPRSICP; en desgravamen también podía pasar.
+
+**Regla (los dos campos).**
+1. Lo ya pagado del seguro de una cuota PARCIAL (`pisoPagado`) cuenta como **cobrado** del préstamo, igual que las cuotas PAGADAS: `cobrado_i` = seguro de las pagadas + seguro ya pagado de las parciales dentro de la vigencia. La parte del préstamo no cambia; lo que cambia es cuánto falta por asignarle.
+2. El asignado del préstamo (`parte − cobrado`, con el reparto del exceso de siempre) se reparte entre sus cuotas pendientes (pendientes y parciales): partes iguales en incendio y prendario con los centavos a la última, por DTPRSICP en desgravamen. A la parcial se le **suma** su piso: `seguroNuevo = pagado + su parte`. Ninguna cuota baja de lo pagado y el préstamo nunca pasa de `cobrado + asignado`. Desaparece el descuento de déficit (`aplicarPisoParcial`). La NC conserva su piso propio (0 y lo ya pagado).
+3. `cuadra` = |valorTotal − (Σasignado + Σcobrado)| y lo mismo con Σcuotas, donde Σcuotas es solo lo NUEVO (`seguroNuevo − pagado`).
+4. Si igual no cuadra, `motivoNoCuadra` dice la diferencia y los préstamos cuyas cuotas no suman su asignado.
+
