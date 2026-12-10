@@ -253,3 +253,15 @@ Armado por omen-saa-2-arb a pedido del líder: la factura de incendio salía «N
 - **Qué trae:** S18b — lo ya pagado de una cuota parcial cuenta como cobrado y la parte nueva se suma encima (la distribución cuadra por construcción); `motivoNoCuadra` en la vista previa y en la confirmación.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209e.
 - **No verificado:** sin prueba contra la base.
+
+---
+
+# prod-1209g (2026-12-09, encima de prod-1209f)
+
+Armado por omen-saa-2-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1209g\SaaEAR.ear`, SHA-256 `44d0a1f1cacfe83e3648f2f61d74b776c6397f68be5556fb2c5f22179767e212`. Zip (EAR + LEEME) partido en `prod-1209g\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209g` (`2d0d8911` = prod-1209f `c42582e6` + cherry-pick de `925dcbb3`); saaFE igual a prod-1209f (`341c740`).
+- **Qué trae:** Excel de novedades con Monto abonado junto a Base y cancelados en dos hojas (en listado / fuera del listado) con total.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209f.
+- **No verificado:** no se abrió un .xlsx generado contra la base.
