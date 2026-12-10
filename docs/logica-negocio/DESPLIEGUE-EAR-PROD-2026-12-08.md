@@ -336,3 +336,15 @@ Armado por omen-saa-2-arb a pedido del líder.
 - **De dónde sale:** saaBE igual a prod-1209l (`a925d58d`); saaFE `ear/prod-1209m` = origin/main `cb8f853`.
 - **Qué trae:** filtro «Solo sin suma asegurada» con contador en la pestaña Suma asegurada.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209l.
+
+---
+
+# prod-1209n (2026-12-10, encima de prod-1209m)
+
+Armado por omen-saa-2-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1209n\SaaEAR.ear`, SHA-256 `7041cec8045ea1a7172e602931f95ac40dffda5248153ee3ceaced4218f16f4a`. Zip (EAR + LEEME) partido en `prod-1209n\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209n` (`12d6fdb7` = prod-1209m `a925d58d` + cherry-pick de `0f3a97dd`); saaFE igual a prod-1209m (`cb8f853`).
+- **Qué trae:** S26b — dentro de la vigencia de la principal la prima reemplaza el seguro viejo no pagado; solo suma antes del inicio de la vigencia.
+- **Scripts de datos aparte:** e2-144 (corrige las cuotas ya sumadas del 002-002-000139444) y e2-143 (clase de ese documento). No dependen del EAR.
+- **No verificado:** sin prueba contra la base.
