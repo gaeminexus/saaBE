@@ -1,6 +1,33 @@
 # Traspaso — equipo omen-saa-1 (máquina omen, proyecto saa, equipo 1)
 
-# ESTADO VIGENTE AL 2026-11-01 04:30 (léase primero; lo de más abajo es historia)
+# ESTADO VIGENTE AL 2026-12-10 (léase primero; lo de más abajo es historia)
+
+**Producción:** `.2.4` corre `prod-1210` (saaBE `b7df64f4`, saaFE `86fbf04`) y el borde `.2.3` corre `SaaMovilBE`
+`207591bb`. Registro: `docs/logica-negocio/DESPLIEGUE-EAR-PROD-2026-12-08.md` §prod-1210. **main** va por delante con el
+paquete de `prod-1210b` (sin armar): saaBE `61debb74`, saaFE `55a51cf8`; necesita los scripts **471 y 472 ANTES** del EAR.
+
+## Hecho el 2026-12-10 (todo en main)
+| Frente | Dónde |
+|---|---|
+| Cierre de cartera: acuerdo E-A, ⑮ reverso de pagos posteriores, ⑭ D-206 automático, control CARTERA_DEVENGO_LIBRO (propiedades apagadas) — en prod-1210, scripts 464/465 | `crd/API-CIERRE-CARTERA.md` |
+| Nuevo/Editar Partícipe sin el 400 (`cargasFamiliares`); edición de entidades sin PRTC desde el dash y la consulta (script 467 para casos viejos) | FE `2d0bf0f`, `314c971` |
+| Contrato: buscador de entidad, filiales activas, estado 1/0, CNTRIDST; imprimir sin firmar (también desde la consulta); consulta por código Petro/cédula/nombre; alta exige remuneración y crea CRD.HSTR 99 para el archivo Petro | `crd/API-FIRMA-ELECTRONICA-CONTRATO.md`, `petro/REGLAS-GENERACION-PETRO.md` §2.4 |
+| Código dactilar en la ficha (ENTDCDDC, script 466); código Petro único = ENTDRLPC (PRTCCDAL ya no se usa; la columna sigue), obligatorio y único solo en Petrocomercial | script 468 activa un partícipe nuevo a mano; 469 quedó sin uso |
+| Firma: carga manual del firmado (NUEVO → ACTIVO + HSTR de respaldo); webhook de Security Data por el **borde** (.3 `/movil/rest/webhook/securitydata` → .4 `/SaaBE/movil/firma/webhook`), probado de punta a punta en producción (200 «processId desconocido»); token en `saamovil.securitydata.webhookToken` del .3 | `crd/API-FIRMA-ELECTRONICA-CONTRATO.md` §Webhook, `crd/CONTRATO-INTRANET-MOVIL.md` |
+| prod-1210b (main): reliquidar plazo vencido con histórico CRD.LQPV (471); marca «cobrar préstamos por Petro» ENTDCBPP para no activos (472); saldo por cuota; valor original en el comité; sesión de comité en la bandeja; reporte de cancelados corregido (la marca E/P llegaba como Character: todo evento salía «Sin operación»; confirmado con EVPR 3259) | `crd/API-PASE-A-PLAZO-VENCIDO.md` §6bis, `crd/API-REPORTE-PRESTAMOS-CANCELADOS.md` §4.2 |
+| Diagnósticos de solo lectura: 470 (préstamos de no activos que Petro no cobra), 473 (cancelados), 474 (cancelado paso a paso) | `crd/sql/` |
+
+## Pendiente — del usuario
+- **prod-1210b:** correr 471 y 472 y pedir el EAR.
+- **470:** correrlo; con eso se decide si el estado 8 (ACTIVO EN MORA) entra al cobro de préstamos (hoy no entra, solo aportes).
+- **10820:** 468 con su rol Petro. **Cierre de noviembre** con el cuadre (ajuste 299,00, D-206, borrador 32142, recierre, G).
+- **Security Data:** etapa 1 (pantalla de pruebas contra su desarrollo; nadie usa «Enviar a firmar» en contratos reales), etapa 2 (credenciales y webhook de producción, delegación del representante, primer caso real). Entregar la ficha del webhook.
+- **Decidir:** permiso propio de «Recalcular liquidación»; «otorgados» por fecha del préstamo o de desembolso; quién marca a los cesantes; consulta automática cada hora de trámites ENVIADO y «Descargar firmado» en la consulta (opcionales); qué es el PRTCCDAL de 6 entidades ARCH antes de retirar la columna; logo de ASOPREP en los correos (`customization`).
+- **Datos:** 3 cancelados en estado 4 sin evento de precancelación y 1 precancelación sin origen (SIN_DATO) son reales; 5 sin operación (3653, 7580, 7586, 7587, 7621).
+
+---
+
+# ESTADO AL 2026-11-01 04:30 (histórico)
 
 **Producción corre el EAR único** (saaBE `5bae67db`, saaFE `3e3c9dc`), desplegado a las 04:28 con el hash
 verificado y el log limpio: `docs/logica-negocio/DESPLIEGUE-EAR-UNICO-2026-11-01.md`.

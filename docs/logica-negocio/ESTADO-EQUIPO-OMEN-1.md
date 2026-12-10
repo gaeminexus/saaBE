@@ -4356,3 +4356,20 @@ en producción**: recepción, beneficiarios, reparto y pago. Siguen abiertos:
 La pantalla va sin `idPermiso` y sin separar Crédito de Contabilidad: cualquiera con acceso a
 Créditos puede declarar, liquidar y revertir. La separación queda como deuda del frente de
 seguridad, que es de otro equipo, y no bloquea la salida.
+
+---
+
+# 2026-12-10 — Sesión del árbitro: contrato y firma de punta a punta, webhook por el borde, prod-1210 y paquete prod-1210b
+
+El detalle vigente y los pendientes están en `docs/equipos/saa-1.md` (estado al 2026-12-10). Resumen de lo cerrado:
+
+- **Producción:** `prod-1210` armado por el árbitro desde main (saaBE `b7df64f4`, saaFE `86fbf04`) más el WAR del borde
+  `207591bb`; desplegados. Webhook de Security Data probado de punta a punta en producción (borde → saaBE → base).
+- **Decisiones del usuario:** saaBE no se expone a internet (todo tercero entra por el borde `saaBEMobile`); un solo código
+  Petro = ENTDRLPC; el alta de contrato exige remuneración y crea el historial de sueldo 99; contrato firmado → partícipe
+  ACTIVO; reliquidar plazo vencido con histórico; marca por partícipe para cobrar préstamos de no activos por Petro.
+- **Hallazgos:** el reporte de cancelados trataba todo evento como pago suelto (marca CHAR(1) leída como Character);
+  el archivo Petro no cobra préstamos de ACTIVO EN MORA (8) — se mide con el 470 antes de decidir.
+- **Bug evitado en revisión:** IncomeException con rollback = true atrapada entre EJB dejaba rollback-only la carga del
+  firmado; ENTDCBPP NOT NULL con inserts de Hibernate en null (resuelto con @PrePersist/@PreUpdate).
+- **Scripts nuevos:** 466–474 (466/471/472 DDL; 467/468/469 datos; 470/473/474 diagnóstico).
