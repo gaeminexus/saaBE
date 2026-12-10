@@ -205,3 +205,15 @@ Armado por omen-saa-2-arb a pedido del líder, antes de distribuir la factura de
 - **Qué trae:** S18 — la distribución descuenta el seguro ya cobrado en las cuotas pagadas de la vigencia (medido: 873 préstamos, 35.175,64 ya cobrados de una factura de 158.275,32; sin S18 se cobraban dos veces). Distribuir actualiza el PSPR del listado en vez de crear otro.
 - **Sin scripts nuevos** (requiere e2-142 de prod-1209). Vuelta atrás: prod-1209.
 - **No verificado:** sin prueba contra la base, en WildFly ni en navegador.
+
+---
+
+# prod-1209c (2026-12-09, encima de prod-1209b)
+
+Armado por omen-saa-2-arb a pedido del líder, para volver a generar el listado de desgravamen de agosto.
+
+- `F:\ears\asoprep\prod-1209c\SaaEAR.ear`, SHA-256 `70e85bffa332ab879f63655f29b4e6c0bfbcbf753a76ec1993854bae6a278f64`. Zip (EAR + LEEME) partido en `prod-1209c\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209c` (`ea6e3478` = prod-1209b `ff6c249f` + cherry-pick de `1097d685`, `842ae259`); saaFE igual a prod-1209b (`0ae4061`).
+- **Qué trae:** S19 — base de desgravamen = saldo insoluto a la fecha de corte (DTPRSICP de la cuota del mes de corte), como el reporte que va al broker (medido: un préstamo de plazo vencido tenía 36.391,38 de capital vencido sumado a la base). Excel del listado en hojas Broker (formato del reporte de valores insolutos, al que reemplaza) y Control.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209b.
+- **No verificado:** las consultas nuevas (KEEP DENSE_RANK, Exter en lote) no se corrieron contra Oracle.
