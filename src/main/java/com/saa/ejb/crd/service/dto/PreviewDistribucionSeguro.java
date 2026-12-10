@@ -14,6 +14,8 @@ public class PreviewDistribucionSeguro {
     private double sumaPrestamos;
     private double sumaCuotas;
     private boolean cuadra;
+    /** S18b: null si cuadra; si no, la diferencia y los préstamos que la causan (número, asignado, suma de sus cuotas). */
+    private String motivoNoCuadra;
     private List<PrestamoSinCuotasEnVigencia> prestamosSinCuotasEnVigencia = new ArrayList<>();
     private List<PrestamoDistribucionPreview> prestamos = new ArrayList<>();
 
@@ -34,6 +36,8 @@ public class PreviewDistribucionSeguro {
 
     public boolean isCuadra() { return cuadra; }
     public void setCuadra(boolean cuadra) { this.cuadra = cuadra; }
+    public String getMotivoNoCuadra() { return motivoNoCuadra; }
+    public void setMotivoNoCuadra(String motivoNoCuadra) { this.motivoNoCuadra = motivoNoCuadra; }
 
     public List<PrestamoSinCuotasEnVigencia> getPrestamosSinCuotasEnVigencia() { return prestamosSinCuotasEnVigencia; }
     public void setPrestamosSinCuotasEnVigencia(List<PrestamoSinCuotasEnVigencia> prestamosSinCuotasEnVigencia) {

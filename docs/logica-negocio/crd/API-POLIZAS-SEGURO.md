@@ -154,6 +154,7 @@ Calcula **sin grabar**. El cálculo exacto está en el diseño §5.3:
   `valorParte` = parte anual del préstamo; `valorCobrado` = seguro ya cobrado en sus cuotas PAGADAS de la vigencia; `valorAsignado` = lo que se reparte en sus cuotas pendientes
   (`max(0, parte − cobrado)`, compensado entre los demás en proporción a su «a distribuir»). A nivel documento: `valorCobrado` = Σ cobrado y `valorADistribuir` = `valorTotal − valorCobrado`;
   `sumaPrestamos` y `sumaCuotas` son lo que se reparte en pendientes y `cuadra` compara `valorTotal` contra `sumaCuotas + valorCobrado`. Si `valorCobrado > valorTotal`: 422 `DISTRIBUCION_NO_CUADRA`.
+  S18b: `valorCobrado` incluye lo ya pagado de las cuotas PARCIALES, y `sumaCuotas` suma solo lo NUEVO de cada cuota (`seguroNuevo − pagado`). `motivoNoCuadra` (String, `null` si cuadra): cuando no cuadra, la diferencia y los préstamos que la causan (número, asignado y suma de sus cuotas); el 422 de distribuir lo trae en el mensaje.
   Detalle: DISENO-POLIZAS-SEGURO-PRESTAMOS.md §9.
 - **Cuotas en la vigencia:** `fechaVencimiento ∈ [inicio, fin]`, sin contar las CANCELADAS
   ANTICIPADAMENTE (las PAGADAS cuentan para el peso y para lo cobrado, no reciben prima nueva).
@@ -162,8 +163,7 @@ Calcula **sin grabar**. El cálculo exacto está en el diseño §5.3:
 - **Valor de cada préstamo:** `valor_i = total × w_i / Σw`.
 - **Valor de cada cuota:** en **desgravamen**, `valor_i × DTPRSICP_cuota / Σ DTPRSICP`, sumando las cuotas del préstamo
   dentro de la vigencia. En **incendio y prendario (S21)**, en **partes iguales** entre las cuotas pendientes: `valor_i / n`, redondeado a 2 decimales, y la **última** cuota
-  pendiente (vencimiento más tardío) lleva `valor_i − suma de las demás` (100,00 / 3 → 33,33 / 33,33 / 33,34). Una cuota PARCIAL no baja de lo ya pagado: queda en su piso y el resto se
-  reparte en partes iguales entre las demás (los centavos, a la última de ellas). Una cuota con DTPRSICP nulo o ≤ 0 recibe su parte igual (no es «sin peso»).
+  pendiente (vencimiento más tardío) lleva `valor_i − suma de las demás` (100,00 / 3 → 33,33 / 33,33 / 33,34). Una cuota PARCIAL (S18b): lo ya pagado de su seguro cuenta como **cobrado** del préstamo y a la cuota se le **suma** su parte (`seguroNuevo = pagado + parte`); ninguna cuota baja de lo pagado. Una cuota con DTPRSICP nulo o ≤ 0 recibe su parte igual (no es «sin peso»).
 - **Redondeo** a 2 decimales. El sobrante entre préstamos va al préstamo de mayor valor. Dentro del préstamo, en desgravamen va a su cuota de mayor valor; en incendio y prendario, a la última cuota (S21).
 - `mesesVigencia` (S21) = meses de la vigencia con el fin inclusive (`MONTHS.between(inicio, fin + 1 día)`, mínimo 1): 01/08/2026–01/08/2027 y 01/08/2026–31/07/2027 dan 12.
 
