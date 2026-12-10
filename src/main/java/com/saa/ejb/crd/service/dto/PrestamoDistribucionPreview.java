@@ -7,6 +7,8 @@ import java.util.List;
 public class PrestamoDistribucionPreview {
 
     private Long idPrestamo;
+    /** S26: true si el préstamo (de plazo vencido, sin cuotas en la vigencia) recibe su prima en sus cuotas vencidas impagas; el FE pone una leyenda. */
+    private boolean cuotasVencidas;
     private String numeroPrestamo;
     private double base;
     private long mesesCubiertos;
@@ -20,6 +22,9 @@ public class PrestamoDistribucionPreview {
     /** S18: cuotas pendientes (no pagadas, no canceladas) dentro de la vigencia. */
     private long cuotasPendientes;
     private List<CuotaDistribucionPreview> cuotas = new ArrayList<>();
+
+    public boolean isCuotasVencidas() { return cuotasVencidas; }
+    public void setCuotasVencidas(boolean cuotasVencidas) { this.cuotasVencidas = cuotasVencidas; }
 
     public Long getIdPrestamo() { return idPrestamo; }
     public void setIdPrestamo(Long idPrestamo) { this.idPrestamo = idPrestamo; }
