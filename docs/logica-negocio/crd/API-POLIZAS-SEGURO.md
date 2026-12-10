@@ -91,6 +91,15 @@ La suma asegurada **no** genera ningún asiento: la garantía en cuentas de orde
 `false` → 2 y 11; **ausente** → como siempre (incendio sí, desgravamen y prendario no). Igual en `GET /posg/listado/preview/excel`.
 **Base (S19, 2026-12-09):** en **desgravamen** `base` es el saldo insoluto a la fecha de corte: `DTPRSICP` de la primera cuota no CANCELADA ANTICIPADA con vencimiento desde el primer día del mes de corte
 (la siguiente con saldo > 0 si esa no lo tiene; si ninguna, el capital impago de siempre). En incendio y prendario sigue siendo la suma asegurada. Ver DISENO-POLIZAS-SEGURO-PRESTAMOS.md §10.
+**Excel (S19):** `GET /posg/listado/preview/excel` (mismos parámetros) y `GET /posg/{id}/listado/excel` devuelven un `.xlsx` de **dos hojas**, y reemplazan al «Reporte de valores insolutos» para el broker:
+- **«Broker»:** encabezado en la fila 1 y datos desde la 2 (sin títulos ni totales), columnas exactas y en este orden:
+  `Apellido_1 | Apellido_2 | Nombre | Fecha_Nacmto | Sexo | Tipo_Dcmto | Nro_Cedula | Fecha_Prestamo | Saldo_Insoluto | Tipo`.
+  Nombres de `razonSocial` (respaldo `nombreComercial`): token 1 = `Apellido_1`, token 2 = `Apellido_2`, el resto = `Nombre`. `Fecha_Nacmto` (dd/MM/yyyy) y `Sexo` (M / F / el valor en mayúsculas) salen del Exter del partícipe por
+  cédula normalizada (solo letras y números, mayúsculas); sin Exter quedan vacíos. `Tipo_Dcmto` = «cedula». `Nro_Cedula` = el número tal cual. `Fecha_Prestamo` = fecha de `PRSTFCHA` (solo la parte de fecha), dd/MM/yyyy.
+  `Saldo_Insoluto` = la base del listado con 2 decimales (desgravamen: saldo insoluto S19; incendio y prendario: la suma asegurada). `Tipo` = `Producto.codigoSBS`.
+- **«Control»:** número de préstamo, ID interno, cédula, estado del préstamo, base y origen de la base (desgravamen: el vencimiento de la cuota que la dio, o «RESPALDO: capital impago…»; incendio/prendario: «Suma asegurada»), y al final una fila de total.
+El `listado/excel` de un documento sale de sus PSPR (base congelada). Todo en lote: sin una consulta por fila.
+
 Devuelve los elegibles con su base, **sin grabar**:
 ```json
 [{ "idPrestamo": 4567, "numeroPrestamo": "60123", "nombreParticipe": "...", "cedula": "...",

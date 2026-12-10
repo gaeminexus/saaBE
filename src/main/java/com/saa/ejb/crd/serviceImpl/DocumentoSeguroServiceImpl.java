@@ -84,6 +84,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
     private PagoPrestamoDaoService pagoPrestamoDaoService;
 
     @EJB
+    private com.saa.ejb.crd.dao.ExterDaoService exterDaoService;
+
+    @EJB
     private EventoPrestamoDaoService eventoPrestamoDaoService;
 
     @EJB
@@ -108,6 +111,111 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             resultado.add(toCandidatoDTO(item));
         }
         return resultado;
+    }
+
+    @Override
+    public byte[] excelListadoPreview(Long tipoSeguro, LocalDate fechaCorte, Boolean incluirPlazoVencido) throws Throwable {
+        System.out.println("DocumentoSeguroServiceImpl.excelListadoPreview - tipoSeguro: " + tipoSeguro + " - fechaCorte: " + fechaCorte);
+        List<ItemCandidato> candidatos = calcularCandidatos(tipoSeguro, fechaCorte, incluirPlazoVencido);
+        List<Long> ids = new ArrayList<>();
+        Map<Long, Double> bases = new HashMap<>();
+        for (ItemCandidato c : candidatos) {
+            ids.add(c.prestamo.getCodigo());
+            bases.put(c.prestamo.getCodigo(), c.base);
+        }
+        return armarExcelBroker(tipoSeguro, fechaCorte, ids, bases);
+    }
+
+    @Override
+    public byte[] excelListadoDocumento(Long idDocumento) throws Throwable {
+        System.out.println("DocumentoSeguroServiceImpl.excelListadoDocumento - id: " + idDocumento);
+        DocumentoSeguro doc = buscarDocumento(idDocumento);
+        List<Long> ids = new ArrayList<>();
+        Map<Long, Double> bases = new HashMap<>();
+        for (PrestamoSeguro ps : prestamoSeguroDaoService.selectByDocumento(idDocumento)) {
+            ids.add(ps.getPrestamo().getCodigo());
+            bases.put(ps.getPrestamo().getCodigo(), nvl(ps.getBase()));
+        }
+        return armarExcelBroker(doc.getTipoSeguro(), doc.getFechaCorte(), ids, bases);
+    }
+
+    /**
+     * S19: arma las filas del Excel del broker EN LOTE (préstamos con su entidad y producto, Exter por cédula normalizada y la cuota que dio la base:
+     * una consulta por lote, nunca una por fila). Saldo_Insoluto es la base del listado (desgravamen: saldo insoluto; incendio y prendario: suma asegurada).
+     */
+    private byte[] armarExcelBroker(Long tipoSeguro, LocalDate fechaCorte, List<Long> ids, Map<Long, Double> bases) throws Throwable {
+        Map<Long, Prestamo> prestamos = new HashMap<>();
+        for (Prestamo p : prestamoDaoService.selectConEntidadYProducto(ids)) {
+            prestamos.put(p.getCodigo(), p);
+        }
+        java.util.Set<String> cedulas = new java.util.LinkedHashSet<>();
+        for (Prestamo p : prestamos.values()) {
+            if (p.getEntidad() != null && p.getEntidad().getNumeroIdentificacion() != null) {
+                String ced = com.saa.ejb.crd.util.ExcelListadoBroker.normalizarCedula(p.getEntidad().getNumeroIdentificacion());
+                if (!ced.isEmpty()) {
+                    cedulas.add(ced);
+                }
+            }
+        }
+        Map<String, Object[]> exterPorCedula = new HashMap<>();
+        for (Object[] f : exterDaoService.selectDatosByCedulasNormalizadas(new ArrayList<>(cedulas))) {
+            String ced = (String) f[0];
+            Object[] previo = exterPorCedula.get(ced);
+            if (previo == null || (previo[1] == null && f[1] != null)) {
+                exterPorCedula.put(ced, f);
+            }
+        }
+        Map<Long, java.time.LocalDateTime> vencimientoBase = new HashMap<>();
+        boolean desgravamen = tipoSeguro != null && tipoSeguro == TipoSeguro.DESGRAVAMEN;
+        if (desgravamen) {
+            for (Object[] f : prestamoDaoService.selectVencimientoCuotaBase(ids, fechaCorte)) {
+                Object v = f[1];
+                java.time.LocalDateTime venc = v instanceof java.sql.Timestamp ? ((java.sql.Timestamp) v).toLocalDateTime()
+                    : (v instanceof java.time.LocalDateTime ? (java.time.LocalDateTime) v : null);
+                vencimientoBase.put(((Number) f[0]).longValue(), venc);
+            }
+        }
+
+        List<com.saa.ejb.crd.util.ExcelListadoBroker.Fila> filas = new ArrayList<>();
+        for (Long id : ids) {
+            Prestamo p = prestamos.get(id);
+            com.saa.ejb.crd.util.ExcelListadoBroker.Fila fila = new com.saa.ejb.crd.util.ExcelListadoBroker.Fila();
+            fila.idInterno = id;
+            fila.saldoInsoluto = nvl(bases.get(id));
+            if (p != null) {
+                fila.numeroPrestamo = numeroPrestamoDe(p);
+                fila.estadoPrestamo = p.getIdEstado();
+                // Solo la parte de fecha de PRSTFCHA (trae horas por el desfase de zona).
+                fila.fechaPrestamo = p.getFecha() != null ? p.getFecha().toLocalDate() : null;
+                fila.tipo = p.getProducto() != null && p.getProducto().getCodigoSBS() != null ? p.getProducto().getCodigoSBS() : "";
+                if (p.getEntidad() != null) {
+                    String completo = p.getEntidad().getRazonSocial() != null ? p.getEntidad().getRazonSocial()
+                        : p.getEntidad().getNombreComercial();
+                    String[] n = com.saa.ejb.crd.util.ExcelListadoBroker.separarNombre(completo);
+                    fila.apellido1 = n[0];
+                    fila.apellido2 = n[1];
+                    fila.nombre = n[2];
+                    fila.cedula = p.getEntidad().getNumeroIdentificacion() != null ? p.getEntidad().getNumeroIdentificacion() : "";
+                    Object[] ex = exterPorCedula.get(com.saa.ejb.crd.util.ExcelListadoBroker.normalizarCedula(fila.cedula));
+                    if (ex != null) {
+                        Object nac = ex[1];
+                        fila.fechaNacimiento = nac instanceof java.sql.Timestamp ? ((java.sql.Timestamp) nac).toLocalDateTime().toLocalDate()
+                            : (nac instanceof java.sql.Date ? ((java.sql.Date) nac).toLocalDate() : null);
+                        fila.sexo = com.saa.ejb.crd.util.ExcelListadoBroker.mapearSexo((String) ex[2]);
+                    }
+                }
+            }
+            if (desgravamen) {
+                java.time.LocalDateTime venc = vencimientoBase.get(id);
+                fila.origenBase = venc != null
+                    ? "Saldo insoluto de la cuota con vencimiento " + venc.toLocalDate()
+                    : "RESPALDO: capital impago (sin saldo insoluto desde el mes de corte)";
+            } else {
+                fila.origenBase = "Suma asegurada";
+            }
+            filas.add(fila);
+        }
+        return com.saa.ejb.crd.util.ExcelListadoBroker.generar(filas);
     }
 
     @Override

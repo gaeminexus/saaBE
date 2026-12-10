@@ -49,6 +49,15 @@ public interface DocumentoSeguroService {
     /** Igual, con {@code incluirPlazoVencido} (S17); null = el comportamiento de siempre (incendio sí; los otros no). */
     List<CandidatoSeguro> previewListado(Long tipoSeguro, LocalDate fechaCorte, Boolean incluirPlazoVencido) throws Throwable;
 
+    /**
+     * Excel de la vista previa para el broker (S19): hoja «Broker» con las columnas del reporte de valores insolutos y hoja «Control».
+     * Mismos candidatos y misma base que {@link #previewListado(Long, LocalDate, Boolean)}.
+     */
+    byte[] excelListadoPreview(Long tipoSeguro, LocalDate fechaCorte, Boolean incluirPlazoVencido) throws Throwable;
+
+    /** Excel del listado ya generado para el broker (S19): sale de los PSPR, con la base congelada. */
+    byte[] excelListadoDocumento(Long idDocumento) throws Throwable;
+
     /** Paso 1 — {@code POST /posg/listado} (contrato §3). */
     DocumentoSeguroDTO generarListado(SolicitudGenerarListado solicitud) throws Throwable;
 

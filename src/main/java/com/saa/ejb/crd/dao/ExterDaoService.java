@@ -16,4 +16,12 @@ public interface ExterDaoService extends EntityDao<Exter> {
      * @throws Throwable : Excepcion
      */
     List<Exter> selectByCedula(String cedula) throws Throwable;
+
+    /**
+     * Fecha de nacimiento y género por cédula NORMALIZADA (solo letras y números, mayúsculas; igual que el FE), en lote.
+     *
+     * @param cedulasNormalizadas cédulas ya normalizadas
+     * @return filas {@code [0] cédula normalizada, [1] EXTRFCNC (fecha de nacimiento), [2] EXTRGNRO (género)}
+     */
+    List<Object[]> selectDatosByCedulasNormalizadas(List<String> cedulasNormalizadas) throws Throwable;
 }

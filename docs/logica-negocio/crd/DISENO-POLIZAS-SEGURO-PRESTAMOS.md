@@ -357,3 +357,7 @@ plazo vencido pesaba de más y su prima caía en cuotas con saldo de 61 mil (+52
 3. S15, S17 (concedido hasta el corte, plazo vencido) y los estados **no cambian**. Solo cambia la base.
 4. Va en la consulta nativa `selectCandidatosDesgravamen`: vista previa, Excel y `generarListado`. Las novedades llaman a `calcularCandidatos` con la fecha de hoy: la base de una inclusión es el
    saldo insoluto del **mes actual** (la cuota del mes en curso), que es el saldo a la fecha en que se incluye.
+
+**Ampliación (2026-12-09, decisión del usuario): el listado de seguros reemplaza al reporte de valores insolutos para el broker.** El Excel que se le manda al broker sale del listado (vista previa y listado generado), con la base S19
+(«capital sin pagar a la fecha» según la tabla = `DTPRSICP` de la cuota del mes de corte), que es el **mismo** concepto en el listado, en el Excel y en la distribución: la distribución usa la base guardada en el PSPR
+(`calcularDistribucionAditiva` lee `PSPR.base`), así que queda coherente sola. El Excel tiene la hoja «Broker» con las columnas del reporte y la hoja «Control» (ver API-POLIZAS-SEGURO.md §3).
