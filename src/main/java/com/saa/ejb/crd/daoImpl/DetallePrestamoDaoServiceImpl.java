@@ -791,7 +791,11 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 		System.out.println("DetallePrestamoDaoServiceImpl.selectControlPrelacionAlCorte - desde " + desde + " corte " + corte + (idPrestamo != null ? " préstamo " + idPrestamo : ""));
 		// Misma definición que cuadreSuper/03-trabajo/cambios-saa/c33-cuota-parcial/sql/12-control-al-corte.sql.
 		String exento = "(NVL(g.PGPRTPOO,'-') IN (" + com.saa.ejb.crd.service.PrelacionCuotas.TIPOS_EXENTOS_SQL + ")"
-			+ " OR NVL(g.PGPRSLOT,0) > " + com.saa.ejb.crd.service.PrelacionCuotas.TOLERANCIA + ")";
+			+ " OR NVL(g.PGPRSLOT,0) > " + com.saa.ejb.crd.service.PrelacionCuotas.TOLERANCIA
+			// ANCLA anterior al arranque (orden de Delta): :arranque es SIEMPRE PrelacionCuotas.desde(), no :desde (que con
+			// desde nulo vale corte+1 y eximiría un ANCLA de cualquier fecha).
+			+ " OR (UPPER(TRIM(NVL(g.PGPRTPOO,'-'))) = '" + com.saa.ejb.crd.service.PrelacionCuotas.TIPO_ANCLA + "'"
+			+ " AND g.PGPRFCHA < :arranque))";
 		Query query = em.createNativeQuery(
 			" WITH pg AS ("
 			+ "   SELECT g.DTPRCDGO, SUM(NVL(g.PGPRCPPG,0) + NVL(g.PGPRINPG,0)) nuc,"
@@ -833,6 +837,7 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 			+ " ORDER BY 1, 9");
 		query.setParameter("corteSig", java.sql.Timestamp.valueOf(corte.plusDays(1).atStartOfDay()));
 		query.setParameter("desde", java.sql.Timestamp.valueOf((desde != null ? desde : corte.plusDays(1)).atStartOfDay()));
+		query.setParameter("arranque", java.sql.Timestamp.valueOf(com.saa.ejb.crd.service.PrelacionCuotas.desde().atStartOfDay()));
 		if (idPrestamo != null) {
 			query.setParameter("idPrestamo", idPrestamo);
 		}

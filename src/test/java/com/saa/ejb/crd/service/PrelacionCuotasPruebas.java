@@ -32,6 +32,7 @@ public final class PrelacionCuotasPruebas {
         cortePagos();
         marcaSinRespaldo();
         tiposExentos();
+        anclaAnteriorAlArranque();
         roturaPrelacion();
         roturaExentaONoCuenta();
         roturaMarcaDelta();
@@ -94,6 +95,37 @@ public final class PrelacionCuotasPruebas {
         PagoPrestamo ancla = pago(9L, null, "2025-06-01", 0, 0, "PAGO_MANUAL");
         ancla.setSaldoOtros(100.0);
         verdad("PGPRSLOT > 0 exento", PrelacionCuotas.esPagoExento(ancla));
+    }
+
+    /** Pago ANCLA (G48 de mayo 2025) anterior al arranque: exento; desde el arranque, no (10-dic-2026). */
+    private static void anclaAnteriorAlArranque() {
+        verdad("ANCLA 31-may-2025 exento", PrelacionCuotas.esPagoExento(pago(1L, null, "2025-05-31", 50, 5, "ANCLA")));
+        verdad("ANCLA 1-jun-2025 no exento", !PrelacionCuotas.esPagoExento(pago(2L, null, "2025-06-01", 50, 5, "ANCLA")));
+        verdad("ANCLA 15-jul-2025 no exento", !PrelacionCuotas.esPagoExento(pago(3L, null, "2025-07-15", 50, 5, "ANCLA")));
+        verdad("pago normal anterior al arranque no exento",
+            !PrelacionCuotas.esPagoExento(pago(4L, null, "2025-05-31", 50, 5, "PAGO_MANUAL")));
+        verdad("Petro (tipo nulo) anterior al arranque no exento",
+            !PrelacionCuotas.esPagoExento(pago(5L, null, "2025-05-31", 50, 5, null)));
+        verdad("ancla en minúsculas y con espacios exento",
+            PrelacionCuotas.esPagoExento(pago(6L, null, "2025-05-31", 50, 5, "  ancla ")));
+        PagoPrestamo sinFecha = pago(7L, null, "2025-05-31", 50, 5, "ANCLA");
+        sinFecha.setFecha(null);
+        verdad("ANCLA sin fecha no exento", !PrelacionCuotas.esPagoExento(sinFecha));
+        verdad("ANCLA no es tipo exento (invariante del motor)", !PrelacionCuotas.esTipoExento("ANCLA"));
+
+        // Caso de los 5 préstamos: la #3 reabierta con saldo y la #4 (vence may-2025) respaldada por el ANCLA.
+        DetallePrestamo c3 = cuota(31L, 3, 2, "2025-04-30", 100, 10);
+        DetallePrestamo c4 = cuota(41L, 4, 4, "2025-05-31", 100, 10);
+        Map<Long, List<PagoPrestamo>> pagos = new LinkedHashMap<>();
+        pagos.put(c4.getCodigo(), Arrays.asList(pago(8L, c4, "2025-05-31", 100, 10, "ANCLA")));
+        verdad("ANCLA anterior al arranque no rompe la prelación",
+            PrelacionCuotas.detectarRotura(Arrays.asList(c3, c4), pagos, DESDE) == null);
+        pagos.put(c4.getCodigo(), Arrays.asList(pago(9L, c4, "2025-06-01", 100, 10, "ANCLA")));
+        PrelacionCuotas.Rotura r = PrelacionCuotas.detectarRotura(Arrays.asList(c3, c4), pagos, DESDE);
+        igual("ANCLA desde el arranque sí rompe", PrelacionCuotas.Rotura.PRELACION, r != null ? r.tipo : null);
+        pagos.put(c4.getCodigo(), Arrays.asList(pago(10L, c4, "2025-05-31", 100, 10, "PAGO_MANUAL")));
+        r = PrelacionCuotas.detectarRotura(Arrays.asList(c3, c4), pagos, DESDE);
+        igual("pago normal anterior al arranque sí rompe", PrelacionCuotas.Rotura.PRELACION, r != null ? r.tipo : null);
     }
 
     /** Caso tipo C1: la 11 parcial (capital 28,12 pendiente) y la 12 pagada por ventanilla. */

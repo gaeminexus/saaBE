@@ -36,7 +36,7 @@ import com.saa.rubros.EstadoCuotaPrestamo;
  * <li><b>Pagos con fecha (punto 2).</b> Con fecha de corte solo cuentan los pagos con {@code PGPRFCHA <= corte}; un
  * pago sin fecha (migración) cuenta siempre.</li>
  * <li><b>Pagos exentos.</b> Tipo {@code PRECANCELACION}, {@code ABONO_CAPITAL} o {@code ACUERDO_CONDONACION}, o con
- * {@code PGPRSLOT > 0}: ni se bloquean ni se re-imputan.</li>
+ * {@code PGPRSLOT > 0}, o {@code ANCLA} con fecha anterior al arranque: ni se bloquean ni se re-imputan.</li>
  * </ul>
  */
 public final class PrelacionCuotas {
@@ -86,6 +86,12 @@ public final class PrelacionCuotas {
      * que la precancelación: misma excepción.
      */
     public static final String TIPO_ACUERDO_CONDONACION = "ACUERDO_CONDONACION";
+
+    /**
+     * Pago sin dinero que respalda una cuota que la G48 de mayo 2025 da por pagada ({@code PGPRUSRG} {@code ANCLA-2025-05-*}).
+     * Exento solo con fecha anterior al arranque ({@link #esAnclaAnteriorAlArranque}); NO está en {@link #esTipoExento}.
+     */
+    public static final String TIPO_ANCLA = "ANCLA";
 
     /** Lista SQL de los tipos exentos (para las consultas nativas). */
     public static final String TIPOS_EXENTOS_SQL = "'" + TIPO_PRECANCELACION + "', '" + TIPO_ABONO_CAPITAL + "', '"
@@ -236,9 +242,23 @@ public final class PrelacionCuotas {
             || TIPO_ACUERDO_CONDONACION.equalsIgnoreCase(tipoPago.trim()));
     }
 
-    /** Pago exento: tipo exento o con capital registrado en {@code PGPRSLOT} (ancla del abono/precancelación, DEP). */
+    /**
+     * Pago exento: tipo exento, con capital registrado en {@code PGPRSLOT} (ancla del abono/precancelación, DEP), o pago
+     * {@link #TIPO_ANCLA} con fecha anterior al arranque ({@link #esAnclaAnteriorAlArranque}).
+     */
     public static boolean esPagoExento(PagoPrestamo pago) {
-        return pago == null || esTipoExento(pago.getTipo()) || nvl(pago.getSaldoOtros()) > TOLERANCIA;
+        return pago == null || esTipoExento(pago.getTipo()) || nvl(pago.getSaldoOtros()) > TOLERANCIA
+            || esAnclaAnteriorAlArranque(pago);
+    }
+
+    /**
+     * Pago sin dinero de tipo {@link #TIPO_ANCLA} con {@code PGPRFCHA} anterior a {@link #desde()}: respalda una cuota que la
+     * G48 de mayo 2025 da por pagada. El orden de esas cuotas viene de Delta, anterior al arranque: no rompe la prelación
+     * ni se re-imputa (10-dic-2026). Un ANCLA sin fecha o desde el arranque no es exento.
+     */
+    public static boolean esAnclaAnteriorAlArranque(PagoPrestamo pago) {
+        return pago != null && pago.getTipo() != null && TIPO_ANCLA.equalsIgnoreCase(pago.getTipo().trim())
+            && pago.getFecha() != null && pago.getFecha().toLocalDate().isBefore(desde());
     }
 
     /** Capital + interés de la cuota que no cubren los pagos dados (nunca negativo). */
