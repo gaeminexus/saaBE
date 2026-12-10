@@ -186,7 +186,7 @@ public class SeguimientoNovedadV2ServiceImpl implements SeguimientoNovedadV2Serv
 			Long n = Long.valueOf(m.group(2));
 			String r;
 			if ("entidad".equals(m.group(1))) {
-				List<?> f = em.createNativeQuery("SELECT e.ENTDRZNS, e.ENTDNMID, (SELECT MAX(pt.PRTCCDAL) FROM CRD.PRTC pt WHERE pt.ENTDCDGO = e.ENTDCDGO)"
+				List<?> f = em.createNativeQuery("SELECT e.ENTDRZNS, e.ENTDNMID, e.ENTDRLPC"
 						+ " FROM CRD.ENTD e WHERE e.ENTDCDGO = :n").setParameter("n", n).getResultList();
 				if (f.isEmpty()) {
 					r = "entidad " + n;
@@ -641,7 +641,7 @@ public class SeguimientoNovedadV2ServiceImpl implements SeguimientoNovedadV2Serv
 		List<?> filas = em.createNativeQuery("SELECT l.LNNVCDGO, l.LNNVSCNC, l.LNNVORGN, l.ASNTCDGO, a.ASNTNMAL, l.LNNVFCHA, l.LNNVDSCR,"
 				+ " l.LNNVVLOR, l.LNNVSNTD, l.LNNVSLDO, l.LNNVESTD, p.PLNNCNTA, p.PLNNNMBR, l.DEXBCDGO, x.DEXBFTRN, x.DEXBDSCR, x.DEXBREFR,"
 				+ " b.BNCONMBR, c.CNBCNMRO, pm.PLNNCNTA, pm.PLNNNMBR, l.PRSTCDGO, pr.PRSTIDAS, e.ENTDNMID, e.ENTDRZNS, l.PLNNCDGO, l.LNNVDSUS,"
-				+ " (SELECT MAX(pt.PRTCCDAL) FROM CRD.PRTC pt WHERE pt.ENTDCDGO = e.ENTDCDGO)"
+				+ " e.ENTDRLPC"
 				+ " FROM CNT.LNNV l JOIN CNT.PLNN p ON p.PLNNCDGO = l.PLNNCDGO"
 				+ " LEFT JOIN CNT.ASNT a ON a.ASNTCDGO = l.ASNTCDGO"
 				+ " LEFT JOIN CNT.DTAS dm ON dm.DTASCDGO = l.DTASCDGO LEFT JOIN CNT.PLNN pm ON pm.PLNNCDGO = dm.PLNNCDGO"
@@ -894,7 +894,7 @@ public class SeguimientoNovedadV2ServiceImpl implements SeguimientoNovedadV2Serv
 
 	private List<Map<String, Object>> detalleOrigen(Long idNovedad) {
 		List<?> filas = em.createNativeQuery("SELECT d.DONVCDGO, d.DONVGRPO, d.DONVSCNC, d.DONVTIPO, d.PRSTCDGO, pr.PRSTIDAS, e.ENTDNMID, e.ENTDRZNS,"
-				+ " (SELECT MAX(pt.PRTCCDAL) FROM CRD.PRTC pt WHERE pt.ENTDCDGO = e.ENTDCDGO), d.DTPRCDGO, d.DONVNMCT, d.DONVFCH1, d.DONVFCH2,"
+				+ " e.ENTDRLPC, d.DTPRCDGO, d.DONVNMCT, d.DONVFCH1, d.DONVFCH2,"
 				+ " d.DONVVLR1, d.DONVVLR2, d.DONVESAN, d.DONVESDS, d.DONVDSCR, dt.DTPRESTD, dt.DTPRFCPG, dt.DTPRCPTL, dt.DTPRINTR, d.PGPRCDGO,"
 				+ " d.DEXBCDGO, d.ASNTCDGO, a.ASNTNMAL"
 				+ " FROM CNT.DONV d LEFT JOIN CRD.PRST pr ON pr.PRSTCDGO = d.PRSTCDGO"
@@ -1074,7 +1074,7 @@ public class SeguimientoNovedadV2ServiceImpl implements SeguimientoNovedadV2Serv
 		if (t == null || t.length() < 3) {
 			return new ArrayList<Map<String, Object>>();
 		}
-		StringBuilder sql = new StringBuilder("SELECT e.ENTDCDGO, e.ENTDNMID, e.ENTDRZNS, (SELECT MAX(pt.PRTCCDAL) FROM CRD.PRTC pt WHERE pt.ENTDCDGO = e.ENTDCDGO)"
+		StringBuilder sql = new StringBuilder("SELECT e.ENTDCDGO, e.ENTDNMID, e.ENTDRZNS, e.ENTDRLPC"
 				+ " FROM CRD.ENTD e WHERE 1 = 1");
 		Map<String, Object> p = new LinkedHashMap<String, Object>();
 		if (t.matches("\\d+")) {

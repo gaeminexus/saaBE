@@ -12,6 +12,8 @@ public class ResultadoOperacionFirma {
     private String codigoError;
     private String mensaje;
     private TramiteFirma tramite;
+    /** Avisos de la activación del partícipe al quedar firmado el contrato (ver activarPorContratoFirmado); vacío si no aplica. */
+    private java.util.List<String> avisos = new java.util.ArrayList<>();
 
     public boolean isExito() { return exito; }
     public void setExito(boolean exito) { this.exito = exito; }
@@ -21,4 +23,6 @@ public class ResultadoOperacionFirma {
     public void setMensaje(String mensaje) { this.mensaje = mensaje; }
     public TramiteFirma getTramite() { return tramite; }
     public void setTramite(TramiteFirma tramite) { this.tramite = tramite; }
+    public java.util.List<String> getAvisos() { return avisos; }
+    public void setAvisos(java.util.List<String> avisos) { this.avisos = avisos != null ? avisos : new java.util.ArrayList<>(); }
 }

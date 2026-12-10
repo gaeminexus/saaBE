@@ -250,6 +250,14 @@ TOTALES;2 PARTICIPES;50.00;70.00;95.20;180.45;12.30;0.00;0.00;407.95
   `porFilial`, y el objeto embebido en `obtenerDetalle`) ya lo traían con una sola consulta;
   solo faltaba exponerlo como campo plano para el frontend.
 
+### 2.4 Cómo entra un partícipe nuevo en el archivo
+
+Un partícipe recién creado queda en estado 9 NUEVO y no entra en la generación (solo toma 1 ACTIVO y 8 ACTIVO EN MORA). Lo que lo deja listo:
+1. **Alta del contrato** (`POST /cntr`): crea su historial de sueldo vigente (`CRD.HSTR`, estado 99) si no tiene —sueldo = remuneración unificada, porcentajes del contrato (`CNTRPRAJ`, `CNTRPRAI`)—, que es de donde sale el monto con el rubro 242 en 0 (método de historial). Sin remuneración o sin porcentajes el contrato no se graba.
+2. **Contrato firmado** (carga manual `POST /frcn/contrato/{id}/firmado` o trámite de Security Data que queda FIRMADO; `FirmaContratoServiceImpl.activarPorContratoFirmado`, misma transacción): pasa la entidad de NUEVO (9) a ACTIVO (1) —otros estados no se tocan— y, de respaldo, crea el HSTR si todavía falta. Avisa, sin fallar, lo que le falte para entrar.
+3. **Rol Petro** (`ENTDRLPC` > 0 en Petrocomercial): lo entrega Petrocomercial y lo digita ASOPREP; no se inventa. Es el **único** código Petro: `PRTCCDAL` (`Participe.codigoAlterno`) ya no se usa. En ARCH el rol es técnico (9000000 + ENTDCDGO, lo pone la carga).
+Es la misma regla del script 468 (alta manual de un caso). Ver `crd/API-FIRMA-ELECTRONICA-CONTRATO.md`.
+
 ## 5. Relación con el proceso de carga
 
 - La generación cobra **saldos** (incluidas cuotas PARCIALES y atrasadas); la carga aplica lo

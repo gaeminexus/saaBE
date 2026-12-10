@@ -43,6 +43,10 @@ import com.saa.model.crd.NombreEntidadesCredito;
 import com.saa.model.crd.Participe;
 import com.saa.model.crd.TipoAdjunto;
 import com.saa.rubros.Estado;
+import com.saa.rubros.EstadoParticipeEntidad;
+import com.saa.rubros.Filiales;
+import com.saa.ejb.crd.dao.EntidadDaoService;
+import com.saa.model.crd.HistorialSueldo;
 import com.saa.rubros.EstadoContrato;
 import com.saa.rubros.EstadoFirmaContrato;
 import com.saa.rubros.EstadoFirmanteContrato;
@@ -116,6 +120,12 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
 
     @EJB
     private DireccionDaoService direccionDaoService;
+
+    @EJB
+    private EntidadDaoService entidadDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.service.HistorialSueldoService historialSueldoService;
 
     /** U-2: todo proceso que graba valida el usuario PRIMERO (sin usuario válido no se hace nada). */
     @EJB
@@ -297,6 +307,7 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
         Adjunto firmado = null;
         try {
             ResultadoOperacionFirma fallo = null;
+            List<String> avisos = new ArrayList<>();
             try {
                 ProveedorFirmaElectronica proveedor = proveedor();
                 ProveedorFirmaElectronica.EstadoTramite estadoProveedor = proveedor.consultar(firma.getIdExterno());
@@ -313,6 +324,7 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
                     }
                     Contrato contrato = contratoDaoService.find(new Contrato(), firma.getIdContrato());
                     firmado = registrarFirmado(firma, firmantes, pdfFirmado, contrato != null ? contrato.getEntidad() : null, usuario);
+                    avisos.addAll(activarPorContratoFirmado(contrato, usuario));
                 } else if (nuevo == EstadoFirmaContrato.RECHAZADO || nuevo == EstadoFirmaContrato.VENCIDO
                         || nuevo == EstadoFirmaContrato.ANULADO) {
                     firma.setEstado(Long.valueOf(nuevo));
@@ -331,7 +343,12 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
                 firmanteContratoDaoService.save(f, f.getCodigo());
             }
             firmaContratoDaoService.save(firma, firma.getCodigo());
-            return fallo != null ? fallo : resultado(true, null, "Estado actualizado", firma, firmantes);
+            if (fallo != null) {
+                return fallo;
+            }
+            ResultadoOperacionFirma actualizado = resultado(true, null, "Estado actualizado", firma, firmantes);
+            actualizado.setAvisos(avisos);
+            return actualizado;
         } catch (Throwable e) {
             borrarArchivoSilencioso(firmado);
             throw e;
@@ -557,16 +574,20 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
                 f.setIdExterno(r.getIdsFirmantes().get(0));
             }
             String mensaje = "Enviado a firmar";
+            List<String> avisos = new ArrayList<>();
             if (r.getPdfFirmado() != null && r.getPdfFirmado().length > 0) {
                 // Respuesta inmediata: el proveedor ya devolvió el contrato firmado por los dos.
                 firmado = registrarFirmado(firma, firmantes, r.getPdfFirmado(), entidad, usuario);
                 mensaje = "Enviado y firmado";
+                avisos.addAll(activarPorContratoFirmado(contratoDaoService.find(new Contrato(), firma.getIdContrato()), usuario));
             }
             for (FirmanteContrato fc : firmantes) {
                 firmanteContratoDaoService.save(fc, fc.getCodigo());
             }
             firmaContratoDaoService.save(firma, firma.getCodigo());
-            return resultado(true, null, mensaje, firma, firmantes);
+            ResultadoOperacionFirma enviado = resultado(true, null, mensaje, firma, firmantes);
+            enviado.setAvisos(avisos);
+            return enviado;
         } catch (ProveedorFirmaException e) {
             firma.setError(truncar(e.getMessage()));
             firmaContratoDaoService.save(firma, firma.getCodigo());
@@ -611,6 +632,133 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
                 }
             }
         }
+    }
+
+    /** Tamaño máximo del PDF firmado cargado a mano (10 MB). */
+    static final int MAX_PDF_FIRMADO_BYTES = MAX_BYTES_FIRMADO;
+    static final String ERR_PDF_INVALIDO = "PDF_INVALIDO";
+    static final String ERR_TRAMITE_FIRMADO_EXISTENTE = "TRAMITE_FIRMADO_EXISTENTE";
+    /** Proveedor del trámite creado por la carga manual del contrato firmado (FRCNPRVD): lo distingue de SECURITY_DATA. */
+    static final String PROVEEDOR_MANUAL = "MANUAL";
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public ResultadoOperacionFirma cargarFirmadoManual(Long idContrato, String usuario, byte[] pdf) throws Throwable {
+        System.out.println("cargarFirmadoManual - FirmaContrato - idContrato: " + idContrato);
+        usuario = usuarioValidacionService.validar(usuario);
+        if (idContrato == null) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": idContrato es obligatorio");
+        }
+        if (pdf == null || pdf.length == 0) {
+            throw new IncomeException(ERR_PDF_INVALIDO + ": no se recibió el PDF del contrato firmado");
+        }
+        if (pdf.length > MAX_PDF_FIRMADO_BYTES) {
+            throw new IncomeException(ERR_PDF_INVALIDO + ": el PDF pesa más de " + (MAX_PDF_FIRMADO_BYTES / (1024 * 1024)) + " MB");
+        }
+        if (pdf.length < 5 || pdf[0] != '%' || pdf[1] != 'P' || pdf[2] != 'D' || pdf[3] != 'F') {
+            throw new IncomeException(ERR_PDF_INVALIDO + ": el archivo no es un PDF (no empieza con %PDF)");
+        }
+        Contrato contrato = contratoDaoService.find(new Contrato(), idContrato);
+        if (contrato == null) {
+            throw new IncomeException(ERR_CONTRATO_NO_ENCONTRADO + ": no existe el contrato " + idContrato);
+        }
+        if (contrato.getEstado() == null || contrato.getEstado() != EstadoContrato.ACTIVO
+                || contrato.getFechaTerminacion() != null) {
+            throw new IncomeException(ERR_CONTRATO_NO_VIGENTE + ": el contrato " + idContrato
+                + " no está vigente (inactivo o terminado); solo se firma un contrato vigente");
+        }
+        // No se pisa un trámite: ni uno vivo (anúlelo antes, mismo criterio que el envío electrónico) ni uno ya firmado.
+        for (FirmaContrato existente : firmaContratoDaoService.selectByContrato(idContrato)) {
+            Long e = existente.getEstado();
+            if (e != null && (e == EstadoFirmaContrato.PENDIENTE_ENVIO || e == EstadoFirmaContrato.ENVIADO)) {
+                throw new IncomeException(ERR_TRAMITE_VIVO_EXISTENTE + ": el contrato " + idContrato
+                    + " ya tiene un trámite de firma vivo (" + existente.getCodigo() + "); anúlelo antes de cargar el firmado");
+            }
+            if (e != null && e == EstadoFirmaContrato.FIRMADO) {
+                throw new IncomeException(ERR_TRAMITE_FIRMADO_EXISTENTE + ": el contrato " + idContrato
+                    + " ya tiene un contrato firmado (trámite " + existente.getCodigo() + "); no se reemplaza");
+            }
+        }
+        TipoAdjunto tipoFirmado = resolverTipoAdjunto(TIPO_ADJUNTO_FIRMADO);
+        Adjunto subido = null;
+        try {
+            LocalDateTime ahora = LocalDateTime.now();
+            FirmaContrato firma = new FirmaContrato();
+            firma.setIdContrato(idContrato);
+            firma.setProveedor(PROVEEDOR_MANUAL);
+            firma.setEstado(Long.valueOf(EstadoFirmaContrato.FIRMADO));
+            firma.setHash(sha256(pdf));
+            firma.setFechaFirma(ahora);
+            firma.setFechaRegistro(ahora);
+            firma.setUsuarioRegistro(usuario);
+            firma = firmaContratoDaoService.save(firma, null);
+            subido = guardarAdjunto(pdf, nombreArchivo(idContrato, firma.getCodigo(), "firmado"), tipoFirmado,
+                contrato.getEntidad(), firma.getCodigo(), usuario);
+            firma.setIdAdjuntoFirmado(subido.getCodigo());
+            firma = firmaContratoDaoService.save(firma, firma.getCodigo());
+
+            List<String> avisos = activarPorContratoFirmado(contrato, usuario);
+            ResultadoOperacionFirma r = resultado(true, null, "Contrato firmado cargado", firma, new ArrayList<FirmanteContrato>());
+            r.setAvisos(avisos);
+            return r;
+        } catch (Throwable e) {
+            borrarArchivoSilencioso(subido);
+            throw e;
+        }
+    }
+
+    /**
+     * PUNTO ÚNICO de la regla «contrato firmado → partícipe activo». Lo llaman la carga manual del firmado y el camino del
+     * proveedor cuando el trámite queda FIRMADO. En la transacción del llamador. No lanza por datos faltantes: activa lo que puede
+     * y devuelve avisos.
+     * (a) Entidad NUEVO (9) pasa a ACTIVO (1); cualquier otro estado no se toca (un cesante o jubilado no se reactiva por esto).
+     * (b) Si la entidad queda ACTIVO y no tiene historial de sueldo estado 99 (CRD.HSTR), se crea: sueldo = remuneración unificada
+     *     del partícipe, porcentajes del contrato (jubilación CNTRPRAJ, cesantía CNTRPRAI), montos = sueldo × % / 100 a 2 decimales
+     *     (misma lógica del script 468). Es lo que lee el archivo Petro con el rubro 242 en 0.
+     * (c) En Petrocomercial el archivo exige rol Petro > 0: si falta, aviso (no se inventa).
+     */
+    private List<String> activarPorContratoFirmado(Contrato contrato, String usuario) throws Throwable {
+        List<String> avisos = new ArrayList<>();
+        Entidad ref = contrato != null ? contrato.getEntidad() : null;
+        if (ref == null || ref.getCodigo() == null) {
+            avisos.add("El contrato no tiene partícipe: no se activó nada.");
+            return avisos;
+        }
+        Entidad entidad = entidadDaoService.find(new Entidad(), ref.getCodigo());
+        if (entidad == null) {
+            avisos.add("No existe la entidad " + ref.getCodigo() + ": no se activó nada.");
+            return avisos;
+        }
+        long estado = entidad.getIdEstado() != null ? entidad.getIdEstado().longValue() : -1L;
+        if (estado == EstadoParticipeEntidad.NUEVO) {
+            entidad.setIdEstado(Long.valueOf(EstadoParticipeEntidad.ACTIVO));
+            entidad = entidadDaoService.save(entidad, entidad.getCodigo());
+            estado = EstadoParticipeEntidad.ACTIVO;
+            avisos.add("El partícipe pasó de NUEVO a ACTIVO.");
+        } else if (estado != EstadoParticipeEntidad.ACTIVO) {
+            avisos.add("El partícipe está en estado " + estado + ": no se cambió (solo NUEVO pasa a ACTIVO) ni se creó su historial de sueldo.");
+            return avisos;
+        }
+
+        // (b) respaldo: el historial de sueldo vigente para el archivo Petro (normalmente ya lo creó el alta del contrato). Mismo método.
+        // Se consulta el motivo ANTES de crear: una IncomeException (rollback=true) que cruza el límite del EJB marca la transacción como rollback-only
+        // aunque se atrape, y se deshará la carga del firmado y la activación.
+        String motivoHstr = historialSueldoService.motivoNoCreable(entidad.getCodigo(), contrato.getPorcentajeAporteJubilacion(),
+            contrato.getPorcentajeAporteIndividual());
+        if (motivoHstr != null) {
+            avisos.add("No entrará en el archivo Petro hasta corregir esto: " + motivoHstr);
+        } else if (historialSueldoService.crearVigenteSiFalta(entidad.getCodigo(), contrato.getPorcentajeAporteJubilacion(),
+                contrato.getPorcentajeAporteIndividual(), usuario) != null) {
+            avisos.add("Se creó el historial de sueldo del partícipe para el archivo Petro.");
+        }
+
+        // (c) rol Petro en Petrocomercial
+        if (entidad.getFilial() != null && entidad.getFilial().getCodigo() != null
+                && entidad.getFilial().getCodigo().longValue() == Filiales.PETROCOMERCIAL
+                && (entidad.getRolPetroComercial() == null || entidad.getRolPetroComercial().longValue() <= 0L)) {
+            avisos.add("No entrará en el archivo Petro hasta asignarle el rol Petro (la filial Petrocomercial exige un rol mayor que 0).");
+        }
+        return avisos;
     }
 
     private ResultadoOperacionFirma resultado(boolean exito, String codigo, String mensaje, FirmaContrato firma,

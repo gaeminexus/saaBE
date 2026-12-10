@@ -20,6 +20,9 @@ public class ContratoServiceImpl implements ContratoService {
     @EJB
     private ContratoDaoService contratoDaoService;
 
+    @EJB
+    private com.saa.ejb.crd.service.HistorialSueldoService historialSueldoService;
+
     /**
      * Recupera un registro de Contrato por su ID.
      */
@@ -72,6 +75,11 @@ public class ContratoServiceImpl implements ContratoService {
     public Contrato saveSingle(Contrato contrato) throws Throwable {
         System.out.println("saveSingle - Contrato");
         if(contrato.getCodigo() == null){
+        	// El historial de sueldo vigente (CRD.HSTR 99) lo lee el archivo Petro: el contrato NO se graba sin remuneración del partícipe ni porcentajes
+        	// (IncomeException con mensaje claro). Se crea acá, en la misma transacción, si no existía (si falla el contrato, se deshace).
+        	Long idEntidad = contrato.getEntidad() != null ? contrato.getEntidad().getCodigo() : null;
+        	historialSueldoService.crearVigenteSiFalta(idEntidad, contrato.getPorcentajeAporteJubilacion(), contrato.getPorcentajeAporteIndividual(),
+        			contrato.getUsuarioRegistro());
         	contrato.setEstado(Long.valueOf(EstadoContrato.ACTIVO)); //Activo
         	// CNTRIDST es NOT NULL (ORA-01400 en el alta desde la pantalla): mismos valores que el alta de la carga Petro, sin pisar lo que mande el cliente.
         	if (contrato.getIdEstado() == null) {

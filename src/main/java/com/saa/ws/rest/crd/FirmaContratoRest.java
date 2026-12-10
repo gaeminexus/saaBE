@@ -1,5 +1,6 @@
 package com.saa.ws.rest.crd;
 
+import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,7 @@ import com.saa.model.crd.NombreEntidadesCredito;
 
 import jakarta.ejb.EJB;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.FormParam;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -138,6 +140,29 @@ public class FirmaContratoRest {
     }
 
     /**
+     * POST /rest/frcn/contrato/{idContrato}/firmado?usuario= — multipart/form-data con el campo «archivo» (el PDF firmado). Carga manual
+     * del contrato firmado: crea el trámite FIRMADO (proveedor MANUAL) y activa al partícipe. 200 con {exito, mensaje, error, tramite, avisos}.
+     */
+    @POST
+    @Path("/contrato/{idContrato}/firmado")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response cargarFirmado(@PathParam("idContrato") Long idContrato, @QueryParam("usuario") String usuario,
+            @FormParam("archivo") InputStream archivo) {
+        System.out.println("LLEGA AL SERVICIO POST contrato/firmado - FRCN - idContrato: " + idContrato);
+        try {
+            if (archivo == null) {
+                throw new IncomeException("PARAMETRO_INVALIDO: falta el archivo (campo 'archivo')");
+            }
+            // Se lee con tope: un archivo más grande que el máximo se corta y el servicio lo rechaza por tamaño.
+            byte[] pdf = archivo.readNBytes(FirmaContratoService.MAX_BYTES_FIRMADO + 1);
+            return respuestaOperacion(firmaContratoService.cargarFirmadoManual(idContrato, usuario, pdf));
+        } catch (Throwable e) {
+            return respuestaError(e);
+        }
+    }
+
+    /**
      * GET /rest/frcn/contrato/{idContrato}/pdf — el contrato de adhesión (contrato + Anexo I) sin firmar, para imprimir y firmar a
      * mano. Solo lectura: no llama a Security Data ni crea trámite ni adjunto.
      */
@@ -178,6 +203,7 @@ public class FirmaContratoRest {
         cuerpo.put("mensaje", resultado.getMensaje());
         cuerpo.put("error", resultado.getCodigoError());
         cuerpo.put("tramite", resultado.getTramite());
+        cuerpo.put("avisos", resultado.getAvisos());
         return Response.status(resultado.isExito() ? Response.Status.OK : Response.Status.BAD_GATEWAY)
                 .entity(cuerpo).type(MediaType.APPLICATION_JSON).build();
     }
@@ -198,7 +224,7 @@ public class FirmaContratoRest {
             int i = mensaje.indexOf(':');
             if (i > 0 && mensaje.substring(0, i).matches("[A-Z_]+")) {
                 codigo = mensaje.substring(0, i);
-                if (codigo.equals("PARAMETRO_INVALIDO") || codigo.equals("CODIGO_DACTILAR_INVALIDO")) {
+                if (codigo.equals("PARAMETRO_INVALIDO") || codigo.equals("CODIGO_DACTILAR_INVALIDO") || codigo.equals("PDF_INVALIDO")) {
                     status = Response.Status.BAD_REQUEST.getStatusCode();
                 } else if (codigo.endsWith("_NO_ENCONTRADO")) {
                     status = Response.Status.NOT_FOUND.getStatusCode();

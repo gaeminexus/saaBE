@@ -58,6 +58,23 @@ Security Data no esté en uso. `application/pdf`, `Content-Disposition: attachme
 no llama al proveedor ni crea trámite ni adjunto ni escribe nada. Usa el mismo armado y el mismo PDF que el envío a firmar
 (`parametrosContrato` + `generarPdfContrato`). Errores: `404 CONTRATO_NO_ENCONTRADO`, `409 FORMATO_CONTRATO_PENDIENTE` (falta el `.jasper`),
 `400 PARAMETRO_INVALIDO`. No exige contrato vigente (se puede reimprimir uno ya terminado).
+### POST `/contrato/{idContrato}/firmado?usuario=`
+**Carga manual del contrato firmado** (mientras Security Data no esté en uso: se imprime con `GET /contrato/{id}/pdf`, se firma a mano y se sube el PDF).
+- Petición: `multipart/form-data` con el campo **`archivo`** (el PDF), igual que las demás cargas del proyecto (`@FormParam("archivo")`). `usuario` por query.
+- Valida: contrato existente y vigente; que sea PDF (empieza con `%PDF`); tamaño máximo 10 MB (`400 PDF_INVALIDO`). Si el contrato ya tiene un trámite vivo (estado 1 o 2): `409 TRAMITE_VIVO_EXISTENTE` (anúlelo antes). Si ya tiene un firmado: `409 TRAMITE_FIRMADO_EXISTENTE` (no se reemplaza).
+- Crea un trámite **FIRMADO** (estado 3) con `proveedor = "MANUAL"` (así se distingue de `SECURITY_DATA`; sin columna nueva), `hash` = SHA-256 del PDF y `fechaFirma` = ahora. El PDF queda como adjunto «CONTRATO DE ADHESION FIRMADO» en `idAdjuntoFirmado`, de modo que **«Descargar firmado»** (`GET /descargar/{id}?tipo=FIRMADO`) funciona igual. No hay firmantes (FRFR) ni trámite original.
+- Respuesta 200: `{ "exito": true, "mensaje": "Contrato firmado cargado", "error": null, "tramite": { …FirmaContrato… }, "avisos": [ "…" ] }`.
+- **Activa al partícipe** (`activarPorContratoFirmado`, mismo método que usa el camino de Security Data cuando el trámite queda FIRMADO, tanto en `actualizar` como en la respuesta inmediata del envío; en la misma transacción):
+  a) Si la entidad está en estado NUEVO (9) pasa a ACTIVO (1). Cualquier otro estado no se toca (un cesante o jubilado no se reactiva por esto).
+  b) Respaldo: si la entidad queda ACTIVO y todavía no tiene historial de sueldo estado 99 (`CRD.HSTR`), se crea con el mismo método del alta del contrato (`HistorialSueldoService.crearVigenteSiFalta`). Normalmente ya existe, porque el alta del contrato lo crea (ver abajo).
+  c) No falla por datos faltantes: activa lo que puede y devuelve `avisos`, p. ej. «No entrará en el archivo Petro hasta corregir esto: …» o «…hasta asignarle el rol Petro…» (filial Petrocomercial con rol ≤ 0).
+- En los endpoints `enviar` y `actualizar` la respuesta también trae `avisos` (vacío salvo cuando el trámite quedó FIRMADO).
+
+### Alta del contrato (`POST /cntr`): historial de sueldo
+Al **grabar** un contrato nuevo (no al editarlo) `ContratoServiceImpl.saveSingle` exige, ANTES de grabar, que el partícipe tenga remuneración unificada > 0 y que el contrato tenga al menos un porcentaje de aporte (jubilación o cesantía) > 0; si no, `400` con el mensaje tal cual (p. ej. «El partícipe no tiene remuneración unificada registrada: complétela en su ficha antes de ingresar el contrato»). En la misma transacción crea el historial de sueldo vigente (`CRD.HSTR` estado 99) si no existía: sueldo = remuneración unificada; porcentajes del contrato (`CNTRPRAJ` → jubilación, `CNTRPRAI` → cesantía); montos = sueldo × % / 100 a 2 decimales; adicional 0. Si ya hay un HSTR 99, no lo toca. Los porcentajes se guardan en HSTR redondeados al entero (la columna de la entidad es entera); los montos usan el porcentaje exacto. La respuesta sigue siendo el `Contrato`. La carga Petro crea contratos por su propio camino (DAO directo) y no pasa por esta validación.
+
+### Rol Petro y código Petro del partícipe
+`Entidad.rolPetroComercial` (ENTDRLPC) lo entrega Petrocomercial y lo digita ASOPREP, y es **el único código Petro del sistema**: `Participe.codigoAlterno` (PRTCCDAL) ya no se usa ni se mapea (un FE viejo que lo mande se ignora; la columna sigue en la base hasta que se retire con su DDL). Al guardar la entidad por servicio, SOLO en la filial Petrocomercial (filial == 1; sin filial no se exige) el rol es obligatorio y > 0 y no puede tenerlo otra entidad; se valida solo cuando es alta o el rol cambia (no bloquea editar otros datos de una entidad que ya traía un rol repetido o vacío). En ARCH el rol es técnico (9000000 + ENTDCDGO, lo graba la carga) y no se valida en la ficha. Errores `400`: `ROL_PETRO_OBLIGATORIO`, `ROL_PETRO_DUPLICADO`.
 ### GET `/descargar/{id}?tipo=ORIGINAL|FIRMADO`
 `application/pdf` con `Content-Disposition: attachment`.
 ### Lectura estándar

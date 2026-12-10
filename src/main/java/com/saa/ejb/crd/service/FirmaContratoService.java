@@ -22,6 +22,9 @@ import jakarta.ejb.Local;
 @Local
 public interface FirmaContratoService extends EntityService<FirmaContrato> {
 
+    /** Tamaño máximo del PDF firmado cargado a mano: 10 MB. */
+    int MAX_BYTES_FIRMADO = 10 * 1024 * 1024;
+
     /**
      * Crea el trámite y lo manda a firmar. Valida contrato vigente, sin trámite vivo, partícipe con cédula y contacto; genera
      * el PDF (FORMATO_CONTRATO_PENDIENTE mientras no exista el reporte), lo guarda como adjunto con su SHA-256, copia el
@@ -49,6 +52,13 @@ public interface FirmaContratoService extends EntityService<FirmaContrato> {
      * no crea trámite ni adjunto. CONTRATO_NO_ENCONTRADO si no existe; FORMATO_CONTRATO_PENDIENTE si falta el .jasper.
      */
     byte[] imprimirContrato(Long idContrato) throws Throwable;
+
+    /**
+     * Carga a mano el PDF del contrato firmado (mientras Security Data no esté en uso): crea un trámite FIRMADO con proveedor MANUAL, guarda
+     * el PDF como el adjunto «firmado» y activa al partícipe (activarPorContratoFirmado). Valida %PDF y tamaño (10 MB). No pisa un trámite vivo ni
+     * uno ya firmado. Devuelve el trámite y los avisos.
+     */
+    ResultadoOperacionFirma cargarFirmadoManual(Long idContrato, String usuario, byte[] pdf) throws Throwable;
 
     /** Historial de trámites de un contrato (el más reciente primero) con sus firmantes. */
     List<TramiteFirma> consultarPorContrato(Long idContrato) throws Throwable;

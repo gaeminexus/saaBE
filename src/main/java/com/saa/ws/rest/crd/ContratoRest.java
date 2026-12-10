@@ -100,7 +100,7 @@ public class ContratoRest {
             Contrato resultado = contratoService.saveSingle(registro);
             return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al actualizar contrato: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            return Response.status(e instanceof com.saa.basico.util.IncomeException ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR).entity(e instanceof com.saa.basico.util.IncomeException ? e.getMessage() : "Error al actualizar contrato: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
 
@@ -113,7 +113,7 @@ public class ContratoRest {
             Contrato resultado = contratoService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Error al crear contrato: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
+            return Response.status(e instanceof com.saa.basico.util.IncomeException ? Response.Status.BAD_REQUEST : Response.Status.INTERNAL_SERVER_ERROR).entity(e instanceof com.saa.basico.util.IncomeException ? e.getMessage() : "Error al crear contrato: " + e.getMessage()).type(MediaType.APPLICATION_JSON).build();
         }
     }
 

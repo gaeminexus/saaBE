@@ -3,6 +3,8 @@ package com.saa.model.crd;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import jakarta.persistence.Basic;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -19,6 +21,8 @@ import jakarta.persistence.Table;
  * Representa la tabla PRTC (Participe).
  */
 @SuppressWarnings("serial")
+// PRTCCDAL (codigoAlterno) ya no se usa: el único código Petro es Entidad.rolPetroComercial (ENTDRLPC). Un FE viejo que todavía lo mande no rompe la lectura del JSON.
+@JsonIgnoreProperties(value = {"codigoAlterno"})
 @Entity
 @Table(name = "PRTC", schema = "CRD")
 @NamedQueries({
@@ -48,10 +52,6 @@ public class Participe implements Serializable {
     @Basic
     @Column(name = "TPCLCDGO")
     private Long tipoCalificacion;
-
-    @Basic
-    @Column(name = "PRTCCDAL")
-    private Long codigoAlterno;
 
     /**
      * Remuneración unificada. Cambiado de Long a Double: PRTCRMUN es NUMBER sin precisión
@@ -165,14 +165,6 @@ public class Participe implements Serializable {
 
     public void setTipoCalificacion(Long tipoCalificacion) {
         this.tipoCalificacion = tipoCalificacion;
-    }
-
-    public Long getCodigoAlterno() {
-        return codigoAlterno;
-    }
-
-    public void setCodigoAlterno(Long codigoAlterno) {
-        this.codigoAlterno = codigoAlterno;
     }
 
     public Double getRemuneracionUnificada() {

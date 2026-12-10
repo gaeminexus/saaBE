@@ -19,6 +19,12 @@ public class HistorialSueldoServiceImpl implements HistorialSueldoService {
     @EJB
     private HistorialSueldoDaoService historialDaoService;
 
+    @EJB
+    private com.saa.ejb.crd.dao.ParticipeDaoService participeDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.EntidadDaoService entidadDaoService;
+
     @Override
     public HistorialSueldo selectById(Long id) throws Throwable {
         System.out.println("Ingresa al selectById HistorialSueldo con id: " + id);
@@ -70,6 +76,61 @@ public class HistorialSueldoServiceImpl implements HistorialSueldoService {
             throw new IncomeException("Busqueda por criterio HistorialSueldo no devolvió ningún registro");
         }
         return result;
+    }
+
+    @Override
+    public String motivoNoCreable(Long idEntidad, Double porcentajeJubilacion, Double porcentajeCesantia) throws Throwable {
+        String motivo = motivoDatosFaltantes(idEntidad, porcentajeJubilacion, porcentajeCesantia);
+        if (motivo != null && idEntidad != null && historialDaoService.selectByEntidadYEstadoActivo(idEntidad) != null) {
+            return null; // ya tiene su historial vigente: no hay nada que crear
+        }
+        return motivo;
+    }
+
+    /** Qué falta para poder crear el historial (siempre se evalúa, exista o no); null si está todo. No lanza por datos faltantes. */
+    private String motivoDatosFaltantes(Long idEntidad, Double porcentajeJubilacion, Double porcentajeCesantia) throws Throwable {
+        if (idEntidad == null) {
+            return "El contrato no tiene partícipe: no se puede crear su historial de sueldo.";
+        }
+        List<com.saa.model.crd.Participe> participes = participeDaoService.selectByEntidad(idEntidad);
+        Double sueldo = participes != null && !participes.isEmpty() ? participes.get(0).getRemuneracionUnificada() : null;
+        if (sueldo == null || sueldo.doubleValue() <= 0D) {
+            return "El partícipe no tiene remuneración unificada registrada: complétela en su ficha antes de ingresar el contrato";
+        }
+        double pjb = porcentajeJubilacion != null ? porcentajeJubilacion.doubleValue() : 0D;
+        double pcn = porcentajeCesantia != null ? porcentajeCesantia.doubleValue() : 0D;
+        if (pjb <= 0D && pcn <= 0D) {
+            return "El contrato no tiene porcentajes de aporte: indique al menos el de jubilación o el de cesantía (mayor que 0)";
+        }
+        return null;
+    }
+
+    @Override
+    public HistorialSueldo crearVigenteSiFalta(Long idEntidad, Double porcentajeJubilacion, Double porcentajeCesantia, String usuario)
+            throws Throwable {
+        System.out.println("crearVigenteSiFalta HistorialSueldo - entidad: " + idEntidad);
+        String motivo = motivoDatosFaltantes(idEntidad, porcentajeJubilacion, porcentajeCesantia);
+        if (motivo != null) {
+            throw new IncomeException(motivo);
+        }
+        Double sueldo = participeDaoService.selectByEntidad(idEntidad).get(0).getRemuneracionUnificada();
+        double pjb = porcentajeJubilacion != null ? porcentajeJubilacion.doubleValue() : 0D;
+        double pcn = porcentajeCesantia != null ? porcentajeCesantia.doubleValue() : 0D;
+        if (historialDaoService.selectByEntidadYEstadoActivo(idEntidad) != null) {
+            return null; // ya tiene su historial vigente: no se toca
+        }
+        HistorialSueldo h = new HistorialSueldo();
+        h.setEntidad(entidadDaoService.find(new com.saa.model.crd.Entidad(), idEntidad));
+        h.setSueldo(sueldo);
+        h.setPorcentajeJubilacion(Long.valueOf(Math.round(pjb)));
+        h.setPorcentajeCesantia(Long.valueOf(Math.round(pcn)));
+        h.setMontoJubilacion(Double.valueOf(Math.round(sueldo.doubleValue() * pjb) / 100.0D));
+        h.setMontoCesantia(Double.valueOf(Math.round(sueldo.doubleValue() * pcn) / 100.0D));
+        h.setMontoAdicional(Double.valueOf(0D));
+        h.setUsuarioIngreso(usuario);
+        h.setFechaIngreso(java.time.LocalDateTime.now());
+        h.setEstado(Long.valueOf(99L));
+        return historialDaoService.save(h, null);
     }
 
     @Override

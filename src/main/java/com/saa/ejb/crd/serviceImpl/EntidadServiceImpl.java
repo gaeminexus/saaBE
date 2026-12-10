@@ -12,6 +12,7 @@ import com.saa.ejb.crd.dao.EntidadDaoService;
 import com.saa.ejb.crd.service.EntidadService;
 import com.saa.ejb.crd.util.DatosObligatoriosParticipeException;
 import com.saa.ejb.crd.util.ObligatoriosFichaParticipe;
+import com.saa.ejb.crd.util.RolPetro;
 import com.saa.ejb.crd.util.ValidacionFichaParticipe;
 import com.saa.model.crd.Entidad;
 import com.saa.model.crd.NombreEntidadesCredito;
@@ -75,6 +76,7 @@ public class EntidadServiceImpl implements EntidadService {
         System.out.println("Ingresa al metodo save de EntidadService");
         for (Entidad registro : lista) {
             ValidacionFichaParticipe.validar(registro);
+            RolPetro.validar(registro, entidadDaoService);
             conservarFechaJubilacion(registro);
             entidadDaoService.save(registro, registro.getCodigo());
         }
@@ -100,6 +102,7 @@ public class EntidadServiceImpl implements EntidadService {
     public Entidad saveSingle(Entidad entidad) throws Throwable {
         System.out.println("saveSingle - Entidad");
         ValidacionFichaParticipe.validar(entidad);
+        RolPetro.validar(entidad, entidadDaoService);
         conservarFechaJubilacion(entidad);
         if(entidad.getCodigo() == null){
         	// La entidad nace pendiente de ser reportada en el G41.
