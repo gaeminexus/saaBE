@@ -8,6 +8,7 @@ import com.saa.ejb.crd.dao.ContratoDaoService;
 import com.saa.ejb.crd.service.ContratoService;
 import com.saa.model.crd.Contrato;
 import com.saa.model.crd.NombreEntidadesCredito;
+import com.saa.rubros.Estado;
 import com.saa.rubros.EstadoContrato;
 
 import jakarta.ejb.EJB;
@@ -72,6 +73,13 @@ public class ContratoServiceImpl implements ContratoService {
         System.out.println("saveSingle - Contrato");
         if(contrato.getCodigo() == null){
         	contrato.setEstado(Long.valueOf(EstadoContrato.ACTIVO)); //Activo
+        	// CNTRIDST es NOT NULL (ORA-01400 en el alta desde la pantalla): mismos valores que el alta de la carga Petro, sin pisar lo que mande el cliente.
+        	if (contrato.getIdEstado() == null) {
+        		contrato.setIdEstado(Long.valueOf(Estado.ACTIVO));
+        	}
+        	if (contrato.getFechaRegistro() == null) {
+        		contrato.setFechaRegistro(java.time.LocalDateTime.now());
+        	}
 		}
         contrato = contratoDaoService.save(contrato, contrato.getCodigo());
         return contrato;
