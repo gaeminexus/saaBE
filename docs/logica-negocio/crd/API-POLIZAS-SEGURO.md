@@ -73,7 +73,10 @@ OK**, en una transacción. Una celda no numérica o vacía → `VALOR_INVALIDO`.
   broker). Columnas: número de préstamo, cédula, partícipe, tipo de préstamo, estado y **base**
   (saldo de capital o suma asegurada).
 - `GET /posg/listado/preview/excel?tipoSeguro=&fechaCorte=`: la vista previa antes de generar.
-- `GET /posg/{idFactura}/novedades/excel?desde=&hasta=`: tres hojas: Inclusiones, Exclusiones (con la columna «Monto abonado») y Cancelados (S20).
+- `GET /posg/{idFactura}/novedades/excel?desde=&hasta=`: cuatro hojas, con encabezado en la fila 1 y los importes con 2 decimales:
+  - **Inclusiones:** número de préstamo, cédula, partícipe, tipo de préstamo, base.
+  - **Exclusiones:** número de préstamo, cédula, partícipe, **base** (saldo de capital), **monto abonado** (a la derecha de la base: el valor del evento en un abono a capital; en una precancelación, el capital de sus pagos; vacío si no hay), motivo, fecha.
+  - **Cancelados en listado** y **Cancelados fuera del listado** (S20; `enListado` true y false): número de préstamo, cédula, partícipe, base, motivo, fecha, y una **fila de total de la base** al final. Si no hay préstamos, la hoja sale igual con su encabezado y el total en 0.
 - Respuesta `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` con `Content-Disposition`.
   El frontend lo baja como blob, igual que los documentos de plazo vencido.
 
