@@ -419,3 +419,18 @@ dejaron un evento de precancelación.
 
 **Los abonos a capital no van** en este reporte (el usuario pidió los cancelados). Para agregarlos: sumar en `excelBajas` las exclusiones ABONO_CAPITAL (llevan `montoAbonado`).
 
+## 15. S23 — 2026-12-09: la factura de inclusión como documento hijo, y marcar los préstamos de una nota desde un Excel
+
+**Factura de inclusión.** Para las inclusiones, el broker a veces no emite una nota de débito sino una **factura**. `POST /posg/{idFactura}/nota` acepta la clase 1 (FACTURA) como documento HIJO de la factura principal (`POSGPADR` = la principal), con el comportamiento de la ND.
+
+**Factura principal vs. de inclusión.** El código asumía que clase FACTURA = factura principal. Ahora la principal es la que no tiene padre (`esFacturaPrincipal`) y el documento que incluye es la ND o la factura con padre (`esDocumentoDeInclusion`). Lugares de `DocumentoSeguroServiceImpl` que cambiaron:
+1. `calcularDistribucionAditiva`: la vigencia desde la emisión (antes, solo la ND) ahora es de todo documento de inclusión.
+2. `anular`: la comprobación de notas vivas es de la factura principal (la de inclusión no tiene hijos).
+3. `novedades`: exige factura principal (409 `FACTURA_INVALIDA` si es de inclusión); los «ya incluidos» cuentan las ND vivas **y** las facturas de inclusión vivas.
+4. `registrarNota`: la factura base tiene que ser principal; acepta clase 1, 2 y 3. La validación de suma asegurada (incendio/prendario) y la novedad INCLUSION valen para todo lo que no es NC.
+5. `toDTO`: las notas hijas se listan solo de la principal.
+6. `idsFamilia`: la familia sale de la principal.
+Sin cambio: `generarListado` (crea la principal), el cálculo de la NC y S22 (solo las NC cuentan como baja). El DTO ya traía `idPadre`; el FE distingue por `clase = 1` con `idPadre`.
+
+**Marcar desde Excel.** `POST /posg/{idFactura}/novedades/marcar-excel` lee un Excel (número de préstamo o cédula) y devuelve los préstamos que coinciden con las inclusiones, o con las exclusiones y cancelados sin NC, más los no encontrados y los ambiguos (una cédula con varios préstamos candidatos). Sirve para armar la ND, la factura de inclusión o la NC con lo que mandó el broker.
+

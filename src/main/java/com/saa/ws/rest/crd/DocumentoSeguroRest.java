@@ -246,6 +246,23 @@ public class DocumentoSeguroRest {
         }
     }
 
+    /** S23: marca desde un Excel (número de préstamo o cédula) los préstamos de una nota entre los candidatos de las novedades. */
+    @POST
+    @Path("/{idFactura}/novedades/marcar-excel")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response marcarExcel(@PathParam("idFactura") Long idFactura, @QueryParam("tipo") String tipo,
+            @QueryParam("desde") String desde, @QueryParam("hasta") String hasta, @MultipartForm MultipartFormDataInput input) {
+        System.out.println("DocumentoSeguroRest.marcarExcel - idFactura: " + idFactura + " - tipo: " + tipo);
+        try {
+            InputStream archivo = parteArchivo(input.getFormDataMap(), "archivo");
+            return Response.ok(documentoSeguroService.marcarDesdeExcel(idFactura, tipo, archivo, parseFecha(desde), parseFecha(hasta)))
+                .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return respuestaError(e);
+        }
+    }
+
     /** S22: el Excel mensual de bajas para el broker (cancelados y precancelaciones que todavía no salieron en una nota de crédito). */
     @GET
     @Path("/{idFactura}/novedades/bajas/excel")
