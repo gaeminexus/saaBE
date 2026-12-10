@@ -434,3 +434,11 @@ Sin cambio: `generarListado` (crea la principal), el cálculo de la NC y S22 (so
 
 **Marcar desde Excel.** `POST /posg/{idFactura}/novedades/marcar-excel` lee un Excel (número de préstamo o cédula) y devuelve los préstamos que coinciden con las inclusiones, o con las exclusiones y cancelados sin NC, más los no encontrados y los ambiguos (una cédula con varios préstamos candidatos). Sirve para armar la ND, la factura de inclusión o la NC con lo que mandó el broker.
 
+## 16. S24 — 2026-12-09: en incendio y prendario el abono a capital solo es novedad si deja meses de la vigencia sin cuota
+
+**El porqué (decisión del usuario).** En incendio y prendario la prima se calcula sobre la **suma asegurada**, y un abono a capital no la cambia: no afecta el seguro. Solo cuenta cuando el abono **reduce el plazo** y el préstamo termina **antes del fin de la vigencia**: quedan meses de cobertura sin cuota que cobrar y corresponde una NC por esos meses. En desgravamen no cambia nada: el abono baja el saldo asegurado y siempre es novedad.
+
+**Regla.** En las novedades de una factura de incendio o prendario, un ABONO_CAPITAL sale en `exclusiones` solo si la última cuota no CANCELADA ANTICIPADA (7) del préstamo vence hoy **antes** del fin de la vigencia de la factura. Un abono que solo bajó la cuota, o que acortó el plazo pero el préstamo sigue terminando después del fin de la vigencia, no sale. Referencia usada: el **fin de la vigencia de la factura** (`POSGFCFN`), no la última cuota que el préstamo tenía al generar el listado: esa no se guarda de forma confiable (el `mesesCubiertos` del PSPR se escribe recién al distribuir y cuenta también las pagadas).
+
+**Campos.** `ultimaCuota` (vencimiento de la última cuota hoy) y `mesesSinCobertura` (`MONTHS.between(ultimaCuota, fin + 1 día)`, mínimo 1, el conteo de S21) en la exclusión; nulos en desgravamen. También en el Excel de novedades. Los abonos no van en el Excel de bajas (S22); cuando se agreguen, llevarán estos campos.
+

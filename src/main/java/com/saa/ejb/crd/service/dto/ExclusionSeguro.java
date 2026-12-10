@@ -15,6 +15,10 @@ public class ExclusionSeguro {
     private LocalDate fecha;
     /** S20: capital abonado en el evento (abono a capital: el valor del evento; precancelación: el capital de los pagos del evento). Nulo si no hay de dónde sacarlo (plazo vencido, o evento sin pagos). */
     private Double montoAbonado;
+    /** S24 (incendio y prendario): vencimiento de la última cuota del préstamo hoy, en un abono a capital que lo deja terminar antes del fin de la vigencia. Nulo en lo demás. */
+    private LocalDate ultimaCuota;
+    /** S24: meses entre esa última cuota y el fin de la vigencia (el conteo de S21, mínimo 1). Nulo en lo demás. */
+    private Long mesesSinCobertura;
 
     public Long getIdPrestamo() { return idPrestamo; }
     public void setIdPrestamo(Long idPrestamo) { this.idPrestamo = idPrestamo; }
@@ -38,6 +42,10 @@ public class ExclusionSeguro {
     public void setFecha(LocalDate fecha) { this.fecha = fecha; }
     public Double getMontoAbonado() { return montoAbonado; }
     public void setMontoAbonado(Double montoAbonado) { this.montoAbonado = montoAbonado; }
+    public LocalDate getUltimaCuota() { return ultimaCuota; }
+    public void setUltimaCuota(LocalDate ultimaCuota) { this.ultimaCuota = ultimaCuota; }
+    public Long getMesesSinCobertura() { return mesesSinCobertura; }
+    public void setMesesSinCobertura(Long mesesSinCobertura) { this.mesesSinCobertura = mesesSinCobertura; }
     /** S22: número de documento de la nota de crédito viva más reciente de la familia en la que ya salió el préstamo; null si no ha salido en ninguna. */
     private String notaCredito;
     public String getNotaCredito() { return notaCredito; }

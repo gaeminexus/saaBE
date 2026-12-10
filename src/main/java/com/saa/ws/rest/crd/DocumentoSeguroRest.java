@@ -412,7 +412,7 @@ public class DocumentoSeguroRest {
             Sheet exclusiones = libro.createSheet("Exclusiones");
             Row encExc = exclusiones.createRow(0);
             // «Monto abonado» (el valor del evento en un abono a capital) queda a la derecha de la Base (saldo de capital).
-            String[] titulosExc = {"Número de préstamo", "Cédula", "Partícipe", "Base", "Monto abonado", "Motivo", "Fecha"};
+            String[] titulosExc = {"Número de préstamo", "Cédula", "Partícipe", "Base", "Monto abonado", "Última cuota", "Meses sin cobertura", "Motivo", "Fecha"};
             for (int i = 0; i < titulosExc.length; i++) {
                 encExc.createCell(i).setCellValue(titulosExc[i]);
             }
@@ -426,8 +426,14 @@ public class DocumentoSeguroRest {
                 if (ex.getMontoAbonado() != null) {
                     r.createCell(4).setCellValue(ex.getMontoAbonado());
                 }
-                r.createCell(5).setCellValue(ex.getMotivo() != null ? ex.getMotivo() : "");
-                r.createCell(6).setCellValue(ex.getFecha() != null ? ex.getFecha().toString() : "");
+                if (ex.getUltimaCuota() != null) {
+                    r.createCell(5).setCellValue(ex.getUltimaCuota().toString());
+                }
+                if (ex.getMesesSinCobertura() != null) {
+                    r.createCell(6).setCellValue(ex.getMesesSinCobertura().doubleValue());
+                }
+                r.createCell(7).setCellValue(ex.getMotivo() != null ? ex.getMotivo() : "");
+                r.createCell(8).setCellValue(ex.getFecha() != null ? ex.getFecha().toString() : "");
             }
             formatoDosDecimales(libro, exclusiones, 3, 4);
 

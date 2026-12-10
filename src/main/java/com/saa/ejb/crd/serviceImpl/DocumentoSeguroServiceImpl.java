@@ -1360,6 +1360,41 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             }
         }
 
+        // S24: en incendio y prendario un abono a capital no cambia la suma asegurada, así que no afecta el seguro. Solo es novedad si el préstamo hoy termina ANTES del fin
+        // de la vigencia de la factura (quedan meses de cobertura sin cuota: corresponde una NC por esos meses). En desgravamen todo abono sale (baja el saldo asegurado).
+        if (factura.getTipoSeguro() != null && factura.getTipoSeguro() != TipoSeguro.DESGRAVAMEN && factura.getFechaFin() != null) {
+            List<Long> idsAbono = new ArrayList<>();
+            for (ExclusionSeguro ex : resultado.getExclusiones()) {
+                if ("ABONO_CAPITAL".equals(ex.getMotivo()) && !idsAbono.contains(ex.getIdPrestamo())) {
+                    idsAbono.add(ex.getIdPrestamo());
+                }
+            }
+            if (!idsAbono.isEmpty()) {
+                Map<Long, LocalDate> ultimaCuota = new HashMap<>();
+                for (Object[] fila : prestamoDaoService.selectUltimaCuotaVigente(idsAbono)) {
+                    LocalDate v = aFecha(fila[1]);
+                    if (v != null) {
+                        ultimaCuota.put(((Number) fila[0]).longValue(), v);
+                    }
+                }
+                LocalDate finVigencia = factura.getFechaFin();
+                java.util.Iterator<ExclusionSeguro> it = resultado.getExclusiones().iterator();
+                while (it.hasNext()) {
+                    ExclusionSeguro ex = it.next();
+                    if (!"ABONO_CAPITAL".equals(ex.getMotivo())) {
+                        continue;
+                    }
+                    LocalDate ultima = ultimaCuota.get(ex.getIdPrestamo());
+                    if (ultima == null || !ultima.isBefore(finVigencia)) {
+                        it.remove();
+                    } else {
+                        ex.setUltimaCuota(ultima);
+                        ex.setMesesSinCobertura(Math.max(1L, java.time.temporal.ChronoUnit.MONTHS.between(ultima, finVigencia.plusDays(1))));
+                    }
+                }
+            }
+        }
+
         // Si el listado incluyó el plazo vencido (S17; incendio siempre lo incluyó, DISENO-SEGURO-INCENDIO-PLAZO-VENCIDO.md),
         // una declaración de plazo vencido no excluye. Si no lo incluyó, sí.
         boolean esIncendio = incluyePlazoVencido(factura.getTipoSeguro(), politicaDe(factura));
