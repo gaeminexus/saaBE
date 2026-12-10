@@ -337,3 +337,7 @@ el socio habría pagado 35.175,64 + 158.275,32. Era un cobro doble.
 
 **Persistencia sin DDL:** `PSPRVLAS` guarda lo que efectivamente se repartió en pendientes. `valorParte` y `valorCobrado` se ven en la vista previa; el rastro de lo escrito en cada cuota queda en `PSCT`
 (anterior/nuevo). No hay columnas nuevas.
+
+**Corrección (2026-12-09, misma rama):** `distribuir` creaba un PSPR nuevo por préstamo encima del que ya habían creado `generarListado` (factura) o `registrarNota` (ND), y dejaba dos filas por préstamo en el documento
+(duplicaba `selectByDocumento`: Excel, familia de ND, redistribución). Ahora **actualiza** el PSPR del cálculo (base, meses cubiertos, peso, valor asignado, cuotas repartidas) y los PSCT apuntan a ese mismo. La NC ya actualizaba el suyo.
+`anular` trabaja sobre los PSCT y no lee PSPR: no cambia. Sin datos que limpiar: ninguna factura estaba distribuida.
