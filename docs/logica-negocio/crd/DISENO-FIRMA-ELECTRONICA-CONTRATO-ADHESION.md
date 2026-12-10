@@ -219,8 +219,9 @@ Referencia de la API: `crd/REFERENCIA-API-SECURITY-DATA-DATAGREE.md` (bajada y v
 
 **Código dactilar (verificado 2026-11-10):** el usuario creía que Security Data lo pide en su parte; la prueba en
 desarrollo sin el código respondió `STY-0003 «Los dígitos del código dactilar es incorrecto»`: **lo exige en la
-validación que hace el SAA**. Se pide **en la ventana de «Enviar a firmar»** (6 caracteres alfanuméricos, lo digita
-el funcionario desde la cédula del socio), viaja a Security Data y **no se guarda** en la base ni en el log. Si
+validación que hace el SAA**. Se digita (6 caracteres alfanuméricos, desde la cédula del socio) y viaja a Security Data.
+**Cambio 2026-12-10 (decisión del usuario): se guarda en la ficha del partícipe** (`CRD.ENTD.ENTDCDDC`, script `sql/466`); el de la
+ventana «Enviar a firmar», si viene, manda sobre el guardado. Nunca se escribe en el log. Antes: «no se guarda en la base». Si
 Security Data confirma después que su enlace lo puede pedir al socio, el campo pasa a opcional.
 
 **Firma del representante:** no hay ninguna delegada todavía (`findSignatureReferences` vacío). ASOPREP la carga una

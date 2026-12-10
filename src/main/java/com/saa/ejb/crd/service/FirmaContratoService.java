@@ -44,6 +44,12 @@ public interface FirmaContratoService extends EntityService<FirmaContrato> {
     /** El PDF original o el firmado de un trámite. {@code tipo}: ORIGINAL o FIRMADO. */
     ArchivoFirma descargar(Long idFirma, String tipo) throws Throwable;
 
+    /**
+     * El PDF del contrato de adhesión (contrato + Anexo I) para imprimir y firmar a mano. Solo lectura: no llama al proveedor,
+     * no crea trámite ni adjunto. CONTRATO_NO_ENCONTRADO si no existe; FORMATO_CONTRATO_PENDIENTE si falta el .jasper.
+     */
+    byte[] imprimirContrato(Long idContrato) throws Throwable;
+
     /** Historial de trámites de un contrato (el más reciente primero) con sus firmantes. */
     List<TramiteFirma> consultarPorContrato(Long idContrato) throws Throwable;
 }

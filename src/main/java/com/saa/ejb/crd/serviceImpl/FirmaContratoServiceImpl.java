@@ -36,6 +36,7 @@ import com.saa.model.crd.Adjunto;
 import com.saa.model.crd.Contrato;
 import com.saa.model.crd.Direccion;
 import com.saa.model.crd.Entidad;
+import com.saa.ejb.crd.util.ValidacionFichaParticipe;
 import com.saa.model.crd.FirmaContrato;
 import com.saa.model.crd.FirmanteContrato;
 import com.saa.model.crd.NombreEntidadesCredito;
@@ -182,7 +183,6 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
     public ResultadoOperacionFirma enviarAFirmar(Long idContrato, String usuario, String codigoDactilar) throws Throwable {
         System.out.println("enviarAFirmar - FirmaContrato - idContrato: " + idContrato);
         usuario = usuarioValidacionService.validar(usuario);
-        codigoDactilar = validarCodigoDactilar(codigoDactilar);
         if (idContrato == null) {
             throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": idContrato es obligatorio");
         }
@@ -207,6 +207,7 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
         // El firmante: solo el partícipe (D1). Correo personal o, si no hay, institucional; celular = móvil.
         Entidad participe = contrato.getEntidad();
         FirmanteContrato firmante = armarFirmantePartícipe(participe);
+        codigoDactilar = resolverCodigoDactilar(codigoDactilar, participe);
 
         // El PDF se genera ANTES de grabar nada: si el formato no existe no queda ningún trámite a medias.
         Map<String, Object> parametrosPdf = parametrosContrato(contrato);
@@ -248,7 +249,6 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
     public ResultadoOperacionFirma reintentarEnvio(Long idFirma, String usuario, String codigoDactilar) throws Throwable {
         System.out.println("reintentarEnvio - FirmaContrato - idFirma: " + idFirma);
         usuario = usuarioValidacionService.validar(usuario);
-        codigoDactilar = validarCodigoDactilar(codigoDactilar);
         FirmaContrato firma = cargar(idFirma);
         if (firma.getEstado() == null || firma.getEstado() != EstadoFirmaContrato.PENDIENTE_ENVIO) {
             throw new IncomeException(ERR_ESTADO_INVALIDO + ": solo se reintenta un trámite pendiente de envío (estado "
@@ -269,6 +269,7 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
         if (contrato == null) {
             throw new IncomeException(ERR_CONTRATO_NO_ENCONTRADO + ": no existe el contrato " + firma.getIdContrato());
         }
+        codigoDactilar = resolverCodigoDactilar(codigoDactilar, contrato.getEntidad());
         // Las posiciones se vuelven a calcular con los datos de hoy: si cambiaron mucho (largo de la cláusula CUARTA) la
         // página podría diferir del PDF original; en ese caso anule el trámite y envíe uno nuevo.
         ProveedorFirmaElectronica.PosicionesFirma posiciones = posicionesFirma(parametrosContrato(contrato));
@@ -453,14 +454,34 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
         }
     }
 
-    /** Código dactilar: 6 caracteres alfanuméricos. Se normaliza a mayúsculas; nunca se guarda ni se escribe en un log. */
-    private static String validarCodigoDactilar(String codigo) {
-        String c = codigo == null ? "" : codigo.trim().toUpperCase();
-        if (!c.matches("[A-Z0-9]{6}")) {
+    /**
+     * Código dactilar para el envío: el del cuerpo manda si viene; si no, el de la ficha del partícipe (CRD.ENTD.ENTDCDDC).
+     * Si tampoco hay, CODIGO_DACTILAR_INVALIDO. Siempre 6 alfanuméricos en mayúsculas. Nunca se escribe en un log.
+     */
+    private static String resolverCodigoDactilar(String delCuerpo, Entidad participe) {
+        String c = ValidacionFichaParticipe.normalizarCodigoDactilar(delCuerpo);
+        if (c == null && participe != null) {
+            c = ValidacionFichaParticipe.normalizarCodigoDactilar(participe.getCodigoDactilar());
+        }
+        if (c == null) {
             throw new IncomeException(ERR_CODIGO_DACTILAR_INVALIDO
-                + ": el código dactilar debe tener 6 caracteres alfanuméricos (reverso de la cédula)");
+                + ": el código dactilar debe tener 6 caracteres alfanuméricos (reverso de la cédula); no vino en el envío ni está en la ficha del partícipe");
         }
         return c;
+    }
+
+    @Override
+    public byte[] imprimirContrato(Long idContrato) throws Throwable {
+        System.out.println("imprimirContrato - FirmaContrato - idContrato: " + idContrato);
+        if (idContrato == null) {
+            throw new IncomeException(ERR_PARAMETRO_INVALIDO + ": idContrato es obligatorio");
+        }
+        Contrato contrato = contratoDaoService.find(new Contrato(), idContrato);
+        if (contrato == null) {
+            throw new IncomeException(ERR_CONTRATO_NO_ENCONTRADO + ": no existe el contrato " + idContrato);
+        }
+        // Solo lectura: el mismo armado y el mismo PDF del envío (punto único), sin proveedor, trámite ni adjunto.
+        return generarPdfContrato(parametrosContrato(contrato));
     }
 
     /** Firmante por defecto: el partícipe. Valida cédula, nombre y al menos un medio de contacto, diciendo qué falta. */
