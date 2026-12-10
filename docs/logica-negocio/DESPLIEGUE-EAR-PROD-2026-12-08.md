@@ -359,3 +359,15 @@ Armado por omen-saa-2-arb a pedido del líder, para llevar una corrección de om
 - **De dónde sale:** saaBE igual a prod-1209n (`12d6fdb7`); saaFE `ear/prod-1209o` = origin/main `2d0bf0f`.
 - **Qué trae:** omen-saa-1 `2d0bf0f` — Nuevo/Editar Partícipe manda `cargasFamiliares` (400 «Not able to deserialize»).
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209n.
+
+---
+
+# prod-1209p (2026-12-10, encima de prod-1209o)
+
+Armado por omen-saa-2-arb a pedido del líder, para llevar correcciones de omen-saa-1.
+
+- `F:\ears\asoprep\prod-1209p\SaaEAR.ear`, SHA-256 `65ecff01e1481ec549d1aacdd199c10aec020b52d9516abdd1b7b760cf088da2`. Zip (EAR + LEEME + script 466) partido en `prod-1209p\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209p` (`be9bd54d` = prod-1209o `12d6fdb7` + cherry-pick de `c0752d71`); saaFE `ear/prod-1209p` = origin/main `54de54b` (incluye `c333cca`).
+- **Qué trae:** contrato de adhesión imprimible sin firmar, código dactilar en la ficha (ENTDCDDC), Nuevo Contrato con buscador y filiales activas, «Código Petro».
+- **Script ANTES del EAR:** `crd/sql/466_DDL_ENTD_CODIGO_DACTILAR.sql` (sin la columna la entidad no carga). Vuelta atrás: prod-1209o.
+- **No verificado:** sin prueba en WildFly ni navegador.
