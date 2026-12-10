@@ -75,7 +75,7 @@ public interface DocumentoSeguroService {
     ResultadoAnularSeguro anular(Long id, String usuario, String motivo) throws Throwable;
 
     /** {@code GET /posg/{idFactura}/novedades} (contrato §7). */
-    NovedadesSeguro novedades(Long idFactura, LocalDate desde, LocalDate hasta) throws Throwable;
+    NovedadesSeguro novedades(Long idFactura, LocalDate desde, LocalDate hasta, Boolean incluirPlazoVencido) throws Throwable;
 
     /** {@code GET /posg/{idFactura}/novedades/bajas/excel} (S22): el Excel del broker con las bajas (cancelados y precancelaciones) que todavía no salieron en una nota de crédito. */
     /**
@@ -83,9 +83,9 @@ public interface DocumentoSeguroService {
      * ({@code tipo} INCLUSION = inclusiones; EXCLUSION = exclusiones + cancelados sin nota de crédito). Sin rango, desde el día siguiente al corte hasta hoy.
      */
     com.saa.ejb.crd.service.dto.ResultadoMarcarExcel marcarDesdeExcel(Long idFactura, String tipo, java.io.InputStream archivo, LocalDate desde,
-            LocalDate hasta) throws Throwable;
+            LocalDate hasta, Boolean incluirPlazoVencido) throws Throwable;
 
-    byte[] excelBajas(Long idFactura, LocalDate desde, LocalDate hasta) throws Throwable;
+    byte[] excelBajas(Long idFactura, LocalDate desde, LocalDate hasta, Boolean incluirPlazoVencido) throws Throwable;
 
     /** {@code POST /posg/{idFactura}/nota} (contrato §7). */
     DocumentoSeguroDTO registrarNota(Long idFactura, SolicitudNotaSeguro solicitud) throws Throwable;

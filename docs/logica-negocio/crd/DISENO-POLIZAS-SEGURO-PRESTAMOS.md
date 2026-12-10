@@ -444,3 +444,11 @@ Sin cambio: `generarListado` (crea la principal), el cálculo de la NC y S22 (so
 
 **Ajuste (2026-12-10): cuenta solo el abono que ACORTÓ el plazo.** Un préstamo que siempre terminaba antes del fin de la vigencia (por ejemplo en mayo de 2027) y hace un abono que solo baja la cuota sigue terminando en mayo: no acortó nada y no es novedad. Fuentes: la modalidad del evento (`EVPRMDLD`: 1 reducir plazo, 2 reducir cuota, 0 sin regenerar la tabla; solo la 1 acorta) y la última cuota de ANTES del abono, que sale de las cuotas que el abono historizó (`CRD.HDTP` ligadas al evento: eran las pendientes). Sale solo si la modalidad es 1, la última cuota de hoy es anterior al fin de la vigencia y, cuando se conoce, anterior a la de antes del abono. `mesesSinCobertura` = meses entre la última cuota de hoy y el menor de (última de antes del abono, fin de la vigencia). Un abono sin cuotas historizadas (no debería pasar) se compara solo contra el fin de la vigencia.
 
+## 17. S25 — 2026-12-10: las novedades también deciden si entran los préstamos de plazo vencido
+
+**El porqué.** El usuario quiere decidir, al ver las novedades (inclusiones), si entran los préstamos de plazo vencido, igual que en el listado (S17.2). La factura de incendio 002-002-000137724 mostraba 201 inclusiones y se esperaban más con los de plazo vencido.
+
+**Regla.** Las novedades (`/novedades`, `/novedades/excel`, `/novedades/bajas/excel` y `marcar-excel`) aceptan `incluirPlazoVencido` (Boolean, opcional): `null` = la política guardada de la factura (`POSGINPV`; si es nula, la de antes por tipo), `true`/`false` la sobreescribe solo para esa consulta. Las exclusiones PLAZO_VENCIDO siguen la misma bandera efectiva. La respuesta trae el valor efectivo. `registrarNota` acepta el campo en la solicitud y lo guarda en la nota; no validaba que los préstamos fueran candidatos y sigue sin hacerlo.
+
+**Por qué puede no salir más.** Los candidatos de plazo vencido pasan por el mismo filtro S15: al menos una cuota no pagada con vencimiento posterior a hoy. Un préstamo de plazo vencido cuyas cuotas ya vencieron todas no entra aunque se marque la opción. Y los que ya están en la factura o en una nota/factura de inclusión viva no se repiten como inclusión.
+

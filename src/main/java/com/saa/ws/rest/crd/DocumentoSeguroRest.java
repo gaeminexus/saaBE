@@ -236,10 +236,9 @@ public class DocumentoSeguroRest {
     @Path("/{idFactura}/novedades")
     @Produces(MediaType.APPLICATION_JSON)
     public Response novedades(@PathParam("idFactura") Long idFactura, @QueryParam("desde") String desde,
-            @QueryParam("hasta") String hasta) {
+            @QueryParam("hasta") String hasta, @QueryParam("incluirPlazoVencido") Boolean incluirPlazoVencido) {
         try {
-            NovedadesSeguro resultado = documentoSeguroService.novedades(idFactura, parseFecha(desde),
-                parseFecha(hasta));
+            NovedadesSeguro resultado = documentoSeguroService.novedades(idFactura, parseFecha(desde), parseFecha(hasta), incluirPlazoVencido);
             return Response.ok(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return respuestaError(e);
@@ -252,11 +251,12 @@ public class DocumentoSeguroRest {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     @Produces(MediaType.APPLICATION_JSON)
     public Response marcarExcel(@PathParam("idFactura") Long idFactura, @QueryParam("tipo") String tipo,
-            @QueryParam("desde") String desde, @QueryParam("hasta") String hasta, @MultipartForm MultipartFormDataInput input) {
+            @QueryParam("desde") String desde, @QueryParam("hasta") String hasta, @QueryParam("incluirPlazoVencido") Boolean incluirPlazoVencido,
+            @MultipartForm MultipartFormDataInput input) {
         System.out.println("DocumentoSeguroRest.marcarExcel - idFactura: " + idFactura + " - tipo: " + tipo);
         try {
             InputStream archivo = parteArchivo(input.getFormDataMap(), "archivo");
-            return Response.ok(documentoSeguroService.marcarDesdeExcel(idFactura, tipo, archivo, parseFecha(desde), parseFecha(hasta)))
+            return Response.ok(documentoSeguroService.marcarDesdeExcel(idFactura, tipo, archivo, parseFecha(desde), parseFecha(hasta), incluirPlazoVencido))
                 .type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return respuestaError(e);
@@ -268,9 +268,9 @@ public class DocumentoSeguroRest {
     @Path("/{idFactura}/novedades/bajas/excel")
     @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     public Response bajasExcel(@PathParam("idFactura") Long idFactura, @QueryParam("desde") String desde,
-            @QueryParam("hasta") String hasta) {
+            @QueryParam("hasta") String hasta, @QueryParam("incluirPlazoVencido") Boolean incluirPlazoVencido) {
         try {
-            byte[] bytes = documentoSeguroService.excelBajas(idFactura, parseFecha(desde), parseFecha(hasta));
+            byte[] bytes = documentoSeguroService.excelBajas(idFactura, parseFecha(desde), parseFecha(hasta), incluirPlazoVencido);
             return respuestaExcel(bytes, "bajas_" + idFactura + ".xlsx");
         } catch (Throwable e) {
             return respuestaError(e);
@@ -281,10 +281,9 @@ public class DocumentoSeguroRest {
     @Path("/{idFactura}/novedades/excel")
     @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     public Response novedadesExcel(@PathParam("idFactura") Long idFactura, @QueryParam("desde") String desde,
-            @QueryParam("hasta") String hasta) {
+            @QueryParam("hasta") String hasta, @QueryParam("incluirPlazoVencido") Boolean incluirPlazoVencido) {
         try {
-            NovedadesSeguro novedades = documentoSeguroService.novedades(idFactura, parseFecha(desde),
-                parseFecha(hasta));
+            NovedadesSeguro novedades = documentoSeguroService.novedades(idFactura, parseFecha(desde), parseFecha(hasta), incluirPlazoVencido);
             byte[] bytes = excelNovedades(novedades);
             return respuestaExcel(bytes, "novedades_" + idFactura + ".xlsx");
         } catch (Throwable e) {
