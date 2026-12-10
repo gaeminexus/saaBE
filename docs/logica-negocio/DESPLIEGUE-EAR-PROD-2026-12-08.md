@@ -398,3 +398,15 @@ Armado por omen-saa-1-arb a pedido del líder. Sale **completo desde main** (mai
 - **Borde:** propiedad opcional `saamovil.securitydata.webhookToken` en el .3 para encender el webhook (sin ella responde 503).
 - **Vuelta atrás:** .4 → prod-1209q; .3 → el SaaMovilBE.war anterior.
 - **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (FirmaMovilRest, RolPetro, HistorialSueldoServiceImpl; chunk del FE con `/firmado`).
+
+# prod-1210b (2026-12-10, encima de prod-1210)
+
+Armado por omen-saa-2-arb a pedido del líder. Sale **completo desde main**.
+
+- `F:\ears\asoprep\prod-1210b\SaaEAR.ear`, SHA-256 `8a92867552c5714bd5eab5a7d314ab5a91a2f4eb02710c6ff02a43af58d1ed0b`.
+- Zip (EAR + LEEME + scripts 459/464/465/466/471/472/e2-146/e2-147) partido en `prod-1210b\partes` (3 partes), SHA-256 del zip `3822d1a9fb6c22e91a79199473b717d6504f5894666b1cde4d2957e44f38d1bc`.
+- **De dónde sale:** sobre `prod-1210` (se conservan `application.xml`, MANIFEST, `assets` y META-INF/WEB-INF del SaaFE.war). saaBE `61debb74`; saaFE `151710c9`. El WAR del borde no cambia (el de prod-1210).
+- **Qué trae:** retención recibida sin factura (S29/S30: casilla «Sin factura», HABER por la línea aux1 3 de la plantilla 38, fuera del detalleVentas del ATS); PDF del mayor analítico en las dos pantallas (S27); asientos sin cortes en anchos medianos (S28); de omen-saa-1: reliquidación de plazo vencido con histórico (LQPV), marca «cobrar préstamos por Petro», saldo por cuota, valor original en el comité, forma/canal de cancelados.
+- **Scripts ANTES:** `crd/sql/471`, `crd/sql/472` (sin el 472 la entidad no carga); `cxp/sql/e2-146` (ya corrido según el líder); 464/465 si no se corrieron con prod-1210; 466 si no se corrió antes. Control 459. **Después:** `cnt/sql/e2-147` (o la línea desde la pantalla de plantillas) cuando contabilidad escoja la cuenta.
+- **Vuelta atrás:** prod-1210.
+- **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (RetencionCompraV2 y HistoricoLiquidacionPlazoVencido en el WAR; chunks del FE con «Descargar PDF», `sinFactura` y `RPRTCNTB_MYRR_ANLT`).
