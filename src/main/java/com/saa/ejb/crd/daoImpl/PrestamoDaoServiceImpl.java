@@ -451,4 +451,21 @@ public class PrestamoDaoServiceImpl extends EntityDaoImpl<Prestamo> implements P
         query.setParameter("hastaConcesion", fechaCorte.plusDays(1).atStartOfDay());
         return query.getResultList();
     }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Object[]> selectUltimaCuotaVigente(List<Long> idsPrestamo) throws Throwable {
+        System.out.println("PrestamoDaoServiceImpl.selectUltimaCuotaVigente - préstamos: " + (idsPrestamo != null ? idsPrestamo.size() : 0));
+        List<Object[]> resultado = new java.util.ArrayList<>();
+        if (idsPrestamo == null) {
+            return resultado;
+        }
+        for (int desde = 0; desde < idsPrestamo.size(); desde += 900) {
+            Query query = em.createNativeQuery("SELECT i.PRSTCDGO, MAX(i.DTPRFCVN) FROM CRD.DTPR i WHERE i.PRSTCDGO IN (:ids) "
+                + "AND (i.DTPRESTD IS NULL OR i.DTPRESTD <> 7) GROUP BY i.PRSTCDGO");
+            query.setParameter("ids", idsPrestamo.subList(desde, Math.min(desde + 900, idsPrestamo.size())));
+            resultado.addAll(query.getResultList());
+        }
+        return resultado;
+    }
 }

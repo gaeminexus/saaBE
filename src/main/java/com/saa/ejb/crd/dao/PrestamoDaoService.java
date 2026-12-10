@@ -228,5 +228,12 @@ public interface PrestamoDaoService extends EntityDao<Prestamo> {
      *
      * @return filas {@code [0] PRSTCDGO, [1] saldo insoluto al corte (S19: DTPRSICP de esa primera cuota)}
      */
+    /**
+     * S24: el vencimiento de la última cuota no CANCELADA ANTICIPADA (7) de cada préstamo, en lote.
+     *
+     * @return filas {@code [0] PRSTCDGO, [1] MAX(DTPRFCVN)}; un préstamo sin cuotas no aparece
+     */
+    List<Object[]> selectUltimaCuotaVigente(List<Long> idsPrestamo) throws Throwable;
+
     List<Object[]> selectTerminalesAsegurablesAlCorte(java.time.LocalDate fechaCorte) throws Throwable;
 }
