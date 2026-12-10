@@ -229,3 +229,15 @@ Armado por omen-saa-2-arb a pedido del líder.
 - **Qué trae:** S20 — novedades con cancelados y precancelados del rango (asegurables al corte, estén o no en el listado), monto abonado en exclusiones, NC con cancelados, Excel con hoja Cancelados.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209c.
 - **No verificado:** el SQL nuevo no se corrió contra Oracle.
+
+---
+
+# prod-1209e (2026-12-09, encima de prod-1209d)
+
+Armado por omen-saa-2-arb a pedido del líder, antes de distribuir la factura de incendio.
+
+- `F:\ears\asoprep\prod-1209e\SaaEAR.ear`, SHA-256 `01adcddfc15637fc06ac66e2cd1408ebd127dc3ae4ff21028ca41aa44ef7f265`. Zip (EAR + LEEME) partido en `prod-1209e\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209e` (`2b343656` = prod-1209d `1da9e1ff` + cherry-pick de `a4beb6d3`, `56a902b7`); saaFE igual a prod-1209d (`8250549`).
+- **Qué trae:** S21 — incendio/prendario reparten en partes iguales por cuota (centavos a la última), vigencia de 12 meses, NC de incendio por suma asegurada entre préstamos y partes iguales dentro.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209d.
+- **No verificado:** sin prueba contra la base.
