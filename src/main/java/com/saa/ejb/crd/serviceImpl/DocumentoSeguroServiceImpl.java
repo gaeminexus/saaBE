@@ -500,16 +500,14 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         }
 
         for (ItemPrestamoCalculo item : calculo.items) {
-            PrestamoSeguro ps = new PrestamoSeguro();
-            ps.setDocumento(doc);
-            ps.setPrestamo(item.prestamo);
-            ps.setNovedad(novedadDe(doc));
+            // El PSPR ya existe (lo creó generarListado o registrarNota): se ACTUALIZA, no se crea otro (una sola fila por préstamo y documento).
+            PrestamoSeguro ps = item.prestamoSeguro;
             ps.setBase(redondear(item.base));
             ps.setMesesCubiertos(item.mesesCubiertos);
             ps.setPeso(item.peso);
             ps.setValorAsignado(redondear(item.valorAsignado));
             ps.setCuotasRepartidas((long) item.cuotasConPeso.size());
-            ps = prestamoSeguroDaoService.save(ps, null);
+            ps = prestamoSeguroDaoService.save(ps, ps.getCodigo());
 
             for (ItemCuotaCalculo c : item.cuotasConPeso) {
                 double anterior = seguroActualDe(c.cuota, campo);
@@ -535,14 +533,6 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         System.out.println("  Distribución OK - documento: " + doc.getCodigo()
             + " - préstamos: " + calculo.items.size() + " - total: " + calculo.sumaCuotas);
         return toDTO(doc);
-    }
-
-    private Long novedadDe(DocumentoSeguro doc) {
-        if (doc.getClase() == null || doc.getClase() == ClaseDocumentoSeguro.FACTURA) {
-            return NovedadPrestamoSeguro.ORIGINAL;
-        }
-        return doc.getClase() == ClaseDocumentoSeguro.NOTA_DEBITO
-            ? NovedadPrestamoSeguro.INCLUSION : NovedadPrestamoSeguro.EXCLUSION;
     }
 
     /**
@@ -616,6 +606,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             }
 
             ItemPrestamoCalculo item = new ItemPrestamoCalculo();
+            item.prestamoSeguro = p;
             item.prestamo = p.getPrestamo();
             item.base = nvl(p.getBase());
             item.cuotasConPeso = conPeso;
@@ -1565,6 +1556,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
     }
 
     private static class ItemPrestamoCalculo {
+        PrestamoSeguro prestamoSeguro;
         Prestamo prestamo;
         double base;
         long mesesCubiertos;
