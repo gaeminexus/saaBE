@@ -26,4 +26,24 @@ public class ExterDaoServiceImpl extends EntityDaoImpl<Exter> implements ExterDa
         query.setParameter("cedula", cedula);
         return query.getResultList();
     }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Object[]> selectDatosByCedulasNormalizadas(List<String> cedulasNormalizadas) throws Throwable {
+        System.out.println("ExterDaoServiceImpl.selectDatosByCedulasNormalizadas - cantidad: "
+            + (cedulasNormalizadas != null ? cedulasNormalizadas.size() : 0));
+        List<Object[]> resultado = new java.util.ArrayList<>();
+        if (cedulasNormalizadas == null) {
+            return resultado;
+        }
+        // Oracle admite hasta 1000 elementos en un IN: en lotes de 900.
+        for (int desde = 0; desde < cedulasNormalizadas.size(); desde += 900) {
+            List<String> lote = cedulasNormalizadas.subList(desde, Math.min(desde + 900, cedulasNormalizadas.size()));
+            Query query = em.createNativeQuery("SELECT REGEXP_REPLACE(UPPER(EXTRCDLA), '[^0-9A-Z]', '') AS CED, EXTRFCNC, EXTRGNRO "
+                + "FROM CRD.EXTR WHERE REGEXP_REPLACE(UPPER(EXTRCDLA), '[^0-9A-Z]', '') IN (:ceds)");
+            query.setParameter("ceds", lote);
+            resultado.addAll(query.getResultList());
+        }
+        return resultado;
+    }
 }

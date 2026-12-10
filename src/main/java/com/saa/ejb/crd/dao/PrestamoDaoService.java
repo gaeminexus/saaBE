@@ -210,5 +210,15 @@ public interface PrestamoDaoService extends EntityDao<Prestamo> {
      * Sirve para sincronizar la cuenta de destino de las órdenes pendientes.
      */
     List<Prestamo> selectByEntidadEstadoConOrdenPago(Long idEntidad, Long idEstado) throws Throwable;
-}
 
+    /** Préstamos con su entidad y su producto, en lote (sin una consulta por préstamo). */
+    List<Prestamo> selectConEntidadYProducto(List<Long> idsPrestamo) throws Throwable;
+
+    /**
+     * S19: la fecha de vencimiento de la cuota que dio la base de desgravamen de cada préstamo (primera cuota no 7 con vencimiento >= primer día del mes de
+     * corte y DTPRSICP > 0). Un préstamo sin esa cuota no aparece (usó el capital impago).
+     *
+     * @return filas {@code [0] PRSTCDGO, [1] DTPRFCVN}
+     */
+    List<Object[]> selectVencimientoCuotaBase(List<Long> idsPrestamo, java.time.LocalDate fechaCorte) throws Throwable;
+}

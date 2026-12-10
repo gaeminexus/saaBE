@@ -129,9 +129,7 @@ public class DocumentoSeguroRest {
             @QueryParam("fechaCorte") String fechaCorte,
             @QueryParam("incluirPlazoVencido") Boolean incluirPlazoVencido) {
         try {
-            List<CandidatoSeguro> candidatos = documentoSeguroService.previewListado(tipoSeguro,
-                parseFecha(fechaCorte), incluirPlazoVencido);
-            byte[] bytes = excelListado(candidatos);
+            byte[] bytes = documentoSeguroService.excelListadoPreview(tipoSeguro, parseFecha(fechaCorte), incluirPlazoVencido);
             return respuestaExcel(bytes, "listado_preview.xlsx");
         } catch (Throwable e) {
             return respuestaError(e);
@@ -156,8 +154,7 @@ public class DocumentoSeguroRest {
     @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     public Response listadoExcel(@PathParam("id") Long id) {
         try {
-            List<PrestamoSeguroDTO> prestamos = documentoSeguroService.getPrestamos(id);
-            byte[] bytes = excelListadoDocumento(prestamos);
+            byte[] bytes = documentoSeguroService.excelListadoDocumento(id);
             return respuestaExcel(bytes, "listado_" + id + ".xlsx");
         } catch (Throwable e) {
             return respuestaError(e);
@@ -360,52 +357,6 @@ public class DocumentoSeguroRest {
     // ========================================================================
     // Excel — exportaciones (ÍTEM 11)
     // ========================================================================
-
-    private byte[] excelListado(List<CandidatoSeguro> candidatos) throws Throwable {
-        try (XSSFWorkbook libro = new XSSFWorkbook()) {
-            Sheet hoja = libro.createSheet("Listado");
-            Row encabezado = hoja.createRow(0);
-            String[] titulos = {"Número de préstamo", "Cédula", "Partícipe", "Tipo de préstamo", "Estado", "Base"};
-            for (int i = 0; i < titulos.length; i++) {
-                encabezado.createCell(i).setCellValue(titulos[i]);
-            }
-            int fila = 1;
-            for (CandidatoSeguro c : candidatos) {
-                Row r = hoja.createRow(fila++);
-                r.createCell(0).setCellValue(c.getNumeroPrestamo() != null ? c.getNumeroPrestamo() : "");
-                r.createCell(1).setCellValue(c.getCedula() != null ? c.getCedula() : "");
-                r.createCell(2).setCellValue(c.getNombreParticipe() != null ? c.getNombreParticipe() : "");
-                r.createCell(3).setCellValue(c.getTipoPrestamo() != null ? c.getTipoPrestamo() : "");
-                r.createCell(4).setCellValue(c.getEstadoPrestamo() != null ? c.getEstadoPrestamo() : 0);
-                r.createCell(5).setCellValue(c.getBase());
-            }
-            ByteArrayOutputStream salida = new ByteArrayOutputStream();
-            libro.write(salida);
-            return salida.toByteArray();
-        }
-    }
-
-    private byte[] excelListadoDocumento(List<PrestamoSeguroDTO> prestamos) throws Throwable {
-        try (XSSFWorkbook libro = new XSSFWorkbook()) {
-            Sheet hoja = libro.createSheet("Listado");
-            Row encabezado = hoja.createRow(0);
-            String[] titulos = {"Número de préstamo", "Cédula", "Partícipe", "Base"};
-            for (int i = 0; i < titulos.length; i++) {
-                encabezado.createCell(i).setCellValue(titulos[i]);
-            }
-            int fila = 1;
-            for (PrestamoSeguroDTO p : prestamos) {
-                Row r = hoja.createRow(fila++);
-                r.createCell(0).setCellValue(p.getNumeroPrestamo() != null ? p.getNumeroPrestamo() : "");
-                r.createCell(1).setCellValue(p.getCedula() != null ? p.getCedula() : "");
-                r.createCell(2).setCellValue(p.getNombreParticipe() != null ? p.getNombreParticipe() : "");
-                r.createCell(3).setCellValue(p.getBase());
-            }
-            ByteArrayOutputStream salida = new ByteArrayOutputStream();
-            libro.write(salida);
-            return salida.toByteArray();
-        }
-    }
 
     private byte[] excelNovedades(NovedadesSeguro novedades) throws Throwable {
         try (XSSFWorkbook libro = new XSSFWorkbook()) {

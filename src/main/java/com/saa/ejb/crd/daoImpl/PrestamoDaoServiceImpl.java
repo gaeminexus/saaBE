@@ -403,4 +403,37 @@ public class PrestamoDaoServiceImpl extends EntityDaoImpl<Prestamo> implements P
         query.setParameter("estado", idEstado);
         return query.getResultList();
     }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Prestamo> selectConEntidadYProducto(List<Long> idsPrestamo) throws Throwable {
+        List<Prestamo> resultado = new java.util.ArrayList<>();
+        if (idsPrestamo == null) {
+            return resultado;
+        }
+        for (int desde = 0; desde < idsPrestamo.size(); desde += 900) {
+            Query query = em.createQuery("select p from Prestamo p left join fetch p.entidad left join fetch p.producto where p.codigo in :ids");
+            query.setParameter("ids", idsPrestamo.subList(desde, Math.min(desde + 900, idsPrestamo.size())));
+            resultado.addAll(query.getResultList());
+        }
+        return resultado;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Object[]> selectVencimientoCuotaBase(List<Long> idsPrestamo, java.time.LocalDate fechaCorte) throws Throwable {
+        List<Object[]> resultado = new java.util.ArrayList<>();
+        if (idsPrestamo == null) {
+            return resultado;
+        }
+        for (int desde = 0; desde < idsPrestamo.size(); desde += 900) {
+            Query query = em.createNativeQuery("SELECT i.PRSTCDGO, MIN(i.DTPRFCVN) KEEP (DENSE_RANK FIRST ORDER BY i.DTPRFCVN, i.DTPRCDGO) "
+                + "FROM CRD.DTPR i WHERE i.PRSTCDGO IN (:ids) AND (i.DTPRESTD IS NULL OR i.DTPRESTD <> 7) "
+                + "AND i.DTPRFCVN >= :inicioMes AND i.DTPRSICP > 0 GROUP BY i.PRSTCDGO");
+            query.setParameter("ids", idsPrestamo.subList(desde, Math.min(desde + 900, idsPrestamo.size())));
+            query.setParameter("inicioMes", fechaCorte.withDayOfMonth(1).atStartOfDay());
+            resultado.addAll(query.getResultList());
+        }
+        return resultado;
+    }
 }
