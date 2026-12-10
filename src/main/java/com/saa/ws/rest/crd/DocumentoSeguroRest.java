@@ -376,10 +376,12 @@ public class DocumentoSeguroRest {
                 r.createCell(3).setCellValue(c.getTipoPrestamo() != null ? c.getTipoPrestamo() : "");
                 r.createCell(4).setCellValue(c.getBase());
             }
+            formatoDosDecimales(libro, inclusiones, 4);
 
             Sheet exclusiones = libro.createSheet("Exclusiones");
             Row encExc = exclusiones.createRow(0);
-            String[] titulosExc = {"Número de préstamo", "Cédula", "Partícipe", "Base", "Motivo", "Fecha", "Monto abonado"};
+            // «Monto abonado» (el valor del evento en un abono a capital) queda a la derecha de la Base (saldo de capital).
+            String[] titulosExc = {"Número de préstamo", "Cédula", "Partícipe", "Base", "Monto abonado", "Motivo", "Fecha"};
             for (int i = 0; i < titulosExc.length; i++) {
                 encExc.createCell(i).setCellValue(titulosExc[i]);
             }
@@ -390,35 +392,70 @@ public class DocumentoSeguroRest {
                 r.createCell(1).setCellValue(ex.getCedula() != null ? ex.getCedula() : "");
                 r.createCell(2).setCellValue(ex.getNombreParticipe() != null ? ex.getNombreParticipe() : "");
                 r.createCell(3).setCellValue(ex.getBase());
-                r.createCell(4).setCellValue(ex.getMotivo() != null ? ex.getMotivo() : "");
-                r.createCell(5).setCellValue(ex.getFecha() != null ? ex.getFecha().toString() : "");
                 if (ex.getMontoAbonado() != null) {
-                    r.createCell(6).setCellValue(ex.getMontoAbonado());
+                    r.createCell(4).setCellValue(ex.getMontoAbonado());
                 }
+                r.createCell(5).setCellValue(ex.getMotivo() != null ? ex.getMotivo() : "");
+                r.createCell(6).setCellValue(ex.getFecha() != null ? ex.getFecha().toString() : "");
             }
+            formatoDosDecimales(libro, exclusiones, 3, 4);
 
-            // S20: cancelados y precancelados del rango.
-            Sheet cancelados = libro.createSheet("Cancelados");
-            Row encCan = cancelados.createRow(0);
-            String[] titulosCan = {"Número de préstamo", "Cédula", "Partícipe", "Base", "Motivo", "Fecha", "En el listado"};
-            for (int i = 0; i < titulosCan.length; i++) {
-                encCan.createCell(i).setCellValue(titulosCan[i]);
-            }
-            fila = 1;
+            // S20: cancelados y precancelados del rango, en dos hojas: los que están en el listado (en la familia de la factura) y los que no.
+            List<CanceladoSeguro> enListado = new java.util.ArrayList<>();
+            List<CanceladoSeguro> fueraDelListado = new java.util.ArrayList<>();
             for (CanceladoSeguro c : novedades.getCancelados()) {
-                Row r = cancelados.createRow(fila++);
-                r.createCell(0).setCellValue(c.getNumeroPrestamo() != null ? c.getNumeroPrestamo() : "");
-                r.createCell(1).setCellValue(c.getCedula() != null ? c.getCedula() : "");
-                r.createCell(2).setCellValue(c.getNombreParticipe() != null ? c.getNombreParticipe() : "");
-                r.createCell(3).setCellValue(c.getBase());
-                r.createCell(4).setCellValue(c.getMotivo() != null ? c.getMotivo() : "");
-                r.createCell(5).setCellValue(c.getFecha() != null ? c.getFecha().toString() : "");
-                r.createCell(6).setCellValue(c.isEnListado() ? "Sí" : "No");
+                (c.isEnListado() ? enListado : fueraDelListado).add(c);
             }
+            hojaCancelados(libro, "Cancelados en listado", enListado);
+            hojaCancelados(libro, "Cancelados fuera del listado", fueraDelListado);
 
             ByteArrayOutputStream salida = new ByteArrayOutputStream();
             libro.write(salida);
             return salida.toByteArray();
+        }
+    }
+
+    /** Una hoja de cancelados: encabezado (aunque no haya filas), las filas y una fila de total de la Base al final. */
+    private void hojaCancelados(XSSFWorkbook libro, String nombre, List<CanceladoSeguro> filas) {
+        Sheet hoja = libro.createSheet(nombre);
+        Row enc = hoja.createRow(0);
+        String[] titulos = {"Número de préstamo", "Cédula", "Partícipe", "Base", "Motivo", "Fecha"};
+        for (int i = 0; i < titulos.length; i++) {
+            enc.createCell(i).setCellValue(titulos[i]);
+        }
+        int fila = 1;
+        double total = 0.0;
+        for (CanceladoSeguro c : filas) {
+            Row r = hoja.createRow(fila++);
+            r.createCell(0).setCellValue(c.getNumeroPrestamo() != null ? c.getNumeroPrestamo() : "");
+            r.createCell(1).setCellValue(c.getCedula() != null ? c.getCedula() : "");
+            r.createCell(2).setCellValue(c.getNombreParticipe() != null ? c.getNombreParticipe() : "");
+            r.createCell(3).setCellValue(c.getBase());
+            r.createCell(4).setCellValue(c.getMotivo() != null ? c.getMotivo() : "");
+            r.createCell(5).setCellValue(c.getFecha() != null ? c.getFecha().toString() : "");
+            total += c.getBase();
+        }
+        Row t = hoja.createRow(fila);
+        t.createCell(2).setCellValue("Total");
+        t.createCell(3).setCellValue(Math.round(total * 100.0) / 100.0);
+        formatoDosDecimales(libro, hoja, 3);
+    }
+
+    /** Formato numérico de 2 decimales para las columnas indicadas, de la fila 2 en adelante (incluida la de total). */
+    private void formatoDosDecimales(XSSFWorkbook libro, Sheet hoja, int... columnas) {
+        org.apache.poi.ss.usermodel.CellStyle estilo = libro.createCellStyle();
+        estilo.setDataFormat(libro.createDataFormat().getFormat("#,##0.00"));
+        for (int i = 1; i <= hoja.getLastRowNum(); i++) {
+            Row r = hoja.getRow(i);
+            if (r == null) {
+                continue;
+            }
+            for (int col : columnas) {
+                org.apache.poi.ss.usermodel.Cell celda = r.getCell(col);
+                if (celda != null && celda.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC) {
+                    celda.setCellStyle(estilo);
+                }
+            }
         }
     }
 
