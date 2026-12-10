@@ -89,6 +89,14 @@ public class RetencionCompraV2 implements Serializable {
 	@Basic @Column(name = "ESTADOEMISION")
 	private Long estadoEmision;
 
+	/**
+	 * S29: 1 = retención recibida que NO afecta a ninguna factura de venta (p. ej. renta que el banco retiene sobre los intereses de
+	 * una inversión): sin CxC del cliente, sin aplicación de pago, HABER del asiento a la línea de plantilla de rendimientos financieros
+	 * y fuera del detalleVentas del ATS. 0 o null = retención sobre una factura de venta (el caso de siempre).
+	 */
+	@Basic @Column(name = "SINFACTURA")
+	private Long sinFactura;
+
 	/** Asiento contable generado al contabilizar la retención de compra V2. */
 	@ManyToOne
 	@JoinColumn(name = "ASIENTO", referencedColumnName = "ASNTCDGO")
@@ -138,6 +146,9 @@ public class RetencionCompraV2 implements Serializable {
 	public void setEstado(Long estado) { this.estado = estado; }
 	public Long getEstadoEmision() { return estadoEmision; }
 	public void setEstadoEmision(Long estadoEmision) { this.estadoEmision = estadoEmision; }
+	public Long getSinFactura() { return sinFactura; }
+	public void setSinFactura(Long sinFactura) { this.sinFactura = sinFactura; }
+	public boolean esSinFactura() { return sinFactura != null && sinFactura.longValue() == 1L; }
 	public Asiento getAsiento() { return asiento; }
 	public void setAsiento(Asiento asiento) { this.asiento = asiento; }
 }

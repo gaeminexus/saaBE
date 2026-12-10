@@ -591,18 +591,29 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                                                     String pathDestino, Long idEmpresa, Long idUsuario,
                                                     Boolean esSeguro, Long idDocumentoSeguro)
             throws Throwable {
+        return cargarXmlYRegistrar(idDocumentoCxp, contenidoXml, pathDestino, idEmpresa, idUsuario,
+                esSeguro, idDocumentoSeguro, false);
+    }
+
+    @Override
+    public Map<String, Object> cargarXmlYRegistrar(Long idDocumentoCxp, String contenidoXml,
+                                                    String pathDestino, Long idEmpresa, Long idUsuario,
+                                                    Boolean esSeguro, Long idDocumentoSeguro, Boolean sinFactura)
+            throws Throwable {
         // U-3: lo primero, el usuario (idUsuario) existe; sin usuario válido no se hace nada.
         nombreUsuarioObligatorio(idUsuario);
 
         System.out.println("=== cargarXmlYRegistrar idDocumentoCxp=" + idDocumentoCxp
-                + " esSeguro=" + esSeguro);
+                + " esSeguro=" + esSeguro + " sinFactura=" + sinFactura);
         boolean esSeguroEfectivo = Boolean.TRUE.equals(esSeguro);
+        boolean esSinFactura = Boolean.TRUE.equals(sinFactura);
 
         DocumentoCxp doc = documentoCxpDaoService.selectById(idDocumentoCxp,
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
         exigirNoNoAceptado(doc);
+        exigirSinFacturaSoloEnRetencion(esSinFactura, doc);
 
         // Usuario real que dispara el registro: es el que queda en el asiento y en las aplicaciones.
         // Se resuelve ANTES de cambiar nada: sin idUsuario válido no se registra (nunca "SISTEMA").
@@ -657,7 +668,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 // sin importar la version del comprobante: el parser tolera los dos
                 // esquemas del SRI (ver obtenerDetallesRetencion / getValorDocSustento).
                 // PGS.RTCM queda solo para consultar lo cargado antes de este cambio.
-                resultadoBD = registrarRetencionCompraV2(doc, contenidoXml, idEmpresa, idUsuario);
+                resultadoBD = registrarRetencionCompraV2(doc, contenidoXml, idEmpresa, idUsuario, esSinFactura);
             } else {
                 throw new Exception("Tipo de comprobante no soportado: " + tipo);
             }
@@ -905,15 +916,26 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                                                       Boolean esIntermediario, Long idProductoIntermediario,
                                                       Boolean esSeguro, Long idDocumentoSeguro)
             throws Throwable {
+        return registrarDocumentoBD(idDocumentoCxp, idEmpresa, idUsuario, esIntermediario,
+                idProductoIntermediario, esSeguro, idDocumentoSeguro, false);
+    }
+
+    @Override
+    public Map<String, Object> registrarDocumentoBD(Long idDocumentoCxp, Long idEmpresa, Long idUsuario,
+                                                      Boolean esIntermediario, Long idProductoIntermediario,
+                                                      Boolean esSeguro, Long idDocumentoSeguro, Boolean sinFactura)
+            throws Throwable {
 
         System.out.println("=== registrarDocumentoBD idDocumentoCxp=" + idDocumentoCxp
-                + " esIntermediario=" + esIntermediario + " esSeguro=" + esSeguro);
+                + " esIntermediario=" + esIntermediario + " esSeguro=" + esSeguro + " sinFactura=" + sinFactura);
+        boolean esSinFactura = Boolean.TRUE.equals(sinFactura);
 
         DocumentoCxp doc = documentoCxpDaoService.selectById(idDocumentoCxp,
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
         exigirNoNoAceptado(doc);
+        exigirSinFacturaSoloEnRetencion(esSinFactura, doc);
 
         // Usuario real que dispara el registro: es el que queda en el asiento y en las aplicaciones.
         // Se resuelve ANTES de cambiar nada: sin idUsuario válido no se registra (nunca "SISTEMA").
@@ -962,7 +984,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             } else if (TIPO_RETENCION.equalsIgnoreCase(tipo) || TIPO_RETENCION_V2.equalsIgnoreCase(tipo)) {
                 // Ver nota en el despacho de procesarDocumento: todas las
                 // retenciones recibidas van a RetencionCompraV2.
-                resultado = registrarRetencionCompraV2(doc, xmlContent, idEmpresa, idUsuario);
+                resultado = registrarRetencionCompraV2(doc, xmlContent, idEmpresa, idUsuario, esSinFactura);
             } else {
                 throw new Exception("Tipo de comprobante no soportado: " + tipo);
             }
@@ -1069,6 +1091,16 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                                                       String observacionAdicional, Boolean esSeguro,
                                                       Long idDocumentoSeguro)
             throws Throwable {
+        return registrarDocumentoBD(idDocumentoCxp, idEmpresa, idUsuario, esIntermediario,
+                idProductoIntermediario, observacionAdicional, esSeguro, idDocumentoSeguro, false);
+    }
+
+    @Override
+    public Map<String, Object> registrarDocumentoBD(Long idDocumentoCxp, Long idEmpresa, Long idUsuario,
+                                                      Boolean esIntermediario, Long idProductoIntermediario,
+                                                      String observacionAdicional, Boolean esSeguro,
+                                                      Long idDocumentoSeguro, Boolean sinFactura)
+            throws Throwable {
         // U-3: lo primero, el usuario (idUsuario) existe; sin usuario válido no se hace nada.
         nombreUsuarioObligatorio(idUsuario);
 
@@ -1098,8 +1130,20 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         doc.setObservacionAdicional(obs);
         documentoCxpDaoService.save(doc, doc.getId());
 
+        // S29: la marca se valida ANTES de grabar la observación adicional.
+        exigirSinFacturaSoloEnRetencion(Boolean.TRUE.equals(sinFactura), doc);
+
         return registrarDocumentoBD(idDocumentoCxp, idEmpresa, idUsuario, esIntermediario,
-                idProductoIntermediario, esSeguro, idDocumentoSeguro);
+                idProductoIntermediario, esSeguro, idDocumentoSeguro, sinFactura);
+    }
+
+    /** S29: {@code sinFactura} solo vale para una retención recibida; para cualquier otro comprobante se rechaza antes de tocar nada. */
+    private void exigirSinFacturaSoloEnRetencion(boolean sinFactura, DocumentoCxp doc) throws Throwable {
+        if (sinFactura && !(TIPO_RETENCION.equalsIgnoreCase(doc.getTipoComprobante())
+                || TIPO_RETENCION_V2.equalsIgnoreCase(doc.getTipoComprobante()))) {
+            throw new com.saa.basico.util.IncomeException("La marca «sin factura» solo vale para una retención recibida, y el documento "
+                    + doc.getId() + " es un comprobante de tipo '" + doc.getTipoComprobante() + "'. Quite la marca y vuelva a registrarlo.");
+        }
     }
 
     // =========================================================
@@ -1615,8 +1659,10 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 + (motivo != null && !motivo.trim().isEmpty() ? ": " + motivo.trim() : "");
 
         // Primero la aplicación sobre la factura de venta (si no hay ninguna activa, devuelve 0)
-        int aplicacionesReversadas = aplicacionPagoCxcService.revertirAplicacionesDeDocumentoSinAsiento(
-                esV2 ? "RETENCION_V2" : "RETENCION", idRetencion, motivoReverso, idUsuario);
+        // S29: una retención sin factura no tiene aplicación sobre ninguna factura de venta que reversar.
+        int aplicacionesReversadas = esRetencionSinFactura(tipo, idRetencion) ? 0
+                : aplicacionPagoCxcService.revertirAplicacionesDeDocumentoSinAsiento(
+                        esV2 ? "RETENCION_V2" : "RETENCION", idRetencion, motivoReverso, idUsuario);
 
         int detalles;
         int cabeceras;
@@ -3817,8 +3863,13 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         return r;
     }
 
+    /**
+     * @param sinFactura S29: retención recibida que NO afecta a ninguna factura de venta (p. ej. renta que el banco retiene sobre los
+     *                   intereses de una inversión). No se exige CxC del cliente, no se busca la factura sustento ni se valida el
+     *                   multidocumento; queda marcada en RCV2.SINFACTURA para el asiento, la aplicación de pago, el ATS y la anulación.
+     */
     private Map<String, Object> registrarRetencionCompraV2(DocumentoCxp doc, String xmlContent,
-                                                           Long idEmpresa, Long idUsuario) throws Throwable {
+                                                           Long idEmpresa, Long idUsuario, boolean sinFactura) throws Throwable {
         Document xmlDoc = parsearXmlComprobante(xmlContent);
         Empresa empresa = em.find(Empresa.class, idEmpresa);
         Usuario usuario = em.find(Usuario.class, idUsuario);
@@ -3842,7 +3893,8 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         // 2a. Cuenta contable CxC del cliente (el emisor de una retención
         //     recibida es un CLIENTE, no un proveedor — ver
         //     docs/logica-negocio/cxp/PLAN-RETENCION-RECIBIDA-ES-DE-CLIENTE.md)
-        boolean titularTieneCuenta = verificarCuentaContableCliente(cliente.getCodigo(), idEmpresa);
+        // S29: sin factura de venta no hay CxC del cliente: el HABER va a la línea de plantilla de rendimientos financieros.
+        boolean titularTieneCuenta = sinFactura || verificarCuentaContableCliente(cliente.getCodigo(), idEmpresa);
         if (!titularTieneCuenta) {
             Map<String, Object> b = new HashMap<>();
             b.put("tipo", "CLIENTE_SIN_CUENTA");
@@ -3859,6 +3911,17 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             bloqueantes.add(bloqueanteTipoAsiento(
                     com.saa.rubros.TipoAsientos.RETENCIONES_RECIBIDAS_V2,
                     "Retenciones de Compra V2"));
+        }
+
+        // 2b'. S29: la línea de plantilla del HABER (rendimientos financieros) debe existir antes de registrar, no al contabilizar.
+        if (sinFactura && verificarGeneraConta(idEmpresa)) {
+            String faltaLinea = asientoContableService.mensajeCuentaRendimientosSinFactura(idEmpresa);
+            if (faltaLinea != null) {
+                Map<String, Object> b = new HashMap<>();
+                b.put("tipo", "PLANTILLA_RENDIMIENTOS_SIN_LINEA");
+                b.put("detalle", "No se puede registrar la retención sin factura: " + faltaLinea);
+                bloqueantes.add(b);
+            }
         }
 
         // 2c. Cada código de retención del XML debe tener cuenta en TSRI
@@ -3919,7 +3982,8 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         // primero por RUC, sin orden), que puede ser un titular distinto al de la factura si hay
         // duplicados o la factura quedó emitida a cédula y la retención llega con RUC.
         com.saa.model.cxc.Factura facturaSustento = null;
-        if (verificarGeneraConta(idEmpresa)) {
+        // S29: sin factura de venta no hay factura que buscar ni multidocumento que bloquear.
+        if (!sinFactura && verificarGeneraConta(idEmpresa)) {
             // Números de documento sustento presentes en el XML. Se comparan tal
             // cual (sin normalizar) porque así los distingue el Paso 4, que lee
             // 'select distinct d.numDocReten' de los detalles ya grabados.
@@ -3984,6 +4048,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         rc.setAutorizacion(numeroAutorizacion);
         rc.setPeriodoFiscal(getXmlValue(xmlDoc, "periodoFiscal"));
         rc.setTotal(totalRetenido);
+        rc.setSinFactura(sinFactura ? 1L : 0L);
 
         // ÍTEM 15 (2026-09-15, AUDITORIA-ESTADO-CUENTA-TITULAR.md C2): si el PASO 2d resolvió la
         // factura sustento, la retención queda en el titular de ESA factura, no en el que dio
@@ -4115,7 +4180,9 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         } else if ("RETENCION_COMPRA".equals(tipo)) {
             aplicacionPagoCxcService.eliminarAplicacionesDeDocumento("RETENCION", idDocBD, usuario);
         } else if ("RETENCION_COMPRA_V2".equals(tipo)) {
-            aplicacionPagoCxcService.eliminarAplicacionesDeDocumento("RETENCION_V2", idDocBD, usuario);
+            if (!esRetencionSinFactura(tipo, idDocBD)) { // S29: sin factura no hay aplicación que eliminar
+                aplicacionPagoCxcService.eliminarAplicacionesDeDocumento("RETENCION_V2", idDocBD, usuario);
+            }
         } else if ("FACTURA_COMPRA".equals(tipo)) {
             // No se puede borrar una factura que ya tiene pagos o abonos aplicados.
             java.util.List<com.saa.model.cxp.AplicacionPagoCxp> aplicaciones =
@@ -5274,6 +5341,11 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
     private String obtenerFacturaAfectadaRetencion(String tipo, Long idDocBD, Long idEmpresa) {
         String numDocSustento = null;
         try {
+            // S29: una retención sin factura no tiene factura afectada: no se llama a resolverFacturaPorNumero (su IncomeException con rollback
+            // marcaría la transacción aunque se capture).
+            if (esRetencionSinFactura(tipo, idDocBD)) {
+                return null;
+            }
             boolean esV2 = "RETENCION_COMPRA_V2".equals(tipo);
             String entidadDetalle = esV2 ? "DetalleRetencionCompraV2" : "DetalleRetencionCompra";
             String campoCabecera  = esV2 ? "retencionCompraV2"        : "retencion";
@@ -5309,6 +5381,15 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                     + ". Se usa el número del documento sustento tal como vino en el XML.");
             return numDocSustento;
         }
+    }
+
+    /** S29: true si la retención recibida V2 está marcada sin factura de venta (RCV2.SINFACTURA = 1). */
+    private boolean esRetencionSinFactura(String tipo, Long idDocBD) {
+        if (!"RETENCION_COMPRA_V2".equals(tipo) || idDocBD == null) {
+            return false;
+        }
+        RetencionCompraV2 rc = em.find(RetencionCompraV2.class, idDocBD);
+        return rc != null && rc.esSinFactura();
     }
 
     private ProductoPago buscarProductoPorNombre(String nombre, Long idEmpresa) {
@@ -5402,7 +5483,9 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             // para que se pueda rastrear el asiento hasta ella.
             boolean esRetencion = "RETENCION_COMPRA".equals(tipo)
                     || "RETENCION_COMPRA_V2".equals(tipo);
-            String obsBase = serie + (esRetencion ? " | Cliente: " : " | Proveedor: ") + emisor;
+            boolean retencionSinFactura = esRetencionSinFactura(tipo, idDocBD);
+            String obsBase = serie + (retencionSinFactura ? " | Retención sin factura | Emisor: "
+                    : (esRetencion ? " | Cliente: " : " | Proveedor: ")) + emisor;
             if (esRetencion) {
                 String facturaAfectada = obtenerFacturaAfectadaRetencion(tipo, idDocBD, idEmpresa);
                 if (facturaAfectada != null && !facturaAfectada.isEmpty()) {
@@ -5619,7 +5702,10 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             } else if ("RETENCION_COMPRA_V2".equals(tipo)) {
                 com.saa.model.cxp.RetencionCompraV2 rc2 =
                         em.find(com.saa.model.cxp.RetencionCompraV2.class, idDocBD);
-                if (rc2 != null) {
+                if (rc2 != null && rc2.esSinFactura()) {
+                    // S29: sin factura de venta no hay aplicación (APLC) que registrar.
+                    resultado.put("aplicacionPago", "Retención sin factura: contabilizada sin aplicar a ninguna factura de venta.");
+                } else if (rc2 != null) {
                     aplicacionPagoCxcService.aplicarRetencionRecibidaV2(rc2, asiento, idEmpresa, usuario);
                     resultado.put("aplicacionPago", "Retención V2 aplicada a la factura de venta afectada.");
                 }

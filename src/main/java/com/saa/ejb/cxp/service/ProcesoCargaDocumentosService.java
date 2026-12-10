@@ -70,6 +70,15 @@ public interface ProcesoCargaDocumentosService {
                                              Boolean esSeguro, Long idDocumentoSeguro) throws Throwable;
 
     /**
+     * Igual que {@link #cargarXmlYRegistrar(Long, String, String, Long, Long, Boolean, Long)}, con la marca S29
+     * {@code sinFactura}: solo válida para una retención recibida (RETENCION_COMPRA_V2) que no afecta a ninguna factura de venta
+     * (p. ej. la renta que el banco retiene sobre los intereses de una inversión).
+     */
+    Map<String, Object> cargarXmlYRegistrar(Long idDocumentoCxp, String contenidoXml,
+                                             String pathDestino, Long idEmpresa, Long idUsuario,
+                                             Boolean esSeguro, Long idDocumentoSeguro, Boolean sinFactura) throws Throwable;
+
+    /**
      * Verifica si una FacturaCompra tiene productos en el grupo "PENDIENTE DE CLASIFICAR".
      * Debe llamarse antes de generar el asiento contable de una factura de compra.
      *
@@ -168,6 +177,12 @@ public interface ProcesoCargaDocumentosService {
                                               Boolean esSeguro, Long idDocumentoSeguro)
             throws Throwable;
 
+    /** S29: igual que la anterior, con la marca {@code sinFactura} (retención recibida sin factura de venta; solo RETENCION_COMPRA_V2). */
+    Map<String, Object> registrarDocumentoBD(Long idDocumentoCxp, Long idEmpresa, Long idUsuario,
+                                              Boolean esIntermediario, Long idProductoIntermediario,
+                                              Boolean esSeguro, Long idDocumentoSeguro, Boolean sinFactura)
+            throws Throwable;
+
     /**
      * Igual que {@link #registrarDocumentoBD(Long, Long, Long, Boolean, Long)}, con la observación
      * adicional del usuario (docs/logica-negocio/cxp/PLAN-OBSERVACION-ASIENTO-DOCUMENTOS-CXP.md §2).
@@ -195,6 +210,13 @@ public interface ProcesoCargaDocumentosService {
                                               Boolean esIntermediario, Long idProductoIntermediario,
                                               String observacionAdicional, Boolean esSeguro,
                                               Long idDocumentoSeguro)
+            throws Throwable;
+
+    /** S29: igual que la anterior, con la marca {@code sinFactura} (retención recibida sin factura de venta; solo RETENCION_COMPRA_V2). */
+    Map<String, Object> registrarDocumentoBD(Long idDocumentoCxp, Long idEmpresa, Long idUsuario,
+                                              Boolean esIntermediario, Long idProductoIntermediario,
+                                              String observacionAdicional, Boolean esSeguro,
+                                              Long idDocumentoSeguro, Boolean sinFactura)
             throws Throwable;
 
     /**

@@ -1694,6 +1694,14 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
             Titular t = r.getProveedor();
             String numRet = nvl(r.getNumero(), "id " + r.getId());
             String quien = t != null ? t.getCodigo() + " (" + nvl(t.getNombre(), "") + ")" : "sin titular";
+            // S29: una retención sin factura de venta (renta del banco sobre rendimientos) no se enlaza a <detalleVentas>: se excluye con su propio aviso.
+            if (r.esSinFactura()) {
+                if (yaAvisado.add(r.getId() + "|sinfactura")) {
+                    avisos.add("Retención recibida " + numRet + " de " + quien + ": retención de rendimientos financieros, "
+                            + "no va en detalleVentas (no se declara en esa sección).");
+                }
+                continue;
+            }
             String codImpuesto = nvl(d.getCodImpuesto(), "").trim();
             double valor = nvl(d.getValorReten(), 0.0);
 

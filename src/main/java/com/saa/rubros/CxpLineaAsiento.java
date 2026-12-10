@@ -22,4 +22,11 @@ public interface CxpLineaAsiento {
 	 * MENOR código de la empresa. La cuenta la decide contabilidad (semilla pendiente). DTPLAXL2 = 0.
 	 */
 	public static final int GASTO_SIN_CLASIFICAR = 2;
+
+	/**
+	 * Cuenta de ingreso por rendimientos financieros: el HABER del asiento de una retención recibida que no afecta a ninguna factura
+	 * de venta (S29; p. ej. renta que el banco retiene sobre los intereses de una inversión). La cuenta la decide contabilidad
+	 * (semilla pendiente). DTPLAXL2 = 0.
+	 */
+	public static final int RENDIMIENTOS_FINANCIEROS_SIN_FACTURA = 3;
 }

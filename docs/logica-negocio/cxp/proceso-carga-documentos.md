@@ -501,9 +501,20 @@ normalmente usa la primera línea, por grupo — ver
 | Lado | Cuenta | Valor |
 |---|---|---|
 | **DEBE** | Cuenta de retención recibida por código SRI (`PGS.TSRI`) | `valorReten` de cada detalle — una línea por detalle |
-| **HABER** | Cuenta CxP del proveedor | Total retenido |
+| **HABER** | Cuenta CxC del cliente (`obtenerCuentaCliente`; el emisor de una retención recibida es un cliente, no un proveedor) | Total retenido |
 
 La retención no lleva IVA, así que no le aplica la regla de la cabecera.
+
+### Retención recibida SIN factura de venta (S29, 2026-12)
+
+Caso: el banco nos retiene renta sobre los intereses de una inversión; no hay factura nuestra detrás. El body de `POST /carga-documentos/registrarBD/{id}` y de `/procesarXml/{id}` acepta `sinFactura: true` (opcional, por defecto false; solo vale para una retención recibida: con otro comprobante responde un error accionable y no graba nada). El lote no la usa (es una decisión por documento). La marca se guarda en `PGS.RCV2.SINFACTURA` (1 = sin factura, 0/null = de siempre) para que el asiento, la anulación y el ATS la reconozcan.
+
+Con la marca:
+- No se exige cuenta CxC del cliente (no hay bloqueante `CLIENTE_SIN_CUENTA`); el emisor queda como titular (se autocrea si hace falta).
+- Se saltan la búsqueda de la factura de venta y `RETENCION_MULTIDOCUMENTO`; no se llama a `aplicarRetencionRecibidaV2` (no hay APLC) y la observación del asiento no llama a `resolverFacturaPorNumero`.
+- **Asiento:** DEBE igual que siempre (cuenta del impuesto retenido, `PGS.TSRI`); HABER = cuenta de la línea de plantilla `CxpLineaAsiento.RENDIMIENTOS_FINANCIEROS_SIN_FACTURA` (aux1 **3**) de la plantilla `PlantillasCxp.COMPRAS` (alterno 38) de la empresa. Si la plantilla o la línea no existen (o su cuenta está inactiva), el registro se corta con el bloqueante `PLANTILLA_RENDIMIENTOS_SIN_LINEA` (si la empresa genera contabilidad) y, si llegara al asiento, con un `IncomeException` que nombra plantilla y aux1. Nunca hay una cuenta en el código.
+- **ATS:** `asignarRetencionesRecibidas` las excluye de `<detalleVentas>` con el aviso «retención de rendimientos financieros, no va en detalleVentas». `<rendFinancieros>` no está implementado.
+- **Anular desde Gestión de Documentos:** inactiva cabecera y detalles como siempre, sin intentar reversar ninguna APLC.
 
 ### Observación del asiento
 

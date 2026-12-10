@@ -3891,6 +3891,19 @@ public class AsientoContableServiceImpl implements AsientoContableService {
             lineas.add(debeReten);
         }
 
+        // ── S29: retención recibida SIN factura de venta: el HABER es la línea de plantilla de rendimientos financieros, no la CxC del cliente ──
+        if (rc.esSinFactura()) {
+            PlanCuenta cuentaRendimientos = obtenerCuentaRendimientosSinFactura(idEmpresa, "la retención recibida sin factura " + (rc.getNumero() != null ? rc.getNumero() : "id " + rc.getId()));
+            DetalleAsiento haberRendimientos = new DetalleAsiento();
+            haberRendimientos.setPlanCuenta(cuentaRendimientos); haberRendimientos.setNumeroCuenta(cuentaRendimientos.getCuentaContable());
+            haberRendimientos.setNombreCuenta(cuentaRendimientos.getNombre());
+            haberRendimientos.setDescripcion("Retención recibida sin factura – rendimientos financieros");
+            haberRendimientos.setValorDebe(0.0); haberRendimientos.setValorHaber(totalRetenido);
+            lineas.add(0, haberRendimientos);
+            return generarAsiento(idEmpresa, codigoAltTipoAsiento,
+                    fechaAsiento, observaciones, usuario, lineas, Long.valueOf(ModuloSistema.CUENTAS_POR_COBRAR), ModuloOrigenAsiento.CXC);
+        }
+
         // ── HABER: CxC del cliente ────────────────────────────────────────────
         if (rc.getProveedor() == null)
             throw new IncomeException("RetencionCompraV2 " + idRetencionCompraV2 + " no tiene proveedor.");
@@ -3983,6 +3996,46 @@ public class AsientoContableServiceImpl implements AsientoContableService {
                     + ") está inactiva.");
         }
         return cuenta;
+    }
+
+    /**
+     * S29: cuenta de ingreso por rendimientos financieros, leída de la línea
+     * {@link com.saa.rubros.CxpLineaAsiento#RENDIMIENTOS_FINANCIEROS_SIN_FACTURA} de la plantilla
+     * {@link com.saa.rubros.PlantillasCxp#COMPRAS} de la empresa. Si falta la plantilla, la línea o su cuenta, o la cuenta está inactiva, lanza
+     * {@code IncomeException} que lo dice (plantilla y aux1): nunca una cuenta de respaldo.
+     */
+    private PlanCuenta obtenerCuentaRendimientosSinFactura(Long idEmpresa, String etiquetaDocumento) throws Throwable {
+        String msg = mensajeCuentaRendimientosSinFactura(idEmpresa);
+        if (msg != null) {
+            throw new IncomeException("No se pudo contabilizar " + etiquetaDocumento + ": " + msg);
+        }
+        Long idPlantilla = plantillaService.codigoByAlterno(com.saa.rubros.PlantillasCxp.COMPRAS, idEmpresa);
+        return detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla,
+                com.saa.rubros.CxpLineaAsiento.RENDIMIENTOS_FINANCIEROS_SIN_FACTURA).getPlanCuenta();
+    }
+
+    /** S29: null si la cuenta de rendimientos financieros está bien configurada; si no, el mensaje accionable (plantilla, aux1 y qué falta). */
+    @Override
+    public String mensajeCuentaRendimientosSinFactura(Long idEmpresa) throws Throwable {
+        System.out.println("=== mensajeCuentaRendimientosSinFactura | empresa=" + idEmpresa);
+        String donde = "la plantilla de compras (alterno " + com.saa.rubros.PlantillasCxp.COMPRAS + ") de la empresa " + idEmpresa
+                + " con la línea aux1 " + com.saa.rubros.CxpLineaAsiento.RENDIMIENTOS_FINANCIEROS_SIN_FACTURA
+                + " (cuenta de ingreso por rendimientos financieros de una retención sin factura)";
+        Long idPlantilla = plantillaService.codigoByAlterno(com.saa.rubros.PlantillasCxp.COMPRAS, idEmpresa);
+        if (idPlantilla == null || idPlantilla.longValue() == 0L) {
+            return "falta " + donde + ". Pida a contabilidad que la configure.";
+        }
+        com.saa.model.cnt.DetallePlantilla linea = detallePlantillaDaoService.selectByPlantillaYAuxiliar(idPlantilla,
+                com.saa.rubros.CxpLineaAsiento.RENDIMIENTOS_FINANCIEROS_SIN_FACTURA);
+        if (linea == null || linea.getPlanCuenta() == null) {
+            return "falta la línea o su cuenta en " + donde + ". Pida a contabilidad que la configure.";
+        }
+        PlanCuenta cuenta = linea.getPlanCuenta();
+        if (cuenta.getEstado() == null || cuenta.getEstado().longValue() != Estado.ACTIVO) {
+            return "la cuenta de rendimientos financieros de la plantilla de compras (" + cuenta.getCuentaContable() + " " + cuenta.getNombre()
+                    + ") está inactiva.";
+        }
+        return null;
     }
 
     /**

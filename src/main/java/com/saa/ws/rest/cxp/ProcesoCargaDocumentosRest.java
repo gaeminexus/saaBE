@@ -166,6 +166,9 @@ public class ProcesoCargaDocumentosRest {
                         : ("1".equals(v != null ? v.toString() : "") || "true".equalsIgnoreCase(v != null ? v.toString() : ""));
             }
 
+            // S29: retención recibida que no afecta a ninguna factura de venta (solo RETENCION_COMPRA_V2); opcional, por defecto false.
+            boolean sinFactura = leerBooleano(params.get("sinFactura"));
+
             String subDir = "docs/xml/cxp";
             String nombreArchivo = doc.getClaveAcceso() + ".xml";
             String pathDestino = params.get("pathDestino") != null
@@ -176,7 +179,7 @@ public class ProcesoCargaDocumentosRest {
 
             Map<String, Object> resultado = procesoCargaDocumentosService
                     .cargarXmlYRegistrar(idDocumentoCxp, contenidoXml, pathDestino, idEmpresa, idUsuario,
-                            esSeguro, null);
+                            esSeguro, null, sinFactura);
 
             boolean valido = Boolean.TRUE.equals(resultado.get("valido"));
             if (!valido) {
@@ -401,6 +404,9 @@ public class ProcesoCargaDocumentosRest {
                         : ("1".equals(v.toString()) || "true".equalsIgnoreCase(v.toString()));
             }
 
+            // S29: retención recibida que no afecta a ninguna factura de venta (solo RETENCION_COMPRA_V2); opcional, por defecto false.
+            boolean sinFactura = leerBooleano(params.get("sinFactura"));
+
             // N-8 (b2): centro de costo del documento. Siempre se fija el contexto (aunque sea nulo): con la propiedad encendida el
             // asiento rechaza si una linea que maneja centro queda sin el.
             Long idCentroCosto = (params.get("idCentroCosto") != null && !params.get("idCentroCosto").toString().trim().isEmpty())
@@ -416,7 +422,7 @@ public class ProcesoCargaDocumentosRest {
                 resultado = procesoCargaDocumentosService
                         .registrarDocumentoBD(idDocumentoCxp, idEmpresa, idUsuario,
                                 esIntermediario, idProductoIntermediario, observacionAdicional,
-                                esSeguro, null);
+                                esSeguro, null, sinFactura);
             } finally {
                 com.saa.ejb.cnt.util.ContextoCentroCosto.limpiar();
             }
@@ -1203,6 +1209,14 @@ public class ProcesoCargaDocumentosRest {
     // =========================================================
     // Utilitarios privados
     // =========================================================
+    /** Boolean opcional del body: true/1/"true"/"1"; ausente o cualquier otra cosa = false. */
+    private static boolean leerBooleano(Object v) {
+        if (v == null) {
+            return false;
+        }
+        return (v instanceof Boolean) ? (Boolean) v : ("1".equals(v.toString()) || "true".equalsIgnoreCase(v.toString()));
+    }
+
     private Map<String, Object> errorMap(String mensaje) {
         return java.util.Collections.singletonMap("error", mensaje);
     }

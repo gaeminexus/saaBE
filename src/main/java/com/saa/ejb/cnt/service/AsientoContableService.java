@@ -330,6 +330,9 @@ public interface AsientoContableService {
             int codigoAltTipoAsiento, java.time.LocalDate fechaAsiento,
             String observaciones, String usuario) throws Throwable;
 
+    /** S29: null si la línea de plantilla de rendimientos financieros (retención recibida sin factura) está bien configurada; si no, el mensaje accionable. */
+    String mensajeCuentaRendimientosSinFactura(Long idEmpresa) throws Throwable;
+
     /**
      * Genera el asiento contable de una Retención v2 recibida de proveedor (CXP).
      * <p>
