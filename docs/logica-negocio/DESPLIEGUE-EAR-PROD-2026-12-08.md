@@ -301,3 +301,15 @@ Armado por omen-saa-2-arb a pedido del líder.
 - **Qué trae:** S24 — en incendio/prendario solo los abonos con reducción de plazo (EVPRMDLD = 1) que dejan meses de la vigencia sin cuota son novedad; última cuota y meses sin cobertura.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209i.
 - **No verificado:** sin prueba contra la base.
+
+---
+
+# prod-1209k (2026-12-10, encima de prod-1209j)
+
+Armado por omen-saa-2-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1209k\SaaEAR.ear`, SHA-256 `07cc91fe30cc4372f3d1a3ab09068ee52ea06b87ee2de81629c5231253c03bf9`. Zip (EAR + LEEME) partido en `prod-1209k\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209k` (`c1b5b7a4` = prod-1209j `53326e26` + cherry-pick de `55ec9fb5`); saaFE `ear/prod-1209k` = origin/main `c8425e7`.
+- **Qué trae:** S25 — opción incluir plazo vencido en novedades (inclusiones, Excel, marcar, nota de inclusión), botón «Registrar débito / factura», fechas y check limpian el resultado. Plazo vencido sin cuotas futuras sigue fuera (S15, opción A pendiente de confirmar con la medición).
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209j.
+- **No verificado:** sin prueba contra la base.
