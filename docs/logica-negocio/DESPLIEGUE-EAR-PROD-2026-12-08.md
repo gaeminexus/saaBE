@@ -217,3 +217,15 @@ Armado por omen-saa-2-arb a pedido del líder, para volver a generar el listado 
 - **Qué trae:** S19 — base de desgravamen = saldo insoluto a la fecha de corte (DTPRSICP de la cuota del mes de corte), como el reporte que va al broker (medido: un préstamo de plazo vencido tenía 36.391,38 de capital vencido sumado a la base). Excel del listado en hojas Broker (formato del reporte de valores insolutos, al que reemplaza) y Control.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209b.
 - **No verificado:** las consultas nuevas (KEEP DENSE_RANK, Exter en lote) no se corrieron contra Oracle.
+
+---
+
+# prod-1209d (2026-12-09, encima de prod-1209c)
+
+Armado por omen-saa-2-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1209d\SaaEAR.ear`, SHA-256 `5f9db505db7c221d6b8e8e695932d9e6a422f879b1e204ccd1ab1821710af316`. Zip (EAR + LEEME) partido en `prod-1209d\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209d` (`1da9e1ff` = prod-1209c `ea6e3478` + cherry-pick de `c5a1225b`); saaFE `ear/prod-1209d` = origin/main `8250549`.
+- **Qué trae:** S20 — novedades con cancelados y precancelados del rango (asegurables al corte, estén o no en el listado), monto abonado en exclusiones, NC con cancelados, Excel con hoja Cancelados.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209c.
+- **No verificado:** el SQL nuevo no se corrió contra Oracle.
