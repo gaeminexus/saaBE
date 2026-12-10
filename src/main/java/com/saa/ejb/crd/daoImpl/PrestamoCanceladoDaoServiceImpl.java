@@ -90,6 +90,11 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
      * (5/13 sin evento de sustitución; 3/4 sin evento ni pago). Oracle evalúa la subconsulta escalar de un CASE solo si la rama se toma.
      */
     private static String sqlDerivadaPerezosa(Long idProducto, Long idFilial) {
+        return sqlDerivadaPerezosa(idProducto, idFilial, false);
+    }
+
+    /** {@code porIds}: limita a los préstamos del parámetro {@code :ids} (la misma regla de fecha, sin recorrer todos los terminales). */
+    private static String sqlDerivadaPerezosa(Long idProducto, Long idFilial, boolean porIds) {
         String cuota = "(SELECT MAX(d.DTPRFCPG) FROM CRD.DTPR d WHERE d.PRSTCDGO = b.prst AND d.DTPRESTD IN (4, 7))";
         return "SELECT b.prst, b.est,"
             + " CASE"
@@ -111,9 +116,27 @@ public class PrestamoCanceladoDaoServiceImpl implements PrestamoCanceladoDaoServ
             + " CASE WHEN p.PRSTIDST IN (" + ESTADOS_PAGO + ") THEN (SELECT MAX(g.PGPRFCHA) FROM CRD.PGPR g WHERE g.DTPRCDGO IN (SELECT d2.DTPRCDGO FROM CRD.DTPR d2 WHERE d2.PRSTCDGO = p.PRSTCDGO)"
             + "   AND g.EVPRCDGO IS NULL AND NVL(g.PGPRANUL, 0) = 0) END AS f_pago"
             + " FROM CRD.PRST p WHERE p.PRSTIDST IN (:estados)"
+            + (porIds ? " AND p.PRSTCDGO IN (:ids)" : "")
             + (idProducto != null ? " AND p.PRDCCDGO = :idProducto" : "")
             + (idFilial != null ? " AND p.FLLLCDGO = :idFilial" : "")
             + ") b";
+    }
+
+    @Override
+    public List<Object[]> derivadasPorIds(List<Long> ids, List<Long> estados) {
+        System.out.println("PrestamoCanceladoDaoService.derivadasPorIds - " + tam(ids));
+        List<Object[]> todo = new ArrayList<>();
+        if (ids == null || ids.isEmpty()) {
+            return todo;
+        }
+        String sql = "SELECT d.prst, d.est, d.fecha, d.origen FROM (" + sqlDerivadaPerezosa(null, null, true) + ") d ORDER BY d.prst";
+        for (int i = 0; i < ids.size(); i += TROZO) {
+            Query q = em.createNativeQuery(sql);
+            q.setParameter("estados", estados);
+            q.setParameter("ids", ids.subList(i, Math.min(i + TROZO, ids.size())));
+            todo.addAll(q.getResultList());
+        }
+        return todo;
     }
 
     @Override

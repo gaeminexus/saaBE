@@ -73,7 +73,7 @@ OK**, en una transacción. Una celda no numérica o vacía → `VALOR_INVALIDO`.
   broker). Columnas: número de préstamo, cédula, partícipe, tipo de préstamo, estado y **base**
   (saldo de capital o suma asegurada).
 - `GET /posg/listado/preview/excel?tipoSeguro=&fechaCorte=`: la vista previa antes de generar.
-- `GET /posg/{idFactura}/novedades/excel?desde=&hasta=`: dos hojas, Inclusiones y Exclusiones.
+- `GET /posg/{idFactura}/novedades/excel?desde=&hasta=`: tres hojas: Inclusiones, Exclusiones (con la columna «Monto abonado») y Cancelados (S20).
 - Respuesta `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` con `Content-Disposition`.
   El frontend lo baja como blob, igual que los documentos de plazo vencido.
 
@@ -225,6 +225,17 @@ Contra una factura en estado 3 o 4, del mismo tipo:
 
 `{ "inclusiones": [...elegible + base...], "exclusiones": [{ ..., "motivo": "PRECANCELACION|ABONO_CAPITAL|PLAZO_VENCIDO", "fecha": [...] }] }`
 
+- **`exclusiones[].montoAbonado`** (Double, puede ser `null`; S20): el capital que bajó el saldo en ese evento. Abono a capital: el valor del evento. Precancelación: el capital de los pagos del
+  evento (capital de cuotas + capital futuro). `null` en plazo vencido y en un evento sin pagos.
+- **`cancelados`** (S20): préstamos que **a la fecha de corte de la factura** estaban asegurables y que hoy están cerrados (3 CANCELADO, 4 PRECANCELADO, 5 NOVACION, 13 REESTRUCTURACION) con la
+  **fecha de cierre dentro del rango**. Asegurable al corte = concedido hasta el corte (S17) y con una cuota no 7 desde el primer día del mes de corte con `DTPRSICP > 0` (el criterio de la base S19),
+  o ya en la familia de la factura (PSPR). Cada uno: `{ idPrestamo, numeroPrestamo, cedula, nombreParticipe, base, motivo: "CANCELADO|PRECANCELADO|NOVACION|REESTRUCTURACION", fecha, enListado }`.
+  - `base`: la del PSPR si está en la familia (lo que se facturó); si no, desgravamen = saldo insoluto al corte (S19); incendio y prendario = la suma asegurada (solo del tipo de préstamo que corresponde).
+  - `fecha`: la misma regla del reporte de préstamos cancelados (API-REPORTE-PRESTAMOS-CANCELADOS.md §3): evento de novación/reestructuración (5 y 13); la última operación o pago (3 y 4); la
+    última cuota pagada como respaldo. **Un préstamo sin ninguna de esas fechas no sale en ningún rango** (no se inventa una); el log lo cuenta («S20 AVISO»).
+  - `enListado`: `true` si el préstamo tiene PSPR en la factura o en sus notas.
+  - Un préstamo que ya salió en `exclusiones` como PRECANCELACION **no se repite** aquí.
+
 ### `POST /posg/{idFactura}/nota`
 ```json
 { "clase": 2, "prestamos": [4567, 4568], "usuario": "x",
@@ -237,6 +248,8 @@ Contra una factura en estado 3 o 4, del mismo tipo:
   algún préstamo no tiene suma asegurada. Antes se grababa con base 0. La NC no cambia.
 - Un préstamo dejado fuera del listado (S16) aparece después como **inclusión** en `novedades`. Así
   entra cuando se regulariza.
+- **NC de un préstamo fuera de la familia** (un cancelado con `enListado = false`): se acepta; no exige PSPR previo en la factura. Sin cuotas pendientes en la vigencia no se reduce nada y se informa
+  como no aplicable (el comportamiento de siempre de la NC). El documento queda para el registro y para CXP.
 - **ND, al distribuir:** como el §5, entre los préstamos incluidos, con sus cuotas desde la emisión de
   la ND hasta el fin de la vigencia.
 - **NC, al distribuir:** **resta** el valor entre las cuotas **que todavía existan** de esos

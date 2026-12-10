@@ -22,6 +22,7 @@ import com.saa.ejb.crd.dao.PrestamoSeguroDaoService;
 import com.saa.ejb.crd.service.DetallePrestamoService;
 import com.saa.ejb.crd.service.DocumentoSeguroService;
 import com.saa.ejb.crd.service.ProcesoPagoPrestamoService;
+import com.saa.ejb.crd.service.dto.CanceladoSeguro;
 import com.saa.ejb.crd.service.dto.CandidatoSeguro;
 import com.saa.ejb.crd.service.dto.CuotaDistribucionPreview;
 import com.saa.ejb.crd.service.dto.CuotaNoRevertida;
@@ -91,6 +92,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
 
     @EJB
     private DeclaracionPlazoVencidoDaoService declaracionPlazoVencidoDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.PrestamoCanceladoDaoService prestamoCanceladoDaoService;
 
     // ========================================================================
     // ÍTEM 2/3 — Listado (paso 1)
@@ -1206,6 +1210,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         List<EventoPrestamo> eventos = eventoPrestamoDaoService.selectByPrestamosYTiposYRango(idsFamiliaPrestamosList,
             Arrays.asList(ProcesoPagoPrestamoService.TIPO_ABONO_CAPITAL, ProcesoPagoPrestamoService.TIPO_PRECANCELACION),
             desdeHora, hastaHora);
+        Map<Long, ExclusionSeguro> eventosPrecancelacion = new HashMap<>();
         for (EventoPrestamo evento : eventos) {
             ExclusionSeguro ex = new ExclusionSeguro();
             Prestamo prestamo = evento.getPrestamo();
@@ -1220,7 +1225,21 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             ex.setMotivo(ProcesoPagoPrestamoService.TIPO_PRECANCELACION.equals(evento.getTipoOperacion())
                 ? "PRECANCELACION" : "ABONO_CAPITAL");
             ex.setFecha(evento.getFecha() != null ? evento.getFecha().toLocalDate() : null);
+            // S20: el capital que bajó el saldo. Abono a capital: el valor del evento. Precancelación: el capital de sus pagos (abajo, en lote).
+            if (ProcesoPagoPrestamoService.TIPO_ABONO_CAPITAL.equals(evento.getTipoOperacion())) {
+                ex.setMontoAbonado(evento.getValor() != null ? redondear(evento.getValor()) : null);
+            } else {
+                eventosPrecancelacion.put(evento.getCodigo(), ex);
+            }
             resultado.getExclusiones().add(ex);
+        }
+        if (!eventosPrecancelacion.isEmpty()) {
+            for (Object[] fila : eventoPrestamoDaoService.selectCapitalPagadoPorEvento(new ArrayList<>(eventosPrecancelacion.keySet()))) {
+                ExclusionSeguro ex = eventosPrecancelacion.get(((Number) fila[0]).longValue());
+                if (ex != null && fila[1] != null) {
+                    ex.setMontoAbonado(redondear(((Number) fila[1]).doubleValue()));
+                }
+            }
         }
 
         // Si el listado incluyó el plazo vencido (S17; incendio siempre lo incluyó, DISENO-SEGURO-INCENDIO-PLAZO-VENCIDO.md),
@@ -1245,7 +1264,138 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             resultado.getExclusiones().add(ex);
         }
 
+        // S20: los cancelados y precancelados del rango. Los que ya salieron como PRECANCELACION no se repiten.
+        java.util.Set<Long> yaComoPrecancelacion = new java.util.HashSet<>();
+        for (ExclusionSeguro ex : resultado.getExclusiones()) {
+            if ("PRECANCELACION".equals(ex.getMotivo())) {
+                yaComoPrecancelacion.add(ex.getIdPrestamo());
+            }
+        }
+        resultado.setCancelados(calcularCancelados(factura, desde, hasta, pspPorPrestamo, yaComoPrecancelacion));
+
         return resultado;
+    }
+
+    /**
+     * S20: préstamos que a la fecha de corte de la factura eran asegurables (concedidos hasta el corte, S17, y con cuota no 7 desde el mes de corte con
+     * DTPRSICP &gt; 0, la base S19; o que ya están en la familia) y hoy están cerrados (3, 4, 5, 13) con la fecha de cierre dentro de [desde, hasta].
+     * La fecha de cierre es la del reporte de préstamos cancelados (evento de sustitución, evento u operación final, pago, última cuota pagada); un préstamo
+     * sin ninguna de esas fechas no sale en ningún rango (no se inventa una).
+     */
+    private List<CanceladoSeguro> calcularCancelados(DocumentoSeguro factura, LocalDate desde, LocalDate hasta,
+            Map<Long, PrestamoSeguro> pspPorPrestamo, java.util.Set<Long> yaComoPrecancelacion) throws Throwable {
+        List<CanceladoSeguro> resultado = new ArrayList<>();
+        LocalDate corte = factura.getFechaCorte();
+        if (corte == null) {
+            return resultado;
+        }
+        Long tipoSeguro = factura.getTipoSeguro();
+        Map<Long, Double> saldoAlCorte = new HashMap<>();
+        java.util.LinkedHashSet<Long> universo = new java.util.LinkedHashSet<>();
+        for (Object[] fila : prestamoDaoService.selectTerminalesAsegurablesAlCorte(corte)) {
+            Long id = ((Number) fila[0]).longValue();
+            universo.add(id);
+            saldoAlCorte.put(id, fila[1] != null ? ((Number) fila[1]).doubleValue() : 0.0);
+        }
+        universo.addAll(pspPorPrestamo.keySet());
+
+        List<Long> estadosCierre = Arrays.asList((long) EstadoPrestamo.CANCELADO, (long) EstadoPrestamo.CANCELADO_ANTICIPADO,
+            (long) EstadoPrestamo.CANCELADO_POR_NOVACION, (long) EstadoPrestamo.CANCELADO_POR_REESTRUCTURACION);
+        Map<Long, Long> estadoPorPrestamo = new HashMap<>();
+        Map<Long, LocalDate> fechaPorPrestamo = new HashMap<>();
+        int sinFecha = 0;
+        for (Object[] fila : prestamoCanceladoDaoService.derivadasPorIds(new ArrayList<>(universo), estadosCierre)) {
+            Long id = ((Number) fila[0]).longValue();
+            LocalDate fecha = aFecha(fila[2]);
+            if (fecha == null) {
+                sinFecha++;
+                continue;
+            }
+            if (fecha.isBefore(desde) || fecha.isAfter(hasta) || yaComoPrecancelacion.contains(id)) {
+                continue;
+            }
+            estadoPorPrestamo.put(id, ((Number) fila[1]).longValue());
+            fechaPorPrestamo.put(id, fecha);
+        }
+        if (sinFecha > 0) {
+            System.out.println("  S20 AVISO: " + sinFecha + " préstamo(s) cerrados asegurables al corte " + corte
+                + " sin fecha de cierre derivable; no salen en ningún rango.");
+        }
+        if (estadoPorPrestamo.isEmpty()) {
+            return resultado;
+        }
+
+        boolean desgravamen = tipoSeguro != null && tipoSeguro == TipoSeguro.DESGRAVAMEN;
+        long esperado = tipoSeguro != null && tipoSeguro == TipoSeguro.INCENDIO ? TipoSeguro.INCENDIO : TipoSeguro.PRENDARIO;
+        List<Long> ids = new ArrayList<>(estadoPorPrestamo.keySet());
+        for (Prestamo p : prestamoDaoService.selectConEntidadYProducto(ids)) {
+            Long id = p.getCodigo();
+            PrestamoSeguro ps = pspPorPrestamo.get(id);
+            double base;
+            if (ps != null) {
+                base = nvl(ps.getBase());
+            } else if (desgravamen) {
+                base = redondear(nvl(saldoAlCorte.get(id)));
+            } else {
+                Long tipoPrestamo = tipoPrestamoDe(p);
+                if (tipoPrestamo == null || tipoPrestamo != esperado) {
+                    continue;
+                }
+                base = redondear(nvl(p.getValorAsegurado()));
+            }
+            CanceladoSeguro dto = new CanceladoSeguro();
+            dto.setIdPrestamo(id);
+            dto.setNumeroPrestamo(numeroPrestamoDe(p));
+            if (p.getEntidad() != null) {
+                dto.setNombreParticipe(p.getEntidad().getRazonSocial());
+                dto.setCedula(p.getEntidad().getNumeroIdentificacion());
+            }
+            dto.setBase(base);
+            dto.setMotivo(motivoDeCierre(estadoPorPrestamo.get(id)));
+            dto.setFecha(fechaPorPrestamo.get(id));
+            dto.setEnListado(ps != null);
+            resultado.add(dto);
+        }
+        resultado.sort((a, b) -> {
+            int c = a.getFecha().compareTo(b.getFecha());
+            return c != 0 ? c : a.getIdPrestamo().compareTo(b.getIdPrestamo());
+        });
+        return resultado;
+    }
+
+    private static String motivoDeCierre(Long estado) {
+        if (estado == null) {
+            return "CANCELADO";
+        }
+        switch (estado.intValue()) {
+            case EstadoPrestamo.CANCELADO_ANTICIPADO: return "PRECANCELADO";
+            case EstadoPrestamo.CANCELADO_POR_NOVACION: return "NOVACION";
+            case EstadoPrestamo.CANCELADO_POR_REESTRUCTURACION: return "REESTRUCTURACION";
+            default: return "CANCELADO";
+        }
+    }
+
+    /** La fecha (DATE de Oracle) que devuelve una consulta nativa, como LocalDate. */
+    private static LocalDate aFecha(Object valor) {
+        if (valor == null) {
+            return null;
+        }
+        if (valor instanceof java.sql.Timestamp) {
+            return ((java.sql.Timestamp) valor).toLocalDateTime().toLocalDate();
+        }
+        if (valor instanceof java.sql.Date) {
+            return ((java.sql.Date) valor).toLocalDate();
+        }
+        if (valor instanceof LocalDateTime) {
+            return ((LocalDateTime) valor).toLocalDate();
+        }
+        if (valor instanceof LocalDate) {
+            return (LocalDate) valor;
+        }
+        if (valor instanceof java.util.Date) {
+            return new java.sql.Timestamp(((java.util.Date) valor).getTime()).toLocalDateTime().toLocalDate();
+        }
+        return null;
     }
 
     @Override

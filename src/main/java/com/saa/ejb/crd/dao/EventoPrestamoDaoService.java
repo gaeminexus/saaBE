@@ -55,4 +55,12 @@ public interface EventoPrestamoDaoService extends EntityDao<EventoPrestamo> {
      */
     List<EventoPrestamo> selectByPrestamosYTiposYRango(List<Long> idsPrestamo, List<String> tiposOperacion,
             java.time.LocalDateTime desde, java.time.LocalDateTime hasta) throws Throwable;
+
+    /**
+     * S20: el capital que pagaron, en cada evento, los pagos vigentes enlazados a él (PGPR.EVPRCDGO): capital de cuotas (PGPRCPPG) más capital futuro (PGPRSLOT, que en
+     * precancelación y abono a capital va con PGPRCPPG = 0). Un evento sin pagos no aparece.
+     *
+     * @return filas {@code [0] EVPRCDGO, [1] capital}
+     */
+    List<Object[]> selectCapitalPagadoPorEvento(List<Long> idsEvento) throws Throwable;
 }

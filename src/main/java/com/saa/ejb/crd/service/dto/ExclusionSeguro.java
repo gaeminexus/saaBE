@@ -13,6 +13,8 @@ public class ExclusionSeguro {
     /** PRECANCELACION · ABONO_CAPITAL · PLAZO_VENCIDO. */
     private String motivo;
     private LocalDate fecha;
+    /** S20: capital abonado en el evento (abono a capital: el valor del evento; precancelación: el capital de los pagos del evento). Nulo si no hay de dónde sacarlo (plazo vencido, o evento sin pagos). */
+    private Double montoAbonado;
 
     public Long getIdPrestamo() { return idPrestamo; }
     public void setIdPrestamo(Long idPrestamo) { this.idPrestamo = idPrestamo; }
@@ -34,4 +36,6 @@ public class ExclusionSeguro {
 
     public LocalDate getFecha() { return fecha; }
     public void setFecha(LocalDate fecha) { this.fecha = fecha; }
+    public Double getMontoAbonado() { return montoAbonado; }
+    public void setMontoAbonado(Double montoAbonado) { this.montoAbonado = montoAbonado; }
 }

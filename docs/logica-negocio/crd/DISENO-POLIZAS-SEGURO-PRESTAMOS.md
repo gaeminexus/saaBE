@@ -361,3 +361,18 @@ plazo vencido pesaba de más y su prima caía en cuotas con saldo de 61 mil (+52
 **Ampliación (2026-12-09, decisión del usuario): el listado de seguros reemplaza al reporte de valores insolutos para el broker.** El Excel que se le manda al broker sale del listado (vista previa y listado generado), con la base S19
 («capital sin pagar a la fecha» según la tabla = `DTPRSICP` de la cuota del mes de corte), que es el **mismo** concepto en el listado, en el Excel y en la distribución: la distribución usa la base guardada en el PSPR
 (`calcularDistribucionAditiva` lee `PSPR.base`), así que queda coherente sola. El Excel tiene la hoja «Broker» con las columnas del reporte y la hoja «Control» (ver API-POLIZAS-SEGURO.md §3).
+
+## 11. S20 — 2026-12-09: las novedades traen los cancelados y precancelados del rango
+
+**El hueco (medido en producción, factura de desgravamen 002-002-000137309 ya distribuida, novedades del 01/08/2026 a hoy):** salieron 60 inclusiones (los concedidos en noviembre) y 12 exclusiones, todas
+ABONO_CAPITAL, y **cero** precancelaciones. De los préstamos vivos en agosto, 110 están hoy en estado 3 (28), 4 (37) o 5 (45), con 457 mil de saldo en su cuota de agosto. El broker los facturó (iban en su reporte de
+agosto), pero no están en el listado, porque el listado filtra por el estado de HOY: no están en la familia (PSPR) y las novedades nunca los ven. La exclusión por EventoPrestamo solo ve los que están en la familia y
+dejaron un evento de precancelación.
+
+**Regla.** `GET /posg/{idFactura}/novedades` suma la lista `cancelados`: los préstamos asegurables a la fecha de corte de la factura que hoy están cerrados (3, 4, 5, 13) con la fecha de cierre dentro del rango.
+- **Asegurable al corte:** concedido hasta el corte (S17) y con una cuota no 7 desde el primer día del mes de corte con `DTPRSICP > 0` (el criterio de la base S19: que el broker haya podido tenerlo en su reporte); o ya en la familia.
+- **Fecha de cierre:** la del reporte de préstamos cancelados, sin inventar (ver API-POLIZAS-SEGURO.md §7). Sin fecha derivable no sale en ningún rango.
+- **Sin duplicar:** el que ya salió como exclusión PRECANCELACION no se repite. El abono a capital sí convive (es otro evento).
+- **Base:** la del PSPR si está en la familia; si no, saldo insoluto al corte (S19) en desgravamen y suma asegurada en incendio y prendario.
+- **`montoAbonado`** en las exclusiones: el broker necesita cuánto bajó el saldo para calcular la nota de crédito.
+- La nota de crédito acepta préstamos fuera de la familia: sin cuotas pendientes no reduce nada y se informa como no aplicable.
