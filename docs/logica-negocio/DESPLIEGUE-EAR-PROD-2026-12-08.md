@@ -193,3 +193,15 @@ Armado por omen-saa-2-arb a pedido del líder, para cargar la factura de desgrav
 - **Qué trae:** listado de seguros cuenta solo lo concedido hasta la fecha de corte y check «Incluir plazo vencido» (S17, `crd/DISENO-POLIZAS-SEGURO-PRESTAMOS.md`); el finiquito cierra sin asiento los anticipos que descontó y «Cerrar por finiquito» en anticipos; filtro de fecha de la Consulta de Préstamos.
 - **Script ANTES del EAR:** `crd/sql/e2-142-posg-incluir-plazo-vencido.sql` (CRD.POSG.POSGINPV). Vuelta atrás: prod-1208l.
 - **No verificado:** sin prueba contra la base, en WildFly ni en navegador. Verificado en el EAR: el FE trae el check y el BE mapea POSGINPV.
+
+---
+
+# prod-1209b (2026-12-09, encima de prod-1209)
+
+Armado por omen-saa-2-arb a pedido del líder, antes de distribuir la factura de desgravamen 002-002-000137309.
+
+- `F:\ears\asoprep\prod-1209b\SaaEAR.ear`, SHA-256 `7e2094992dee954ea3d54b0067f4e9199866b2e1dba271e7b021e7d3340d61de`. Zip (EAR + LEEME) partido en `prod-1209b\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209b` (`ff6c249f` = prod-1209 `7b7db664` + cherry-pick de `dfffc2de`, `ce249eae`); saaFE `ear/prod-1209b` = origin/main `0ae4061`.
+- **Qué trae:** S18 — la distribución descuenta el seguro ya cobrado en las cuotas pagadas de la vigencia (medido: 873 préstamos, 35.175,64 ya cobrados de una factura de 158.275,32; sin S18 se cobraban dos veces). Distribuir actualiza el PSPR del listado en vez de crear otro.
+- **Sin scripts nuevos** (requiere e2-142 de prod-1209). Vuelta atrás: prod-1209.
+- **No verificado:** sin prueba contra la base, en WildFly ni en navegador.
