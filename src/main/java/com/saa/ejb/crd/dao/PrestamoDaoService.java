@@ -83,9 +83,12 @@ public interface PrestamoDaoService extends EntityDao<Prestamo> {
      * {@code GREATEST(0, ROUND(DTPRCPTL − Σ PGPRCPPG de pagos no anulados, 2))}. Mismo resultado que cargar las cuotas y
      * los pagos como entidades, sin hidratar nada.
      *
+     * Solo cuenta lo concedido hasta el día de corte inclusive: {@code COALESCE(PRSTFCHA, PRSTFCIN) < corte + 1 día} (S17).
+     * Con {@code incluirPlazoVencido} el estado 8 (DE_PLAZO_VENCIDO) también es elegible.
+     *
      * @return filas {@code [0] PRSTCDGO, [1] PRSTIDAS, [2] PRSTIDST, [3] ENTDRZNS, [4] ENTDNMID, [5] TPPRNMBR, [6] saldo}
      */
-    List<Object[]> selectCandidatosDesgravamen(java.time.LocalDate fechaCorte) throws Throwable;
+    List<Object[]> selectCandidatosDesgravamen(java.time.LocalDate fechaCorte, boolean incluirPlazoVencido) throws Throwable;
 
     /**
      * Préstamos que sustituyen a {@code idOriginal} (PRSTPROR) y siguen EN TRÁMITE: estado 1 GENERADO, 6 PENDIENTE o 14

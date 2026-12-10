@@ -181,8 +181,8 @@ public class PrestamoDaoServiceImpl extends EntityDaoImpl<Prestamo> implements P
 
     @Override
     @SuppressWarnings("unchecked")
-    public List<Object[]> selectCandidatosDesgravamen(java.time.LocalDate fechaCorte) throws Throwable {
-        System.out.println("PrestamoDaoServiceImpl.selectCandidatosDesgravamen - corte: " + fechaCorte);
+    public List<Object[]> selectCandidatosDesgravamen(java.time.LocalDate fechaCorte, boolean incluirPlazoVencido) throws Throwable {
+        System.out.println("PrestamoDaoServiceImpl.selectCandidatosDesgravamen - corte: " + fechaCorte + " - incluirPlazoVencido: " + incluirPlazoVencido);
         // Un pago anulado no cuenta (PGPRANUL nulo = histórico anterior al ALTER). Cuota 4/7 no cuenta; DTPRESTD nulo sí.
         // Plazo vigente: alguna cuota no 4/7 con vencimiento > corte (>= corte + 1 día, mismo criterio «>» de S15).
         String sql = "SELECT p.PRSTCDGO, p.PRSTIDAS, p.PRSTIDST, e.ENTDRZNS, e.ENTDNMID, t.TPPRNMBR, "
@@ -194,12 +194,16 @@ public class PrestamoDaoServiceImpl extends EntityDaoImpl<Prestamo> implements P
             + "LEFT JOIN CRD.ENTD e ON e.ENTDCDGO = p.ENTDCDGO "
             + "LEFT JOIN CRD.PRDC pr ON pr.PRDCCDGO = p.PRDCCDGO "
             + "LEFT JOIN CRD.TPPR t ON t.TPPRCDGO = pr.TPPRCDGO "
-            + "WHERE p.PRSTIDST IN (2, 11) AND (d.DTPRESTD IS NULL OR d.DTPRESTD NOT IN (4, 7)) "
+            + "WHERE p.PRSTIDST IN (" + (incluirPlazoVencido ? "2, 11, 8" : "2, 11") + ") "
+            // Concedido hasta el día de corte inclusive (S17). PRSTFCHA trae horas por el desfase de zona: < corte + 1 día a las 00:00.
+            + "  AND COALESCE(p.PRSTFCHA, p.PRSTFCIN) < :hastaConcesion "
+            + "  AND (d.DTPRESTD IS NULL OR d.DTPRESTD NOT IN (4, 7)) "
             + "GROUP BY p.PRSTCDGO, p.PRSTIDAS, p.PRSTIDST, e.ENTDRZNS, e.ENTDNMID, t.TPPRNMBR "
             + "HAVING SUM(CASE WHEN d.DTPRFCVN >= :desde THEN 1 ELSE 0 END) > 0 "
             + "ORDER BY p.PRSTCDGO";
         Query query = em.createNativeQuery(sql);
         query.setParameter("desde", fechaCorte.plusDays(1).atStartOfDay());
+        query.setParameter("hastaConcesion", fechaCorte.plusDays(1).atStartOfDay());
         return query.getResultList();
     }
 

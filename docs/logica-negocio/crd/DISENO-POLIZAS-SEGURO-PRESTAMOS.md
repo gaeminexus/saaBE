@@ -289,3 +289,29 @@ sale de los `PSPR`, así que solo trae lo elegido. El Excel de la **vista previa
 los candidatos: es una consulta, no el listado.
 
 **Contrato:** `API-POLIZAS-SEGURO.md` §3 y §7, con espejo en saaFE.
+
+## 8. S17 — 2026-12-09: la fecha de corte cuenta los préstamos a esa fecha, y el plazo vencido es una política
+
+**Por qué.** La factura de desgravamen de agosto se carga recién en diciembre. El preview con corte agosto devolvía 988 préstamos: 928 que sí existían en
+agosto y 60 concedidos en noviembre. `calcularCandidatos` no miraba la fecha de concesión: tomaba el estado de hoy (2 y 11) y «al menos una cuota no 4/7
+con vencimiento > corte», y un préstamo nuevo cumple eso. **Decisión del usuario:** la fecha de corte es para contar los préstamos **a esa fecha**.
+
+### S17.1 Concedido hasta el corte
+Entra solo el préstamo con `COALESCE(PRSTFCHA, PRSTFCIN) < fechaCorte + 1 día` a las 00:00 (concedido hasta el día de corte **inclusive**). `PRSTFCHA` trae horas
+(05:00/10:00, desfase de zona): por eso es `<` el día siguiente y no `<=` el corte. `PRSTFCHA` nulo cae a `PRSTFCIN`; si las dos son nulas, no entra. Vale para los tres
+tipos: desgravamen en la consulta nativa (`selectCandidatosDesgravamen`), incendio y prendario en el filtro del camino por entidades de `calcularCandidatos`.
+Como `generarListado` y las novedades usan `calcularCandidatos`, S16.3 (`PRESTAMO_NO_ELEGIBLE`) queda coherente sola.
+**No cambia:** la base (sigue siendo el saldo de hoy; decisión aparte pendiente del usuario), los estados 2 y 11, S15 y el reparto.
+
+### S17.2 Incluir plazo vencido (política de gerencia, variable)
+Por política de gerencia, unas veces el listado incluye los préstamos de **plazo vencido** (`PRSTIDST` 8) y otras no; la pantalla trae el check «Incluir plazo vencido».
+- `true` → estados 2, 11 y 8. `false` → 2 y 11. Vale para los tres tipos.
+- Parámetro **ausente** = el comportamiento de antes: incendio `true`; desgravamen y prendario `false`. Ningún cliente viejo se rompe.
+- `generarListado` recalcula con el **mismo** flag (S16.3 coherente).
+- **S15 no cambia** y sigue siendo la regla de «vivo a la fecha de corte»: un préstamo en estado 8 hoy cuyo plazo terminó **después** del corte tiene cuotas posteriores y entra; uno cuyo plazo terminó **antes** del corte ya estaba vencido a esa fecha y queda fuera, con el flag en `true` también. Es el mismo criterio con que incendio
+  ya trataba el 8 (DISENO-SEGURO-INCENDIO-PLAZO-VENCIDO.md mantuvo S15).
+- **Reparto (§5.3):** un préstamo en estado 8 sin cuotas dentro de la vigencia sale en `prestamosSinCuotasEnVigencia` (peso 0, sin prima), igual que cualquier otro.
+- **Novedades:** recalculan los candidatos con la política **guardada** en el documento (columna `POSG.POSGINPV`, 1/0; **nulo = documento anterior a S17** →
+  incendio sí, los otros no, sin script de relleno). Con la política en `true`, la declaración de plazo vencido no genera la exclusión `PLAZO_VENCIDO`
+  (antes solo incendio). Las notas copian el valor de su factura.
+- ⛔ **Depende del script de `POSG.POSGINPV` (`NUMBER(1)`, nulo)**: la entidad ya la mapea; sin la columna, el EAR falla en toda consulta de `POSG`.
