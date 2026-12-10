@@ -325,3 +325,14 @@ Armado por omen-saa-2-arb a pedido del líder (decisión de Crédito: la prima s
 - **Qué trae:** S26 — plazo vencido sin cuotas futuras entra con la política de plazo vencido; parte completa del período; la prima se suma a sus cuotas vencidas impagas; NC con piso por PSCT; etiqueta «Cuotas vencidas». Medido: 85 en estado 8 con suma asegurada de incendio, 71 con cuotas futuras, 14 solo vencidas.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209k.
 - **No verificado:** sin prueba contra la base.
+
+---
+
+# prod-1209m (2026-12-10, encima de prod-1209l)
+
+Armado por omen-saa-2-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1209m\SaaEAR.ear`, SHA-256 `5f98cb3500e5e9d7593b3d34e2be79f1b386dcb698d2aa4a7725f50312d6caa5`. Zip (EAR + LEEME) partido en `prod-1209m\partes` (3 partes).
+- **De dónde sale:** saaBE igual a prod-1209l (`a925d58d`); saaFE `ear/prod-1209m` = origin/main `cb8f853`.
+- **Qué trae:** filtro «Solo sin suma asegurada» con contador en la pestaña Suma asegurada.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209l.
