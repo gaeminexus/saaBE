@@ -705,6 +705,10 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         LocalDate inicio = esNotaDebito ? doc.getFechaEmision() : doc.getFechaInicio();
         LocalDate fin = doc.getFechaFin();
         long mesesVigencia = Math.max(1, mesesEntre(inicio, fin));
+        // S26b: la vigencia de la FACTURA PRINCIPAL (no la ventana de la ND): dentro de ella la prima reemplaza el seguro viejo; solo suma antes de su inicio.
+        DocumentoSeguro principal = doc.getPadre() == null ? doc : doc.getPadre();
+        LocalDate inicioPrincipal = principal.getFechaInicio();
+        LocalDate finPrincipal = principal.getFechaFin();
         long campo = campoDe(doc.getTipoSeguro());
         // S21: incendio y prendario reparten en partes IGUALES entre las cuotas pendientes (la suma asegurada no baja mes a mes); desgravamen, por DTPRSICP.
         boolean partesIguales = campo != CampoSeguroCuota.DESGRAVAMEN;
@@ -774,8 +778,17 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                     c.cuota = cuota;
                     c.seguroAnterior = seguroActualDe(cuota, campo);
                     c.saldoInicialCapital = Math.max(0.0, nvl(cuota.getSaldoInicialCapital()));
-                    c.piso = 0.0;
-                    c.vencida = true;
+                    if (vencimientoEnRango(cuota, inicioPrincipal, finPrincipal)) {
+                        // S26b: dentro de la vigencia de la factura principal la prima REEMPLAZA (S4): seguroNuevo = lo ya pagado (piso S18b) + su parte; el seguro viejo no pagado se pierde
+                        // (cambio de broker: ASOPREP nunca lo pagó). Lo pagado cuenta como cobrado del préstamo, igual que en una cuota de la ventana.
+                        c.piso = Math.max(0.0, pisoPagado(cuota, pagosPorCuota, campo));
+                        c.vencida = false;
+                        cobrado = redondear(cobrado + c.piso);
+                    } else {
+                        // Anterior al inicio de la vigencia de la principal: es de otra póliza y conserva su seguro (S26: la prima se suma).
+                        c.piso = 0.0;
+                        c.vencida = true;
+                    }
                     conPeso.add(c);
                 }
                 cuotasVencidas = !conPeso.isEmpty();
@@ -900,7 +913,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             double sumaPartes = 0.0;
             for (int i = 0; i < item.cuotasConPeso.size(); i++) {
                 ItemCuotaCalculo c = item.cuotasConPeso.get(i);
-                // S18b: pagado + parte. S26: en una cuota vencida la prima se SUMA a su seguro actual.
+                // S18b: pagado + parte (reemplaza, S4). S26: solo en una cuota vencida ANTERIOR a la vigencia de la principal la prima se SUMA a su seguro actual (S26b).
                 c.seguroNuevo = redondear((c.vencida ? c.seguroAnterior : c.piso) + partesCuota[i]);
                 sumaPartes = redondear(sumaPartes + partesCuota[i]);
             }
@@ -1083,6 +1096,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         List<PrestamoSeguro> pspr = prestamoSeguroDaoService.selectByDocumento(doc.getCodigo());
         LocalDate inicio = doc.getFechaInicio();
         LocalDate fin = doc.getFechaFin();
+        DocumentoSeguro principal = doc.getPadre() == null ? doc : doc.getPadre();
+        LocalDate inicioPrincipal = principal.getFechaInicio();
+        LocalDate finPrincipal = principal.getFechaFin();
         long campo = campoDe(doc.getTipoSeguro());
         // S21: la NC de incendio y prendario también reduce en partes iguales entre las cuotas pendientes.
         boolean partesIguales = campo != CampoSeguroCuota.DESGRAVAMEN;
@@ -1170,7 +1186,9 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                     ic.saldoInicialCapital = Math.max(0.0, sicp);
                     ic.peso = partesIguales || !hayPesoSicp ? 1.0 : sicp;
                     ic.anterior = seguroActualDe(cuota, campo);
-                    ic.piso = Math.max(pisoPagado(cuota, pagosPsct, campo), nvl(pisoPsctPorCuota.get(cuota.getCodigo())));
+                    // S26b: dentro de la vigencia de la principal la prima REEMPLAZÓ el seguro viejo: el piso es lo pagado. Antes de su inicio se SUMÓ: el piso es el valor anterior.
+                    ic.piso = vencimientoEnRango(cuota, inicioPrincipal, finPrincipal) ? pisoPagado(cuota, pagosPsct, campo)
+                        : Math.max(pisoPagado(cuota, pagosPsct, campo), nvl(pisoPsctPorCuota.get(cuota.getCodigo())));
                     ip.cuotas.add(ic);
                     sumaSICPTotal += ic.peso;
                     ip.cuotasVencidas = true;
