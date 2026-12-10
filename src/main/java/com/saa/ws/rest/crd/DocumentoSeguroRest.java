@@ -17,6 +17,7 @@ import org.jboss.resteasy.plugins.providers.multipart.MultipartFormDataInput;
 import com.saa.basico.util.IncomeException;
 import com.saa.ejb.crd.service.DocumentoSeguroService;
 import com.saa.ejb.crd.service.SumaAseguradaService;
+import com.saa.ejb.crd.service.dto.CanceladoSeguro;
 import com.saa.ejb.crd.service.dto.CandidatoSeguro;
 import com.saa.ejb.crd.service.dto.DocumentoSeguroDTO;
 import com.saa.ejb.crd.service.dto.ExclusionSeguro;
@@ -378,7 +379,7 @@ public class DocumentoSeguroRest {
 
             Sheet exclusiones = libro.createSheet("Exclusiones");
             Row encExc = exclusiones.createRow(0);
-            String[] titulosExc = {"Número de préstamo", "Cédula", "Partícipe", "Base", "Motivo", "Fecha"};
+            String[] titulosExc = {"Número de préstamo", "Cédula", "Partícipe", "Base", "Motivo", "Fecha", "Monto abonado"};
             for (int i = 0; i < titulosExc.length; i++) {
                 encExc.createCell(i).setCellValue(titulosExc[i]);
             }
@@ -391,6 +392,28 @@ public class DocumentoSeguroRest {
                 r.createCell(3).setCellValue(ex.getBase());
                 r.createCell(4).setCellValue(ex.getMotivo() != null ? ex.getMotivo() : "");
                 r.createCell(5).setCellValue(ex.getFecha() != null ? ex.getFecha().toString() : "");
+                if (ex.getMontoAbonado() != null) {
+                    r.createCell(6).setCellValue(ex.getMontoAbonado());
+                }
+            }
+
+            // S20: cancelados y precancelados del rango.
+            Sheet cancelados = libro.createSheet("Cancelados");
+            Row encCan = cancelados.createRow(0);
+            String[] titulosCan = {"Número de préstamo", "Cédula", "Partícipe", "Base", "Motivo", "Fecha", "En el listado"};
+            for (int i = 0; i < titulosCan.length; i++) {
+                encCan.createCell(i).setCellValue(titulosCan[i]);
+            }
+            fila = 1;
+            for (CanceladoSeguro c : novedades.getCancelados()) {
+                Row r = cancelados.createRow(fila++);
+                r.createCell(0).setCellValue(c.getNumeroPrestamo() != null ? c.getNumeroPrestamo() : "");
+                r.createCell(1).setCellValue(c.getCedula() != null ? c.getCedula() : "");
+                r.createCell(2).setCellValue(c.getNombreParticipe() != null ? c.getNombreParticipe() : "");
+                r.createCell(3).setCellValue(c.getBase());
+                r.createCell(4).setCellValue(c.getMotivo() != null ? c.getMotivo() : "");
+                r.createCell(5).setCellValue(c.getFecha() != null ? c.getFecha().toString() : "");
+                r.createCell(6).setCellValue(c.isEnListado() ? "Sí" : "No");
             }
 
             ByteArrayOutputStream salida = new ByteArrayOutputStream();

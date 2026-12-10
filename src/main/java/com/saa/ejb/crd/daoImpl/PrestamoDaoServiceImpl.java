@@ -436,4 +436,19 @@ public class PrestamoDaoServiceImpl extends EntityDaoImpl<Prestamo> implements P
         }
         return resultado;
     }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Object[]> selectTerminalesAsegurablesAlCorte(java.time.LocalDate fechaCorte) throws Throwable {
+        System.out.println("PrestamoDaoServiceImpl.selectTerminalesAsegurablesAlCorte - corte: " + fechaCorte);
+        Query query = em.createNativeQuery("SELECT x.PRSTCDGO, x.SALDO FROM ("
+            + "SELECT p.PRSTCDGO, (SELECT MIN(i.DTPRSICP) KEEP (DENSE_RANK FIRST ORDER BY i.DTPRFCVN, i.DTPRCDGO) FROM CRD.DTPR i "
+            + "  WHERE i.PRSTCDGO = p.PRSTCDGO AND (i.DTPRESTD IS NULL OR i.DTPRESTD <> 7) "
+            + "    AND i.DTPRFCVN >= :inicioMes AND i.DTPRSICP > 0) AS SALDO "
+            + "FROM CRD.PRST p WHERE p.PRSTIDST IN (3, 4, 5, 13) AND COALESCE(p.PRSTFCHA, p.PRSTFCIN) < :hastaConcesion) x "
+            + "WHERE x.SALDO IS NOT NULL ORDER BY x.PRSTCDGO");
+        query.setParameter("inicioMes", fechaCorte.withDayOfMonth(1).atStartOfDay());
+        query.setParameter("hastaConcesion", fechaCorte.plusDays(1).atStartOfDay());
+        return query.getResultList();
+    }
 }

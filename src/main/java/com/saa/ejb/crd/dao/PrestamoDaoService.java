@@ -221,4 +221,12 @@ public interface PrestamoDaoService extends EntityDao<Prestamo> {
      * @return filas {@code [0] PRSTCDGO, [1] DTPRFCVN}
      */
     List<Object[]> selectVencimientoCuotaBase(List<Long> idsPrestamo, java.time.LocalDate fechaCorte) throws Throwable;
+
+    /**
+     * S20: los préstamos hoy CERRADOS (3, 4, 5, 13) que a la fecha de corte eran asegurables: concedidos hasta el corte (S17) y con al menos una cuota
+     * no 7 con vencimiento &gt;= primer día del mes de corte y DTPRSICP &gt; 0 (el mismo criterio de la base S19).
+     *
+     * @return filas {@code [0] PRSTCDGO, [1] saldo insoluto al corte (S19: DTPRSICP de esa primera cuota)}
+     */
+    List<Object[]> selectTerminalesAsegurablesAlCorte(java.time.LocalDate fechaCorte) throws Throwable;
 }

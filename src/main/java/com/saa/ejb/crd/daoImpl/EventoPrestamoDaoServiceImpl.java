@@ -115,4 +115,22 @@ public class EventoPrestamoDaoServiceImpl extends EntityDaoImpl<EventoPrestamo>
         }
         return resultado;
     }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Object[]> selectCapitalPagadoPorEvento(List<Long> idsEvento) throws Throwable {
+        System.out.println("EventoPrestamoDaoService.selectCapitalPagadoPorEvento - eventos: "
+            + (idsEvento != null ? idsEvento.size() : 0));
+        List<Object[]> resultado = new ArrayList<>();
+        if (idsEvento == null || idsEvento.isEmpty()) {
+            return resultado;
+        }
+        for (int inicio = 0; inicio < idsEvento.size(); inicio += 900) {
+            Query query = em.createNativeQuery("SELECT g.EVPRCDGO, NVL(SUM(NVL(g.PGPRCPPG, 0) + NVL(g.PGPRSLOT, 0)), 0) "
+                + "FROM CRD.PGPR g WHERE g.EVPRCDGO IN (:ids) AND NVL(g.PGPRANUL, 0) = 0 GROUP BY g.EVPRCDGO");
+            query.setParameter("ids", idsEvento.subList(inicio, Math.min(inicio + 900, idsEvento.size())));
+            resultado.addAll(query.getResultList());
+        }
+        return resultado;
+    }
 }

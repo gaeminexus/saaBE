@@ -57,6 +57,13 @@ public interface PrestamoCanceladoDaoService {
     List<Object[]> derivadas(Long idProducto, Long idFilial, List<Long> estados);
 
     /**
+     * S20: lo mismo que {@link #derivadas} pero solo de los préstamos de {@code ids} (por trozos de 1000), para las novedades de seguros: no recorre todos los terminales.
+     *
+     * @return filas {@code [PRSTCDGO, PRSTIDST, fecha (DATE truncada o null), origen ('SUSTITUCION'|'EVENTO'|'PAGO'|'CUOTA' o null)]}, ordenadas por PRSTCDGO en cada trozo.
+     */
+    List<Object[]> derivadasPorIds(List<Long> ids, List<Long> estados);
+
+    /**
      * Nombre de un producto, para el encabezado del PDF.
      *
      * @param idProducto {@code PRDC.PRDCCDGO}
