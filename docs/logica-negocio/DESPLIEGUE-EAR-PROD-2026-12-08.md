@@ -289,3 +289,15 @@ Armado por omen-saa-2-arb a pedido del líder.
 - **Qué trae:** S23 — factura de inclusión como documento hijo (además de la ND); seleccionar todos, marcar desde Excel y contador en los diálogos de nota.
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209h.
 - **No verificado:** sin prueba contra la base ni con un .xlsx real.
+
+---
+
+# prod-1209j (2026-12-10, encima de prod-1209i)
+
+Armado por omen-saa-2-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1209j\SaaEAR.ear`, SHA-256 `2a7e558a7d49199c9e956617aebabca6a86e301e6df6439ad4a3f8fd655f4df0`. Zip (EAR + LEEME) partido en `prod-1209j\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209j` (`53326e26` = prod-1209i `2b47a4e0` + cherry-pick de `1aa9da91`, `93751037`); saaFE `ear/prod-1209j` = origin/main `fbd517b`.
+- **Qué trae:** S24 — en incendio/prendario solo los abonos con reducción de plazo (EVPRMDLD = 1) que dejan meses de la vigencia sin cuota son novedad; última cuota y meses sin cobertura.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209i.
+- **No verificado:** sin prueba contra la base.
