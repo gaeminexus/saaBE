@@ -433,3 +433,15 @@ Armado por omen-saa-2-arb a pedido del líder, después de que omen-saa-1 subier
 - **Scripts ANTES:** ninguno nuevo si prod-1210b ya está desplegado; si no, los de prod-1210b. Control 459.
 - **Vuelta atrás:** prod-1210b.
 - **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (clases de la consola en el WAR; chunks del FE con `simulacion/vista-previa`, «Descargar PDF», `sinFactura`).
+
+# prod-1210e (2026-12-10, encima de prod-1210d)
+
+Armado por omen-saa-2-arb a pedido del líder, después de integrar a main lo que quedaba en ramas de todos los equipos (por contenido: solo docs de diagnóstico del cuadre L-23b/D-206 en saaBE y el doc del destino del excedente en saaFE; el resto ya estaba en main con otro hash).
+
+- `F:\ears\asoprep\prod-1210e\SaaEAR.ear`, SHA-256 `92b147f4159d21feb18521e4436fe2b945844f2cf71478a0ee31ce500b11c1c6`.
+- Zip (EAR + LEEME + los mismos scripts de prod-1210b) partido en `prod-1210e\partes` (3 partes), SHA-256 del zip `0dcb3feb218ebf3725f6b9f3061cdcd2f7c8c053c56b5ca92cc66ac92a43004c`.
+- **De dónde sale:** saaBE `e5910010`; saaFE `c69797c3` (mismo build que prod-1210d). El WAR del borde no cambia.
+- **Qué trae, además de prod-1210d (omen-saa-1):** C33, los pagos ANCLA anteriores al arranque son exentos en la prelación; errata en la cláusula PRIMERA del contrato de adhesión.
+- **Scripts ANTES:** ninguno nuevo si prod-1210b ya está desplegado; si no, los de prod-1210b. Control 459.
+- **Vuelta atrás:** prod-1210d o prod-1210b.
+- **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (errata corregida en el jrxml, PrelacionCuotas nueva, clases de la consola, chunks del FE).
