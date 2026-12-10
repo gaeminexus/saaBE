@@ -410,3 +410,15 @@ Armado por omen-saa-2-arb a pedido del líder. Sale **completo desde main**.
 - **Scripts ANTES:** `crd/sql/471`, `crd/sql/472` (sin el 472 la entidad no carga); `cxp/sql/e2-146` (ya corrido según el líder); 464/465 si no se corrieron con prod-1210; 466 si no se corrió antes. Control 459. **Después:** `cnt/sql/e2-147` (o la línea desde la pantalla de plantillas) cuando contabilidad escoja la cuenta.
 - **Vuelta atrás:** prod-1210.
 - **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (RetencionCompraV2 y HistoricoLiquidacionPlazoVencido en el WAR; chunks del FE con «Descargar PDF», `sinFactura` y `RPRTCNTB_MYRR_ANLT`).
+
+# prod-1210c (2026-12-10, encima de prod-1210b)
+
+Armado por omen-saa-2-arb a pedido del líder. Sale **completo desde main**.
+
+- `F:\ears\asoprep\prod-1210c\SaaEAR.ear`, SHA-256 `f8cc2a63a583257221eff271de913ee9792d84c054b53bf6fb3eab76c43bc32d`.
+- Zip (EAR + LEEME + los mismos scripts de prod-1210b) partido en `prod-1210c\partes` (3 partes), SHA-256 del zip `068cec984f7d63e73ff29cbc45242375348eec8fd608e045de7c3f4958f15226`.
+- **De dónde sale:** sobre `prod-1210b`. saaBE `4d9dbd3b`; saaFE `151710c9` (el mismo de prod-1210b). El WAR del borde no cambia (el de prod-1210).
+- **Qué trae:** de omen-saa-1, la consola de pruebas de Security Data (sdpr): vista previa del contrato con datos digitados, marca de agua `MARCA_AGUA` solo en la simulación, y el webhook reconoce las tareas de prueba y responde sin grabar nada.
+- **Scripts ANTES:** ninguno nuevo si prod-1210b ya está desplegado; si no, los de prod-1210b. Control 459.
+- **Vuelta atrás:** prod-1210b.
+- **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (TareasPruebaConsola, ContratoSimulacionParametros y RPRT_CNTR_ADHS.jasper en el WAR; chunks del FE de prod-1210b).
