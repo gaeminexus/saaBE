@@ -185,8 +185,16 @@ public class PrestamoDaoServiceImpl extends EntityDaoImpl<Prestamo> implements P
         System.out.println("PrestamoDaoServiceImpl.selectCandidatosDesgravamen - corte: " + fechaCorte + " - incluirPlazoVencido: " + incluirPlazoVencido);
         // Un pago anulado no cuenta (PGPRANUL nulo = histórico anterior al ALTER). Cuota 4/7 no cuenta; DTPRESTD nulo sí.
         // Plazo vigente: alguna cuota no 4/7 con vencimiento > corte (>= corte + 1 día, mismo criterio «>» de S15).
+        // S19: la base es el SALDO INSOLUTO a la fecha de corte = DTPRSICP de la primera cuota (sin contar las CANCELADA ANTICIPADA 7) con
+        // vencimiento >= primer día del mes de corte, en orden de vencimiento; si esa cuota no tiene DTPRSICP > 0, la siguiente que sí lo tenga.
+        // Si ninguna lo tiene, la base cae al capital impago de todas las cuotas no 4/7 (el cálculo anterior) y SIN_INSOLUTO = 1.
         String sql = "SELECT p.PRSTCDGO, p.PRSTIDAS, p.PRSTIDST, e.ENTDRZNS, e.ENTDNMID, t.TPPRNMBR, "
-            + "       SUM(GREATEST(0, ROUND(NVL(d.DTPRCPTL, 0) - NVL(pg.CAPITAL_PAGADO, 0), 2))) AS SALDO "
+            + "       NVL((SELECT MIN(i.DTPRSICP) KEEP (DENSE_RANK FIRST ORDER BY i.DTPRFCVN, i.DTPRCDGO) FROM CRD.DTPR i "
+            + "            WHERE i.PRSTCDGO = p.PRSTCDGO AND (i.DTPRESTD IS NULL OR i.DTPRESTD <> 7) "
+            + "              AND i.DTPRFCVN >= :inicioMes AND i.DTPRSICP > 0), "
+            + "           SUM(GREATEST(0, ROUND(NVL(d.DTPRCPTL, 0) - NVL(pg.CAPITAL_PAGADO, 0), 2)))) AS SALDO, "
+            + "       CASE WHEN (SELECT COUNT(*) FROM CRD.DTPR i2 WHERE i2.PRSTCDGO = p.PRSTCDGO AND (i2.DTPRESTD IS NULL OR i2.DTPRESTD <> 7) "
+            + "                   AND i2.DTPRFCVN >= :inicioMes AND i2.DTPRSICP > 0) = 0 THEN 1 ELSE 0 END AS SIN_INSOLUTO "
             + "FROM CRD.PRST p "
             + "JOIN CRD.DTPR d ON d.PRSTCDGO = p.PRSTCDGO "
             + "LEFT JOIN (SELECT DTPRCDGO, SUM(NVL(PGPRCPPG, 0)) AS CAPITAL_PAGADO FROM CRD.PGPR "
@@ -204,6 +212,7 @@ public class PrestamoDaoServiceImpl extends EntityDaoImpl<Prestamo> implements P
         Query query = em.createNativeQuery(sql);
         query.setParameter("desde", fechaCorte.plusDays(1).atStartOfDay());
         query.setParameter("hastaConcesion", fechaCorte.plusDays(1).atStartOfDay());
+        query.setParameter("inicioMes", fechaCorte.withDayOfMonth(1).atStartOfDay());
         return query.getResultList();
     }
 

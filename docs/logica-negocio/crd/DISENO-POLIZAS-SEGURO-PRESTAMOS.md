@@ -341,3 +341,19 @@ el socio habría pagado 35.175,64 + 158.275,32. Era un cobro doble.
 **Corrección (2026-12-09, misma rama):** `distribuir` creaba un PSPR nuevo por préstamo encima del que ya habían creado `generarListado` (factura) o `registrarNota` (ND), y dejaba dos filas por préstamo en el documento
 (duplicaba `selectByDocumento`: Excel, familia de ND, redistribución). Ahora **actualiza** el PSPR del cálculo (base, meses cubiertos, peso, valor asignado, cuotas repartidas) y los PSCT apuntan a ese mismo. La NC ya actualizaba el suyo.
 `anular` trabaja sobre los PSCT y no lee PSPR: no cambia. Sin datos que limpiar: ninguna factura estaba distribuida.
+
+## 10. S19 — 2026-12-09: la base del listado de DESGRAVAMEN es el saldo insoluto a la fecha de corte
+
+**Por qué (medido en producción).** Un préstamo en estado 8 (plazo vencido) tenía base 97.818,95 en el listado. El saldo de su tabla de amortización en agosto (`DTPRSICP` de la cuota de agosto) es 61.427,57 y
+la diferencia, 36.391,38, es el capital de 130 cuotas anteriores a agosto que siguen impagas. `selectCandidatosDesgravamen` sumaba el capital impago de **todas** las cuotas no 4/7, vencidas incluidas. Así el moroso o el de
+plazo vencido pesaba de más y su prima caía en cuotas con saldo de 61 mil (+52 % por cuota), mientras al que está al día le bajaba 8 %. El broker factura sobre el reporte de valores insolutos
+(`DTPRSICP` de la cuota del mes de corte), no sobre el capital impago total.
+
+**Regla (solo DESGRAVAMEN; incendio y prendario siguen con la suma asegurada):**
+1. `base` = `DTPRSICP` de la **primera cuota** del préstamo, sin contar las CANCELADA ANTICIPADA (7), con `DTPRFCVN >= primer día del mes de fechaCorte`, en orden de vencimiento. Con corte 31/08/2026 es la cuota de agosto
+   (para ese préstamo, 61.427,57). Cuenta aunque esa cuota esté pagada.
+2. Si esa cuota no existe o su `DTPRSICP` es nulo o ≤ 0: la siguiente con `DTPRSICP > 0`. Si no hay ninguna: el cálculo anterior (capital impago de las cuotas no 4/7) y el log
+   dice `S19 AVISO: N préstamo(s) … sin saldo insoluto en el mes de corte`.
+3. S15, S17 (concedido hasta el corte, plazo vencido) y los estados **no cambian**. Solo cambia la base.
+4. Va en la consulta nativa `selectCandidatosDesgravamen`: vista previa, Excel y `generarListado`. Las novedades llaman a `calcularCandidatos` con la fecha de hoy: la base de una inclusión es el
+   saldo insoluto del **mes actual** (la cuota del mes en curso), que es el saldo a la fecha en que se incluye.
