@@ -1329,6 +1329,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             Arrays.asList(ProcesoPagoPrestamoService.TIPO_ABONO_CAPITAL, ProcesoPagoPrestamoService.TIPO_PRECANCELACION),
             desdeHora, hastaHora);
         Map<Long, ExclusionSeguro> eventosPrecancelacion = new HashMap<>();
+        java.util.IdentityHashMap<ExclusionSeguro, EventoPrestamo> eventoDeExclusion = new java.util.IdentityHashMap<>();
         for (EventoPrestamo evento : eventos) {
             ExclusionSeguro ex = new ExclusionSeguro();
             Prestamo prestamo = evento.getPrestamo();
@@ -1346,6 +1347,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             // S20: el capital que bajó el saldo. Abono a capital: el valor del evento. Precancelación: el capital de sus pagos (abajo, en lote).
             if (ProcesoPagoPrestamoService.TIPO_ABONO_CAPITAL.equals(evento.getTipoOperacion())) {
                 ex.setMontoAbonado(evento.getValor() != null ? redondear(evento.getValor()) : null);
+                eventoDeExclusion.put(ex, evento);
             } else {
                 eventosPrecancelacion.put(evento.getCodigo(), ex);
             }
@@ -1378,6 +1380,18 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                     }
                 }
                 LocalDate finVigencia = factura.getFechaFin();
+                // La última cuota que tenía el préstamo ANTES de cada abono: las cuotas que el abono historizó (HDTP, ligadas al evento) eran las pendientes.
+                List<Long> idsEventoAbono = new ArrayList<>();
+                for (EventoPrestamo ev : eventoDeExclusion.values()) {
+                    idsEventoAbono.add(ev.getCodigo());
+                }
+                Map<Long, LocalDate> ultimaAntes = new HashMap<>();
+                for (Object[] fila : eventoPrestamoDaoService.selectUltimaCuotaHistorizadaPorEvento(idsEventoAbono)) {
+                    LocalDate v = aFecha(fila[1]);
+                    if (v != null) {
+                        ultimaAntes.put(((Number) fila[0]).longValue(), v);
+                    }
+                }
                 java.util.Iterator<ExclusionSeguro> it = resultado.getExclusiones().iterator();
                 while (it.hasNext()) {
                     ExclusionSeguro ex = it.next();
@@ -1385,11 +1399,17 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                         continue;
                     }
                     LocalDate ultima = ultimaCuota.get(ex.getIdPrestamo());
-                    if (ultima == null || !ultima.isBefore(finVigencia)) {
+                    EventoPrestamo evento = eventoDeExclusion.get(ex);
+                    // Solo cuenta un abono que ACORTÓ el plazo: la modalidad del evento tiene que ser reducir plazo (1); 0 = sin regenerar tabla y 2 = reducir cuota no acortan nada.
+                    boolean modalidadNoAcorta = evento != null && evento.getModalidad() != null && evento.getModalidad() != 1L;
+                    LocalDate antes = evento != null ? ultimaAntes.get(evento.getCodigo()) : null;
+                    // Y la última cuota de hoy tiene que ser anterior al fin de la vigencia y, si se sabe, a la que tenía antes del abono.
+                    if (modalidadNoAcorta || ultima == null || !ultima.isBefore(finVigencia) || (antes != null && !ultima.isBefore(antes))) {
                         it.remove();
                     } else {
+                        LocalDate topeCobertura = antes != null && antes.isBefore(finVigencia) ? antes : finVigencia;
                         ex.setUltimaCuota(ultima);
-                        ex.setMesesSinCobertura(Math.max(1L, java.time.temporal.ChronoUnit.MONTHS.between(ultima, finVigencia.plusDays(1))));
+                        ex.setMesesSinCobertura(Math.max(1L, java.time.temporal.ChronoUnit.MONTHS.between(ultima, topeCobertura.plusDays(1))));
                     }
                 }
             }
