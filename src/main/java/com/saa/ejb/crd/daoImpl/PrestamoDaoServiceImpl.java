@@ -207,7 +207,8 @@ public class PrestamoDaoServiceImpl extends EntityDaoImpl<Prestamo> implements P
             + "  AND COALESCE(p.PRSTFCHA, p.PRSTFCIN) < :hastaConcesion "
             + "  AND (d.DTPRESTD IS NULL OR d.DTPRESTD NOT IN (4, 7)) "
             + "GROUP BY p.PRSTCDGO, p.PRSTIDAS, p.PRSTIDST, e.ENTDRZNS, e.ENTDNMID, t.TPPRNMBR "
-            + "HAVING SUM(CASE WHEN d.DTPRFCVN >= :desde THEN 1 ELSE 0 END) > 0 "
+            // S26: un DE PLAZO VENCIDO (8) entra aunque no tenga cuota posterior (el WHERE ya garantiza una cuota no 4/7).
+            + "HAVING (SUM(CASE WHEN d.DTPRFCVN >= :desde THEN 1 ELSE 0 END) > 0 OR p.PRSTIDST = 8) "
             + "ORDER BY p.PRSTCDGO";
         Query query = em.createNativeQuery(sql);
         query.setParameter("desde", fechaCorte.plusDays(1).atStartOfDay());

@@ -452,3 +452,16 @@ Sin cambio: `generarListado` (crea la principal), el cálculo de la NC y S22 (so
 
 **Por qué puede no salir más.** Los candidatos de plazo vencido pasan por el mismo filtro S15: al menos una cuota no pagada con vencimiento posterior a hoy. Un préstamo de plazo vencido cuyas cuotas ya vencieron todas no entra aunque se marque la opción. Y los que ya están en la factura o en una nota/factura de inclusión viva no se repiten como inclusión.
 
+## 18. S26 — 2026-12-10: el plazo vencido sin cuotas futuras entra a la póliza y su prima va a las cuotas vencidas impagas
+
+**Decisión de Crédito (comunicada por el usuario, 2026-12-10).** Medido: 85 préstamos en estado 8 con suma asegurada de incendio. 71 tienen cuotas futuras y ya entraban. 14 tienen SOLO cuotas vencidas impagas y no entraban por S15 (ninguna cuota posterior al corte o a hoy). Esos 14 entran, y su prima se distribuye en sus cuotas vencidas no pagadas. Crédito confirmó que la prima **se suma** al seguro anterior de esas cuotas.
+
+**Regla** (préstamos en estado 8, cuando la política del documento incluye plazo vencido; cualquier tipo de seguro, aunque hoy el caso es incendio):
+1. **Elegibilidad:** un 8 sin cuota posterior entra igual si tiene al menos una cuota no 4/7 (saldo pendiente) y, en incendio y prendario, suma asegurada > 0. Vale para el listado (S15 contra el corte) y las novedades (S15 contra hoy). S17 sigue igual. En desgravamen, la consulta agregada lo deja pasar con `PRSTIDST = 8`.
+2. **Peso:** si el préstamo no tiene ninguna cuota (pagada ni pendiente) dentro de la ventana del documento, `mesesCubiertos` = los meses de esa ventana (factura: inicio a fin, 12 de agosto a agosto; ND o factura de inclusión: emisión a fin). Recibe su parte completa del período que la aseguradora cubre. Con cuotas en la ventana, sigue la regla de siempre.
+3. **Dónde cae la prima:** solo para el préstamo sin cuotas dentro de la ventana, el asignado va a todas sus cuotas vencidas no pagadas, sin importar la fecha. Esas cuotas están fuera de la vigencia y conservan su propio seguro (D22 de plazo vencido): `seguroNuevo = seguroActual + parte`, y el PSCT guarda anterior y nuevo, así que anular revierte. No cuenta el cobrado de S18/S18b. No se aplica a esas cuotas la comprobación de choque `CUOTA_YA_CUBIERTA` (pueden traer el seguro de una póliza anterior).
+4. **NC:** reduce en esas mismas cuotas, hasta lo que se les sumó (piso = el seguro que tenían antes, según el PSCT, o lo ya pagado si es mayor), en partes iguales.
+5. **Vista previa:** `cuotasVencidas: true` en el préstamo, con el seguro anterior y nuevo por cuota, para que el FE ponga una leyenda.
+
+**Consecuencia a vigilar.** La declaración de plazo vencido había puesto en 0 el seguro de las cuotas posteriores a su corte (D22) y deja el de las cuotas ≤ corte. La prima de S26 se suma sobre lo que cada cuota tenga hoy.
+

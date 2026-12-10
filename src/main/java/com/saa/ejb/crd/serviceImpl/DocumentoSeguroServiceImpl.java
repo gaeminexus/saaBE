@@ -390,7 +390,14 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                 }
             }
             if (!tienePlazoVigente) {
-                continue;
+                // S26 (decisión de Crédito, 2026-12-10): un préstamo DE PLAZO VENCIDO (8) sin cuota posterior al corte entra igual si tiene al menos una cuota no 4/7 (saldo
+                // pendiente) y, en incendio y prendario, suma asegurada > 0. Solo llega aquí un 8 si la política del documento incluye el plazo vencido (los estados de arriba).
+                boolean plazoVencidoConSaldo = p.getIdEstado() != null && p.getIdEstado() == EstadoPrestamo.DE_PLAZO_VENCIDO
+                    && tieneCuotaPendiente(cuotas)
+                    && (tipoSeguro == TipoSeguro.DESGRAVAMEN || nvl(p.getValorAsegurado()) > 0.0);
+                if (!plazoVencidoConSaldo) {
+                    continue;
+                }
             }
 
             ItemCandidato item = new ItemCandidato();
@@ -457,6 +464,18 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                 + fechaCorte + "; su base cayó al capital impago.");
         }
         return resultado;
+    }
+
+    /** S26: ¿alguna cuota no PAGADA (4) ni CANCELADA ANTICIPADA (7)? */
+    private boolean tieneCuotaPendiente(List<DetallePrestamo> cuotas) {
+        if (cuotas != null) {
+            for (DetallePrestamo cuota : cuotas) {
+                if (!esPagadaOCancelada(cuota)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** S17: política de plazo vencido. Null = la de siempre: incendio sí; desgravamen y prendario no. */
@@ -612,7 +631,10 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         List<Long> idsCuotasConPeso = new ArrayList<>();
         for (ItemPrestamoCalculo item : calculo.items) {
             for (ItemCuotaCalculo c : item.cuotasConPeso) {
-                idsCuotasConPeso.add(c.cuota.getCodigo());
+                // S26: una cuota vencida (fuera de la vigencia) puede tener el seguro de una póliza anterior y se le suma otro: no es un choque de vigencias.
+                if (!c.vencida) {
+                    idsCuotasConPeso.add(c.cuota.getCodigo());
+                }
             }
         }
         List<CuotaSeguro> conflictos = cuotaSeguroDaoService.selectVigentesByCuotasYCampoExcluyendo(
@@ -738,16 +760,38 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                 }
             }
 
+            // S26 (decisión de Crédito, 2026-12-10): un préstamo DE PLAZO VENCIDO (8) sin NINGUNA cuota (pagada ni pendiente) dentro de la ventana del documento recibe su
+            // parte completa del período que la aseguradora cubre, y su prima va a TODAS sus cuotas no pagadas (vencidas), sin importar la fecha. Esas cuotas están fuera de la
+            // vigencia y conservan su propio seguro (D22): la prima se SUMA a lo que ya tienen, y no cuenta lo ya cobrado de S18/S18b.
+            boolean cuotasVencidas = false;
+            if (conPeso.isEmpty() && sinPeso.isEmpty() && cuotasPagadas == 0 && p.getPrestamo().getIdEstado() != null
+                    && p.getPrestamo().getIdEstado() == EstadoPrestamo.DE_PLAZO_VENCIDO) {
+                for (DetallePrestamo cuota : todas) {
+                    if (esPagadaOCancelada(cuota)) {
+                        continue;
+                    }
+                    ItemCuotaCalculo c = new ItemCuotaCalculo();
+                    c.cuota = cuota;
+                    c.seguroAnterior = seguroActualDe(cuota, campo);
+                    c.saldoInicialCapital = Math.max(0.0, nvl(cuota.getSaldoInicialCapital()));
+                    c.piso = 0.0;
+                    c.vencida = true;
+                    conPeso.add(c);
+                }
+                cuotasVencidas = !conPeso.isEmpty();
+            }
+
             ItemPrestamoCalculo item = new ItemPrestamoCalculo();
             item.prestamoSeguro = p;
             item.prestamo = p.getPrestamo();
             item.base = nvl(p.getBase());
             item.cuotasConPeso = conPeso;
             item.cuotasSinPeso = sinPeso;
+            item.cuotasVencidas = cuotasVencidas;
             // S18: meses cubiertos = todas las cuotas de la vigencia que no están canceladas anticipadas (pagadas y pendientes).
             item.cuotasPendientes = conPeso.size() + sinPeso.size();
             item.valorCobrado = cobrado;
-            item.mesesCubiertos = cuotasPagadas + item.cuotasPendientes;
+            item.mesesCubiertos = cuotasVencidas ? mesesVigencia : cuotasPagadas + item.cuotasPendientes;
 
             if (item.mesesCubiertos == 0) {
                 item.peso = 0.0;
@@ -843,7 +887,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                 sumaSICP += c.saldoInicialCapital;
             }
             double[] partesCuota;
-            if (partesIguales) {
+            if (partesIguales || (item.cuotasVencidas && sumaSICP <= TOLERANCIA)) {
                 partesCuota = repartirPartesIguales(item.cuotasConPeso, item.valorAsignado);
             } else {
                 double[] raw = new double[item.cuotasConPeso.size()];
@@ -856,7 +900,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             double sumaPartes = 0.0;
             for (int i = 0; i < item.cuotasConPeso.size(); i++) {
                 ItemCuotaCalculo c = item.cuotasConPeso.get(i);
-                c.seguroNuevo = redondear(c.piso + partesCuota[i]);
+                // S18b: pagado + parte. S26: en una cuota vencida la prima se SUMA a su seguro actual.
+                c.seguroNuevo = redondear((c.vencida ? c.seguroAnterior : c.piso) + partesCuota[i]);
                 sumaPartes = redondear(sumaPartes + partesCuota[i]);
             }
             sumaCuotasTotal = redondear(sumaCuotasTotal + sumaPartes);
@@ -909,6 +954,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             p.setValorCobrado(item.valorCobrado);
             p.setValorAsignado(item.valorAsignado);
             p.setCuotasPendientes(item.cuotasPendientes);
+            p.setCuotasVencidas(item.cuotasVencidas);
             List<CuotaDistribucionPreview> cuotas = new ArrayList<>();
             for (ItemCuotaCalculo c : item.cuotasConPeso) {
                 cuotas.add(toCuotaPreview(c, false));
@@ -1005,6 +1051,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             p.setNumeroPrestamo(numeroPrestamoDe(ip.prestamoSeguro.getPrestamo()));
             p.setBase(nvl(ip.prestamoSeguro.getBase()));
             p.setMesesCubiertos(ip.cuotas.size());
+            p.setCuotasVencidas(ip.cuotasVencidas);
             p.setValorAsignado(ip.aplicado);
             List<CuotaDistribucionPreview> cuotas = new ArrayList<>();
             for (ItemReduccionCuota c : ip.cuotas) {
@@ -1047,6 +1094,36 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         Map<Long, List<DetallePrestamo>> cuotasPorPrestamo = cargarCuotasPorPrestamo(idsPrestamo);
         Map<Long, double[]> pagosPorCuota = cargarPagosPorCuota(cuotasPorPrestamo);
 
+        // S26: las cuotas vencidas a las que una póliza de la familia SUMÓ prima (PSCT vigente fuera de la ventana) de los préstamos de esta nota, con el menor seguro que
+        // tenían antes (valorAnterior): ese es el piso de la reducción. Una sola pasada en lote.
+        Map<Long, Double> pisoPsctPorCuota = new HashMap<>();
+        Map<Long, Long> prestamoDeCuotaPsct = new HashMap<>();
+        for (Long idDocFamilia : idsFamilia(doc)) {
+            if (idDocFamilia.equals(doc.getCodigo())) {
+                continue;
+            }
+            for (CuotaSeguro psct : cuotaSeguroDaoService.selectVigentesByDocumento(idDocFamilia)) {
+                if (psct.getCampo() == null || psct.getCampo() != campo || psct.getPrestamoSeguro() == null) {
+                    continue;
+                }
+                Long idPrestamoPsct = psct.getPrestamoSeguro().getPrestamo().getCodigo();
+                if (!idsPrestamo.contains(idPrestamoPsct)) {
+                    continue;
+                }
+                prestamoDeCuotaPsct.put(psct.getIdCuota(), idPrestamoPsct);
+                Double previo = pisoPsctPorCuota.get(psct.getIdCuota());
+                double anteriorPsct = nvl(psct.getValorAnterior());
+                pisoPsctPorCuota.put(psct.getIdCuota(), previo == null ? anteriorPsct : Math.min(previo, anteriorPsct));
+            }
+        }
+        Map<Long, List<DetallePrestamo>> cuotasPsctPorPrestamo = new HashMap<>();
+        if (!pisoPsctPorCuota.isEmpty()) {
+            for (DetallePrestamo cuota : detallePrestamoDaoService.selectByCodigos(new ArrayList<>(pisoPsctPorCuota.keySet()))) {
+                cuotasPsctPorPrestamo.computeIfAbsent(prestamoDeCuotaPsct.get(cuota.getCodigo()), k -> new ArrayList<>()).add(cuota);
+            }
+        }
+        Map<Long, double[]> pagosPsct = cargarPagosPorCuota(cuotasPsctPorPrestamo);
+
         List<ItemReduccionPrestamo> itemsPrestamo = new ArrayList<>();
         double sumaSICPTotal = 0.0;
         for (PrestamoSeguro p : pspr) {
@@ -1071,6 +1148,33 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
                 ic.piso = pisoPagado(cuota, pagosPorCuota, campo);
                 ip.cuotas.add(ic);
                 sumaSICPTotal += ic.peso;
+            }
+            // S26: un préstamo sin cuotas reducibles en la ventana, con prima sumada en cuotas vencidas por la póliza: la NC reduce en esas mismas cuotas, hasta lo que se les sumó
+            // (piso = el seguro que tenían antes, según el PSCT, o lo ya pagado si es mayor), en partes iguales (desgravamen, por DTPRSICP; sin DTPRSICP, iguales).
+            if (ip.cuotas.isEmpty()) {
+                List<DetallePrestamo> cuotasPsct = cuotasPsctPorPrestamo.getOrDefault(p.getPrestamo().getCodigo(), new ArrayList<>());
+                boolean hayPesoSicp = false;
+                for (DetallePrestamo cuota : cuotasPsct) {
+                    if (!esPagadaOCancelada(cuota) && !vencimientoEnRango(cuota, inicio, fin) && nvl(cuota.getSaldoInicialCapital()) > TOLERANCIA) {
+                        hayPesoSicp = true;
+                    }
+                }
+                for (DetallePrestamo cuota : cuotasPsct) {
+                    if (esPagadaOCancelada(cuota) || vencimientoEnRango(cuota, inicio, fin)) {
+                        continue;
+                    }
+                    double sicp = nvl(cuota.getSaldoInicialCapital());
+                    ItemReduccionCuota ic = new ItemReduccionCuota();
+                    ic.prestamoSeguro = p;
+                    ic.cuota = cuota;
+                    ic.saldoInicialCapital = Math.max(0.0, sicp);
+                    ic.peso = partesIguales || !hayPesoSicp ? 1.0 : sicp;
+                    ic.anterior = seguroActualDe(cuota, campo);
+                    ic.piso = Math.max(pisoPagado(cuota, pagosPsct, campo), nvl(pisoPsctPorCuota.get(cuota.getCodigo())));
+                    ip.cuotas.add(ic);
+                    sumaSICPTotal += ic.peso;
+                    ip.cuotasVencidas = true;
+                }
             }
             itemsPrestamo.add(ip);
         }
@@ -2245,11 +2349,15 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         double saldoInicialCapital;
         double seguroAnterior;
         double seguroNuevo;
+        /** S26: cuota vencida (fuera de la vigencia) de un préstamo de plazo vencido: seguroNuevo = seguroAnterior + su parte. */
+        boolean vencida;
         /** S18b: lo ya pagado del seguro de esta cuota (PARCIAL). Cuenta como cobrado del préstamo; seguroNuevo = piso + su parte. */
         double piso;
     }
 
     private static class ItemPrestamoCalculo {
+        /** S26: préstamo de plazo vencido sin cuotas en la ventana: su prima va a las cuotas vencidas impagas. */
+        boolean cuotasVencidas;
         PrestamoSeguro prestamoSeguro;
         Prestamo prestamo;
         double base;
@@ -2291,6 +2399,8 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
         PrestamoSeguro prestamoSeguro;
         List<ItemReduccionCuota> cuotas = new ArrayList<>();
         double aplicado;
+        /** S26: las cuotas son vencidas de un préstamo de plazo vencido (se reduce hasta lo que se les sumó). */
+        boolean cuotasVencidas;
     }
 
     private static class ResultadoReduccionNC {
