@@ -1,4 +1,10 @@
-# Traspaso — equipo `omen-saa-2` (cierre 2026-10-28)
+# Traspaso — equipo `omen-saa-2` (cierre 2026-10-28; al día 2026-12-10)
+
+> **Actualización 2026-12-10.** Lo último está en `docs/logica-negocio/ESTADO-EQUIPO-OMEN-2.md` §65: pólizas
+> de seguros de préstamos (S17–S26b, asignadas por el líder aunque sean crd) y pedidos de contabilidad
+> (retención sin factura, PDF del mayor analítico, asientos responsivos). Último EAR: `prod-1210b`
+> (`docs/logica-negocio/DESPLIEGUE-EAR-PROD-2026-12-08.md`). **El próximo script libre es `e2-148`.**
+> El resto de este archivo es el traspaso de octubre y queda como historia.
 
 Este archivo es para la próxima sesión del equipo 2 de SAA en la OMEN. Léelo primero. El historial largo
 de frentes está en `docs/logica-negocio/ESTADO-EQUIPO-OMEN-2.md` (§1–§60); el trabajo de octubre está

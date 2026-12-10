@@ -5029,3 +5029,51 @@ está integrado o entregado.**
 
 **Lección:** `git checkout` está prohibido también en los worktrees de documentos. Para actualizar se usa
 `git merge --ff-only`, o un worktree nuevo.
+
+## §65 — Pólizas de seguros (S17–S26b) y pedidos de contabilidad (S27–S30) (2026-12-09/10)
+
+Trabajo pedido directo por el líder. Seguros es crd, pero el líder lo asignó a este equipo para la carga de las
+facturas del broker. Las reglas de negocio están en `crd/DISENO-POLIZAS-SEGURO-PRESTAMOS.md` (§8 en adelante,
+S17…S26b). Los EAR y su contenido, en `DESPLIEGUE-EAR-PROD-2026-12-08.md` (prod-1209 … prod-1209q y prod-1210b).
+
+**Seguros (en producción hasta prod-1209q; todo en main)**
+
+| Regla | Qué hace |
+|---|---|
+| S17 | El listado cuenta lo concedido hasta la fecha de corte; check «incluir plazo vencido» guardado en `POSG.POSGINPV` (e2-142) |
+| S18 / S18b | La distribución descuenta el seguro ya cobrado (lo pagado de una cuota parcial cuenta como cobrado); «No cuadra» dice el motivo |
+| S19 | Base de desgravamen = saldo insoluto a la fecha de corte; el Excel del listado reemplaza al reporte de valores insolutos (formato del broker) |
+| S20 / S22 | Novedades con cancelados y precancelados y monto abonado; hojas «en listado» / «fuera del listado»; Excel mensual de bajas para el broker sin repetir NC |
+| S21 | Incendio y prendario en partes iguales por cuota, centavos en la última; vigencia de 12 meses; NC de incendio por suma asegurada |
+| S23 | Factura de inclusión (clase 1 hija de la principal), «Seleccionar todos» y «Marcar desde Excel» |
+| S24 / S25 | En incendio solo es novedad el abono que acorta el plazo bajo el fin de la vigencia; «incluir plazo vencido» en novedades |
+| S26 / S26b | Plazo vencido sin cuotas futuras: la prima va a sus cuotas vencidas impagas; dentro de la vigencia reemplaza el seguro viejo, antes de ella suma |
+
+Scripts: e2-142 corrido; **e2-145 y luego e2-143 (desde el bloque A2) sin correr**; e2-144 corrido sin filas
+(no había cuotas sumadas desde agosto; respaldos vacíos `CRD.BKP_E2144_*`).
+
+**Contabilidad (prod-1210b; todo en main)**
+
+| # | Qué | Commits |
+|---|---|---|
+| S29/S30 | Retención recibida **sin factura** (renta del banco sobre intereses): casilla «Sin factura» en Gestión de Documentos; sin CxC ni APLC; HABER = línea aux1 3 de la plantilla 38; fuera de detalleVentas del ATS con aviso propio | saaBE `fc13808d`; saaFE `695ec918`; e2-146 (corrido), e2-147 (sin correr) |
+| S27 | Mayor analítico: «Descargar PDF» en las dos pantallas con `RPRTCNTB_MYRR_ANLT` | saaFE `151710c9` |
+| S28 | Ingreso de asientos: paneles Debe/Haber sin cortes en anchos medianos (solo SCSS) | saaFE `e52efe49` |
+
+**Sin verificar:** S27–S30 solo compilan; nada probado en WildFly ni con un XML real del banco.
+
+**Abierto:**
+- Firmas de los balances (6 jrxml de `rep/cnt`): «GERENTE» en vez de «GERENTE GENERAL», sin «Reg. CPA», con
+  nombres y títulos. Falta que el líder pase nombres, títulos y cargos; recomendado: por propiedad del servidor.
+- Cuenta de la línea aux1 3 de la plantilla 38: depende de si contabilidad registra el interés del banco por el
+  neto o por el bruto (en el segundo caso, el HABER no es ingreso).
+- Crédito: prima de plazo vencido a todas las cuotas vencidas (desde 2011) o solo recientes; el cobro grande
+  de incendio de agosto (año que empieza o que terminó).
+- Decidibles: «Sin factura» también en la Bandeja electrónica; `<rendFinancieros>` del ATS; PDF del mayor por
+  centro de costo (DTMA no guarda el centro); encabezado del PDF sin cuentas («Todas»).
+- Limpieza: worktree FE `F:\work\equipo2\wt\fe-myan-pdf` (archivo vaciado por un script del ejecutor, no se
+  restauró por permiso denegado) y `F:\ears\wt-be-main`.
+
+**Lección:** un script de edición del ejecutor dejó un `.ts` en 0 bytes y restaurarlo fue denegado. Se resolvió
+con un worktree nuevo desde main; a los ejecutores se les pide ediciones puntuales y `git diff --stat` antes
+del commit.
