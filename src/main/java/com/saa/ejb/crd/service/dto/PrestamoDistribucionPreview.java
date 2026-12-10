@@ -11,7 +11,14 @@ public class PrestamoDistribucionPreview {
     private double base;
     private long mesesCubiertos;
     private double peso;
+    /** S18: parte anual del préstamo (valorTotal × peso / Σpeso). */
+    private double valorParte;
+    /** S18: seguro ya cobrado en sus cuotas pagadas de la vigencia. */
+    private double valorCobrado;
+    /** Lo que efectivamente se reparte en sus cuotas pendientes (S18: parte − cobrado, compensado). */
     private double valorAsignado;
+    /** S18: cuotas pendientes (no pagadas, no canceladas) dentro de la vigencia. */
+    private long cuotasPendientes;
     private List<CuotaDistribucionPreview> cuotas = new ArrayList<>();
 
     public Long getIdPrestamo() { return idPrestamo; }
@@ -28,6 +35,15 @@ public class PrestamoDistribucionPreview {
 
     public double getPeso() { return peso; }
     public void setPeso(double peso) { this.peso = peso; }
+
+    public double getValorParte() { return valorParte; }
+    public void setValorParte(double valorParte) { this.valorParte = valorParte; }
+
+    public double getValorCobrado() { return valorCobrado; }
+    public void setValorCobrado(double valorCobrado) { this.valorCobrado = valorCobrado; }
+
+    public long getCuotasPendientes() { return cuotasPendientes; }
+    public void setCuotasPendientes(long cuotasPendientes) { this.cuotasPendientes = cuotasPendientes; }
 
     public double getValorAsignado() { return valorAsignado; }
     public void setValorAsignado(double valorAsignado) { this.valorAsignado = valorAsignado; }

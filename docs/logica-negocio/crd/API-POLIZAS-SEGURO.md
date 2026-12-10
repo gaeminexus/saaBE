@@ -139,8 +139,13 @@ Cuerpo: `{ "tipoSeguro": 2, "fechaCorte": "2026-10-01", "usuario": "x", "observa
 
 ### `GET /posg/{id}/distribucion/preview`
 Calcula **sin grabar**. El cálculo exacto está en el diseño §5.3:
-- **Cuotas en la vigencia:** `fechaVencimiento ∈ [inicio, fin]`, sin contar las PAGADAS ni las
-  CANCELADAS ANTICIPADAMENTE.
+- **S18 (2026-12-09) — lo ya cobrado se descuenta.** `mesesCubiertos` cuenta todas las cuotas de la vigencia que no están CANCELADAS ANTICIPADAMENTE (pagadas y pendientes).
+  `valorParte` = parte anual del préstamo; `valorCobrado` = seguro ya cobrado en sus cuotas PAGADAS de la vigencia; `valorAsignado` = lo que se reparte en sus cuotas pendientes
+  (`max(0, parte − cobrado)`, compensado entre los demás en proporción a su «a distribuir»). A nivel documento: `valorCobrado` = Σ cobrado y `valorADistribuir` = `valorTotal − valorCobrado`;
+  `sumaPrestamos` y `sumaCuotas` son lo que se reparte en pendientes y `cuadra` compara `valorTotal` contra `sumaCuotas + valorCobrado`. Si `valorCobrado > valorTotal`: 422 `DISTRIBUCION_NO_CUADRA`.
+  Detalle: DISENO-POLIZAS-SEGURO-PRESTAMOS.md §9.
+- **Cuotas en la vigencia:** `fechaVencimiento ∈ [inicio, fin]`, sin contar las CANCELADAS
+  ANTICIPADAMENTE (las PAGADAS cuentan para el peso y para lo cobrado, no reciben prima nueva).
 - **Peso de cada préstamo:** `w_i = base_i × mesesCubiertos_i / mesesVigencia`, con
   `mesesVigencia` = meses calendario de la vigencia.
 - **Valor de cada préstamo:** `valor_i = total × w_i / Σw`.
@@ -151,10 +156,12 @@ Calcula **sin grabar**. El cálculo exacto está en el diseño §5.3:
 
 **200:**
 ```json
-{ "valorTotal": 41235.67, "sumaPrestamos": 41235.67, "sumaCuotas": 41235.67, "cuadra": true,
+{ "valorTotal": 41235.67, "valorCobrado": 9800.10, "valorADistribuir": 31435.57,
+  "sumaPrestamos": 31435.57, "sumaCuotas": 31435.57, "cuadra": true,
   "prestamosSinCuotasEnVigencia": [ { "idPrestamo": 1, "numeroPrestamo": "..." } ],
   "prestamos": [{ "idPrestamo": 4567, "numeroPrestamo": "60123", "base": 49786.36,
-     "mesesCubiertos": 12, "peso": 49786.36, "valorAsignado": 512.30,
+     "mesesCubiertos": 12, "cuotasPendientes": 8, "peso": 49786.36,
+     "valorParte": 512.30, "valorCobrado": 170.77, "valorAsignado": 341.53,
      "cuotas": [{ "idCuota": 99, "numeroCuota": 85, "fechaVencimiento": [2026,10,31],
                   "saldoInicialCapital": 49786.36, "seguroAnterior": 55.76, "seguroNuevo": 45.12 }] }] }
 ```
