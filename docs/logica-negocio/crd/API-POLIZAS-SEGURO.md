@@ -89,6 +89,8 @@ La suma asegurada **no** genera ningún asiento: la garantía en cuentas de orde
 `fechaCorte` (S17, 2026-12-09) cuenta los préstamos **a esa fecha**: solo entran los concedidos hasta el día de corte inclusive
 (`COALESCE(PRSTFCHA, PRSTFCIN) < corte + 1 día`); la base sigue siendo el saldo de hoy. `incluirPlazoVencido` (opcional): `true` → estados 2, 11 y 8 (plazo vencido);
 `false` → 2 y 11; **ausente** → como siempre (incendio sí, desgravamen y prendario no). Igual en `GET /posg/listado/preview/excel`.
+**Base (S19, 2026-12-09):** en **desgravamen** `base` es el saldo insoluto a la fecha de corte: `DTPRSICP` de la primera cuota no CANCELADA ANTICIPADA con vencimiento desde el primer día del mes de corte
+(la siguiente con saldo > 0 si esa no lo tiene; si ninguna, el capital impago de siempre). En incendio y prendario sigue siendo la suma asegurada. Ver DISENO-POLIZAS-SEGURO-PRESTAMOS.md §10.
 Devuelve los elegibles con su base, **sin grabar**:
 ```json
 [{ "idPrestamo": 4567, "numeroPrestamo": "60123", "nombreParticipe": "...", "cedula": "...",

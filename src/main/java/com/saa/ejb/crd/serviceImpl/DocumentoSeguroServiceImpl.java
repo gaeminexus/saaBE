@@ -308,6 +308,7 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
      */
     private List<ItemCandidato> calcularCandidatosDesgravamen(LocalDate fechaCorte, boolean incluirPlazoVencido) throws Throwable {
         List<ItemCandidato> resultado = new ArrayList<>();
+        int sinInsoluto = 0;
         for (Object[] fila : prestamoDaoService.selectCandidatosDesgravamen(fechaCorte, incluirPlazoVencido)) {
             Prestamo p = new Prestamo();
             p.setCodigo(((Number) fila[0]).longValue());
@@ -328,6 +329,14 @@ public class DocumentoSeguroServiceImpl implements DocumentoSeguroService {
             item.base = redondear(fila[6] != null ? ((Number) fila[6]).doubleValue() : 0.0);
             item.sinSumaAsegurada = false;
             resultado.add(item);
+            if (fila.length > 7 && fila[7] != null && ((Number) fila[7]).intValue() == 1) {
+                sinInsoluto++;
+            }
+        }
+        if (sinInsoluto > 0) {
+            // S19: ningún DTPRSICP > 0 desde el mes de corte: la base de esos préstamos es el capital impago de siempre.
+            System.out.println("  S19 AVISO: " + sinInsoluto + " préstamo(s) de desgravamen sin saldo insoluto en el mes de corte "
+                + fechaCorte + "; su base cayó al capital impago.");
         }
         return resultado;
     }

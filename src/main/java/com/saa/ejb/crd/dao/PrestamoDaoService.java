@@ -86,7 +86,10 @@ public interface PrestamoDaoService extends EntityDao<Prestamo> {
      * Solo cuenta lo concedido hasta el día de corte inclusive: {@code COALESCE(PRSTFCHA, PRSTFCIN) < corte + 1 día} (S17).
      * Con {@code incluirPlazoVencido} el estado 8 (DE_PLAZO_VENCIDO) también es elegible.
      *
-     * @return filas {@code [0] PRSTCDGO, [1] PRSTIDAS, [2] PRSTIDST, [3] ENTDRZNS, [4] ENTDNMID, [5] TPPRNMBR, [6] saldo}
+     * S19: el saldo ({@code [6]}) es el saldo INSOLUTO a la fecha de corte: {@code DTPRSICP} de la primera cuota no 7 con vencimiento >= primer día del
+     * mes de corte (la siguiente si esa no tiene DTPRSICP > 0); si no hay ninguna, el capital impago de las cuotas no 4/7 y {@code [7] = 1}.
+     *
+     * @return filas {@code [0] PRSTCDGO, [1] PRSTIDAS, [2] PRSTIDST, [3] ENTDRZNS, [4] ENTDNMID, [5] TPPRNMBR, [6] base, [7] 1 si cayó al capital impago}
      */
     List<Object[]> selectCandidatosDesgravamen(java.time.LocalDate fechaCorte, boolean incluirPlazoVencido) throws Throwable;
 
