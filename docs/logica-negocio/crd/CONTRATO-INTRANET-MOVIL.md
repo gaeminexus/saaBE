@@ -117,11 +117,12 @@ Base: `http://192.168.2.4:8080/SaaBE/movil`
 | POST | `/auth/desactivar` | `{identificacion, clave}` | 200 · 401 |
 | POST | `/auth/solicitarRecuperacion` | `{identificacion}` | **SIEMPRE 200** `{"mensaje": "Si tu cedula tiene cuenta en la app y un correo personal registrado en ASOPREP, te enviamos un codigo. Si no te llega, acercate a la oficina."}` — mismo texto haya o no cuenta, correo, freno de envíos o fallo del SMTP · 500 solo si falla de verdad |
 | POST | `/auth/confirmarRecuperacion` | `{identificacion, codigo, claveNueva}` (`codigo` es **texto**) | 200 `{"mensaje": "Clave actualizada"}` · **400** `{"mensaje": "Codigo invalido o vencido"}` (sin cuenta, sin código, vencido, agotado, no coincide, o no son 6 dígitos) · **400** con el texto de la regla de `cambiarClave` si la clave nueva es débil · 500 |
+| POST | `/firma/webhook` | `{processId}` — lo reenvía el borde con el aviso de Security Data (trámite de firma completado); **no es de la app** | 200 `{"procesado": true\|false, "motivo": "…"}` (también para un trámite desconocido o ya firmado) · **400** sin `processId` · **500** si falló confirmar con el proveedor (el borde responde 502 y Security Data reintenta). `FirmaContratoService.procesarWebhook`: no confía en el aviso, consulta al proveedor |
 
 **La recuperación de clave ("olvidé mi clave")** se describe en `DISENO-RECUPERACION-CLAVE-CORREO-APP-MOVIL.md`.
 Los dos endpoints delegan en `UsuarioAppService`, son públicos para el borde (el partícipe no tiene sesión) y
 **solo existen en `/movil`: no se agregan a `/rest/usap`**. Los dos devuelven 400, nunca 401. Con esto la lista
-blanca queda en **9 `GET` + 6 `POST`** (los 5 de `/auth` y `/simulador/simular`).
+blanca queda en **9 `GET` + 6 `POST`** (los 5 de `/auth` y `/simulador/simular`), más `POST /firma/webhook` (2026-12-10, del borde para Security Data): **9 `GET` + 7 `POST`**.
 
 ⚠️ **El 400 de `cambiarClave` se propaga tal cual, no se colapsa a 401.** La app trata cualquier
 401 como sesión vencida y hace logout; si una clave nueva débil devolviera 401, todo partícipe
@@ -298,6 +299,7 @@ Antes de cada despliegue, tres controles — dos se leen y uno se corre:
 | 2026-10-21 | `/auth/solicitarRecuperacion` y `/auth/confirmarRecuperacion` (código de 6 dígitos al correo personal). La lista blanca pasa de 9 GET + 4 POST a **9 GET + 6 POST**. Requiere el DDL `sql/DDL-USUARIO-APP-MOVIL-RECUPERACION.sql` corrido ANTES del WAR y la sesión JNDI `java:jboss/mail/AppMovil` en el servidor |
 | 2026-10-22 | §9: campos nuevos en `PrestamoMovilDTO` (8), `CuotaPrestamoMovilDTO` (`pagoExtra`) y `ParticipeMovilDTO` (3), por las observaciones del cliente. Sin rutas nuevas |
 | 2026-10-22 | §9: los préstamos sin `idAsoprep` no salen por `/movil` (listas los saltan; detalle y cuotas dan 404) |
+| 2026-12-10 | `POST /firma/webhook {processId}`: el borde reenvía el aviso de Security Data de la firma del contrato de adhesión. La lista blanca pasa a 9 GET + 7 POST. Corresponde a `FirmaMovilRest` (`@ClaveMovilRequerida`) |
 | 2026-10-23 | §9: los préstamos ANULADOS (`PRSTIDST` = 12) tampoco salen por `/movil`, mismo filtro que los sin `idAsoprep` |
 | 2026-10-23 | §5.4/§9: `saldoCapitalPendiente` sale del motor de saldos (`saldo.saldoCapital`) y no de la última cuota PAGADA; `capitalPagado` se deriva de ahí. Caso del cliente: préstamo idAsoprep 68003, antes 44,93, ahora lo que calcula el motor |
 | 2026-09-14 | §5.4: `CuotaPrestamoMovilDTO` suma `desgravamen`, `seguroIncendio` y `total` — la tabla de amortización de la app mostraba solo `cuota` (capital + interés). `total` viaja crudo: **no** se replica el fallback del motor para `DTPRTTLL` nulo. Medición de nulos y de si el total cuadra: `sql/MEDICION-CUOTAS-APP-MOVIL.sql` |

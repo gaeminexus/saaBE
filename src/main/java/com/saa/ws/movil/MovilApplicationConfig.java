@@ -38,6 +38,7 @@ public class MovilApplicationConfig extends Application {
         clases.add(CuentaIndividualMovilRest.class);
         clases.add(SimuladorMovilRest.class);
         clases.add(EstadoMovilRest.class);
+        clases.add(FirmaMovilRest.class);
 
         return clases;
     }

@@ -82,28 +82,25 @@ Al **grabar** un contrato nuevo (no al editarlo) `ContratoServiceImpl.saveSingle
 
 ## Webhook de Security Data (trámite completado)
 
-Security Data llama a nuestro endpoint cuando el trámite llega a `SC_ESTADO_CONTRATO_COMPLETADO`. Sale de su documentación oficial (portal, sección «Webhooks»).
+Security Data avisa cuando el trámite llega a `SC_ESTADO_CONTRATO_COMPLETADO` (documentación oficial, portal, sección «Webhooks»). **saaBE NO se expone a internet**: el aviso entra por el **borde** (saaBEMobile, servidor `.3`, el que ya está publicado para la app) y el borde se lo reenvía a saaBE por la red interna con `X-Movil-Key`.
 
-**Ficha que se les entrega** (ellos registran el webhook internamente):
-- `urlWebhook`: `https://<dominio público de ASOPREP>/SaaBE/rest/frcn/webhook/securitydata`
+**Ficha que se le entrega a Security Data** (ellos registran el webhook internamente):
+- `urlWebhook`: `https://app.asoprep.com.ec/movil/rest/webhook/securitydata` (subdominio y context root `/movil` + `/rest` del borde; ver `saaBEMobile/docs/CONFIGURACION-SUBDOMINIO-TLS.md` y `DESPLIEGUE-PRODUCCION.md`)
 - `metodo`: `POST`
 - `metodoAuth`: `BEARER_TOKEN`
-- `credenciales`: el token (**no va en este documento**; se entrega aparte y es el valor de la propiedad de sistema `saa.firma.securitydata.webhookToken`)
+- `credenciales`: el token **del borde** (propiedad de sistema `saamovil.securitydata.webhookToken` del `.3`; **no va en este documento**, se entrega aparte)
 - `skipSsl`: `false`
 
-**Qué recibe el endpoint** `POST /rest/frcn/webhook/securitydata` (cabecera `Authorization: Bearer <token>`):
-`{"status":"SC_ESTADO_CONTRATO_COMPLETADO","processId":"TASK-…","dateStart":"Ene 1, 2026, 0:00:01 AM","dateEnd":"…","detailPdfs":[{"pdfName":"…","pdfId":"PDF-…"}]}`. Las fechas vienen como texto y no se interpretan. Acepta también la variante «N8N» (el mismo objeto dentro de un campo `body`, como objeto o como texto JSON). El cuerpo se lee como árbol: un campo nuevo de ellos no produce 400.
+**Lo que recibe el borde:** `{"status":"SC_ESTADO_CONTRATO_COMPLETADO","processId":"TASK-…","dateStart":"…","dateEnd":"…","detailPdfs":[{"pdfName":"…","pdfId":"PDF-…"}]}` (o la variante «N8N» con el mismo objeto dentro de `body`). Las fechas vienen como texto y no se interpretan. El borde valida el Bearer (503 sin propiedad, 401 token malo, comparación en tiempo constante, rate limit por IP), extrae **solo el `processId`** y **no reenvía el cuerpo**. JSON mal formado o sin `processId` → 400. Nunca se loguea el token ni el cuerpo: solo `processId`, `status` y la cantidad de PDFs.
 
-**Autenticación:** token fijo comparado en tiempo constante. Sin la propiedad configurada → `503` (webhook deshabilitado). Token faltante o malo → `401`. Nunca se registra el token ni el cuerpo: solo `processId`, `status` y la cantidad de PDFs.
-
-**Procesamiento (no se confía en el aviso):** se busca el trámite por `processId` (el `idExterno` que se guardó al enviar).
+**Lo que recibe saaBE (interno, protegido por `@ClaveMovilRequerida`):** `POST /movil/firma/webhook` `{"processId":"TASK-…"}` → llama a `FirmaContratoService.procesarWebhook`. **No se confía en el aviso:** se busca el trámite por `processId` (el `idExterno` guardado al enviar).
 - Desconocido → `200 {"procesado": false, "motivo": "processId desconocido"}`.
 - Ya FIRMADO → `200` idempotente, sin hacer nada.
-- ENVIADO → el mismo camino de «actualizar»: consulta `taskDetail` al proveedor, baja el firmado por base64, lo guarda y activa al partícipe (`activarPorContratoFirmado`). Un aviso falso no marca firmado nada que el proveedor no confirme. Se llama sea cual sea el `status` del aviso, porque ese camino también maneja rechazado, vencido y anulado. Usuario de auditoría: `WEBHOOK-SECURITYDATA`.
-- Cualquier otro estado (pendiente de envío, anulado, rechazado, vencido) → `200` sin acción, con el motivo.
-- Falla del proveedor o de la base al confirmar → `500`, para que si ellos reintentan vuelva a llegar. (Security Data no documenta reintentos ni la respuesta esperada: se responde `200` rápido.)
+- ENVIADO → el mismo camino de «actualizar»: consulta `taskDetail` al proveedor, baja el firmado por base64, lo guarda y activa al partícipe (`activarPorContratoFirmado`). Un aviso falso no marca firmado nada que el proveedor no confirme. Se llama sea cual sea el `status` del aviso porque ese camino también maneja rechazado, vencido y anulado. Usuario de auditoría: `WEBHOOK-SECURITYDATA`.
+- Otro estado (pendiente de envío, anulado, rechazado, vencido) → `200` sin acción, con el motivo.
+- Falla del proveedor o de la base al confirmar → `500`; el borde responde `502` para que, si Security Data reintenta, el aviso vuelva a llegar. (Security Data no documenta reintentos ni la respuesta esperada.)
 
-Respuesta: `{ "procesado": true|false, "motivo": "…" }`. El botón «Actualizar estado» sigue funcionando igual como respaldo.
+Respuesta al borde y de este al proveedor: `{ "procesado": true|false, "motivo": "…" }`. El botón «Actualizar estado» sigue funcionando como respaldo. El endpoint público `POST /rest/frcn/webhook/securitydata` con Bearer **ya no existe** y la propiedad `saa.firma.securitydata.webhookToken` se retiró: el token vive solo en el borde.
 
 ## Respuestas
 Las cuatro operaciones POST devuelven el mismo cuerpo:
