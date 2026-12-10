@@ -40,6 +40,7 @@ public interface DocumentoSeguroService {
     String ERR_LIBERADO_A_PAGO = "LIBERADO_A_PAGO";
     String ERR_NOTAS_VIVAS = "NOTAS_VIVAS";
     String ERR_FACTURA_INVALIDA = "FACTURA_INVALIDA";
+    String ERR_PRESTAMO_YA_EN_NOTA_CREDITO = "PRESTAMO_YA_EN_NOTA_CREDITO";
     String ERR_MOTIVO_OBLIGATORIO = "MOTIVO_OBLIGATORIO";
     String ERR_INTEGRACION_CXP_PENDIENTE = "INTEGRACION_CXP_PENDIENTE";
 
@@ -75,6 +76,9 @@ public interface DocumentoSeguroService {
 
     /** {@code GET /posg/{idFactura}/novedades} (contrato §7). */
     NovedadesSeguro novedades(Long idFactura, LocalDate desde, LocalDate hasta) throws Throwable;
+
+    /** {@code GET /posg/{idFactura}/novedades/bajas/excel} (S22): el Excel del broker con las bajas (cancelados y precancelaciones) que todavía no salieron en una nota de crédito. */
+    byte[] excelBajas(Long idFactura, LocalDate desde, LocalDate hasta) throws Throwable;
 
     /** {@code POST /posg/{idFactura}/nota} (contrato §7). */
     DocumentoSeguroDTO registrarNota(Long idFactura, SolicitudNotaSeguro solicitud) throws Throwable;

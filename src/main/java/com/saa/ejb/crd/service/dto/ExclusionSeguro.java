@@ -38,4 +38,8 @@ public class ExclusionSeguro {
     public void setFecha(LocalDate fecha) { this.fecha = fecha; }
     public Double getMontoAbonado() { return montoAbonado; }
     public void setMontoAbonado(Double montoAbonado) { this.montoAbonado = montoAbonado; }
+    /** S22: número de documento de la nota de crédito viva más reciente de la familia en la que ya salió el préstamo; null si no ha salido en ninguna. */
+    private String notaCredito;
+    public String getNotaCredito() { return notaCredito; }
+    public void setNotaCredito(String notaCredito) { this.notaCredito = notaCredito; }
 }

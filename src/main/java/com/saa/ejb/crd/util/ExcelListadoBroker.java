@@ -39,6 +39,10 @@ public final class ExcelListadoBroker {
         public Long idInterno;
         public Long estadoPrestamo;
         public String origenBase = "";
+        // Bajas (S22)
+        public String motivoBaja = "";
+        public LocalDate fechaBaja;
+        public boolean enListado;
     }
 
     /** Separa como el FE: token 1 = Apellido_1, token 2 = Apellido_2, el resto = Nombre. */
@@ -121,6 +125,67 @@ public final class ExcelListadoBroker {
             Row t = control.createRow(c);
             t.createCell(0).setCellValue("TOTAL (" + filas.size() + " préstamos)");
             t.createCell(4).setCellValue(Math.round(total * 100.0) / 100.0);
+
+            ByteArrayOutputStream salida = new ByteArrayOutputStream();
+            libro.write(salida);
+            return salida.toByteArray();
+        }
+    }
+
+    public static final String[] COLUMNAS_BAJAS = {"Apellido_1", "Apellido_2", "Nombre", "Fecha_Nacmto", "Sexo", "Tipo_Dcmto",
+        "Nro_Cedula", "Fecha_Prestamo", "Saldo_Insoluto", "Tipo", "Motivo_Baja", "Fecha_Baja"};
+
+    /**
+     * S22: el Excel mensual de bajas para el broker. Hoja «Bajas»: las diez columnas del listado más Motivo_Baja y Fecha_Baja (dd/MM/yyyy); encabezado en la fila 1, sin
+     * títulos ni totales. Hoja «Control»: número de préstamo, estado, base, motivo, fecha, en listado y una fila de total.
+     */
+    public static byte[] generarBajas(List<Fila> filas) throws Exception {
+        try (XSSFWorkbook libro = new XSSFWorkbook()) {
+            Sheet bajas = libro.createSheet("Bajas");
+            Row enc = bajas.createRow(0);
+            for (int i = 0; i < COLUMNAS_BAJAS.length; i++) {
+                enc.createCell(i).setCellValue(COLUMNAS_BAJAS[i]);
+            }
+            int n = 1;
+            for (Fila f : filas) {
+                Row r = bajas.createRow(n++);
+                r.createCell(0).setCellValue(f.apellido1);
+                r.createCell(1).setCellValue(f.apellido2);
+                r.createCell(2).setCellValue(f.nombre);
+                r.createCell(3).setCellValue(fecha(f.fechaNacimiento));
+                r.createCell(4).setCellValue(f.sexo);
+                r.createCell(5).setCellValue("cedula");
+                r.createCell(6).setCellValue(f.cedula);
+                r.createCell(7).setCellValue(fecha(f.fechaPrestamo));
+                r.createCell(8).setCellValue(Math.round(f.saldoInsoluto * 100.0) / 100.0);
+                r.createCell(9).setCellValue(f.tipo);
+                r.createCell(10).setCellValue(f.motivoBaja == null ? "" : f.motivoBaja);
+                r.createCell(11).setCellValue(fecha(f.fechaBaja));
+            }
+
+            Sheet control = libro.createSheet("Control");
+            String[] titulos = {"Número de préstamo", "Estado del préstamo", "Base", "Motivo", "Fecha", "En listado"};
+            Row encC = control.createRow(0);
+            for (int i = 0; i < titulos.length; i++) {
+                encC.createCell(i).setCellValue(titulos[i]);
+            }
+            int c = 1;
+            double total = 0.0;
+            for (Fila f : filas) {
+                Row r = control.createRow(c++);
+                r.createCell(0).setCellValue(f.numeroPrestamo);
+                if (f.estadoPrestamo != null) {
+                    r.createCell(1).setCellValue(f.estadoPrestamo.doubleValue());
+                }
+                r.createCell(2).setCellValue(Math.round(f.saldoInsoluto * 100.0) / 100.0);
+                r.createCell(3).setCellValue(f.motivoBaja == null ? "" : f.motivoBaja);
+                r.createCell(4).setCellValue(fecha(f.fechaBaja));
+                r.createCell(5).setCellValue(f.enListado ? "Sí" : "No");
+                total += f.saldoInsoluto;
+            }
+            Row t = control.createRow(c);
+            t.createCell(0).setCellValue("TOTAL (" + filas.size() + " préstamos)");
+            t.createCell(2).setCellValue(Math.round(total * 100.0) / 100.0);
 
             ByteArrayOutputStream salida = new ByteArrayOutputStream();
             libro.write(salida);
