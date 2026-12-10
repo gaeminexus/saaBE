@@ -313,3 +313,15 @@ Armado por omen-saa-2-arb a pedido del líder.
 - **Qué trae:** S25 — opción incluir plazo vencido en novedades (inclusiones, Excel, marcar, nota de inclusión), botón «Registrar débito / factura», fechas y check limpian el resultado. Plazo vencido sin cuotas futuras sigue fuera (S15, opción A pendiente de confirmar con la medición).
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209j.
 - **No verificado:** sin prueba contra la base.
+
+---
+
+# prod-1209l (2026-12-10, encima de prod-1209k)
+
+Armado por omen-saa-2-arb a pedido del líder (decisión de Crédito: la prima se suma al seguro anterior).
+
+- `F:\ears\asoprep\prod-1209l\SaaEAR.ear`, SHA-256 `dd439c06fdd86c8a5638d34beedb972b5ab5a6cee941ff4aaeb29faa07aedeae`. Zip (EAR + LEEME) partido en `prod-1209l\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209l` (`a925d58d` = prod-1209k `c1b5b7a4` + cherry-pick de `1a87460d`); saaFE `ear/prod-1209l` = origin/main `08b5868`.
+- **Qué trae:** S26 — plazo vencido sin cuotas futuras entra con la política de plazo vencido; parte completa del período; la prima se suma a sus cuotas vencidas impagas; NC con piso por PSCT; etiqueta «Cuotas vencidas». Medido: 85 en estado 8 con suma asegurada de incendio, 71 con cuotas futuras, 14 solo vencidas.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209k.
+- **No verificado:** sin prueba contra la base.
