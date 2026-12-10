@@ -382,3 +382,19 @@ Armado por omen-saa-2-arb a pedido del líder, para llevar una corrección de om
 - **De dónde sale:** saaBE rama `ear/prod-1209q` (`71aad5e0` = prod-1209p `be9bd54d` + cherry-pick de `cfb044dd`); saaFE igual a prod-1209p (`54de54b`).
 - **Qué trae:** el alta de contrato llena CNTRIDST y la fecha de registro (ORA-01400 desde la pantalla nueva).
 - **Script:** el 466 de prod-1209p, si no se corrió. Vuelta atrás: prod-1209p.
+
+---
+
+# prod-1210 (2026-12-10, encima de prod-1209q)
+
+Armado por omen-saa-1-arb a pedido del líder. Sale **completo desde main** (main contiene todo lo de prod-1209q; el S17 de producción está en main como `7fafafa6`).
+
+- `F:\ears\asoprep\prod-1210\SaaEAR.ear` (servidor .2.4), SHA-256 `018162a4025985566064fbcafd793fea6f2a279160b46ae3ccb325ada8a0a23b`.
+- `F:\ears\asoprep\prod-1210\SaaMovilBE.war` (borde .2.3), SHA-256 `920a7953010780de99732b0dbb5db107a5726267a42973a4763beaefde0b4d25`.
+- Zip (EAR + WAR del borde + LEEME + scripts 464/465/466) partido en `prod-1210\partes` (3 partes), SHA-256 del zip `7c740402b555974e6991ef0dc5ce538f7f6995e2ff0f4f5363dcb7b0410b9227`.
+- **De dónde sale:** sobre `prod-1209q` (se conservan `application.xml`, MANIFEST y `assets`). saaBE `b7df64f4`; saaFE `86fbf04` (MANIFEST y `WEB-INF/web.xml` del SaaFE.war anterior); saaBEMobile `207591bb`.
+- **Qué trae:** cierre de cartera (acuerdo E-A, paso 15, paso 14 D-206, control CARTERA_DEVENGO_LIBRO; propiedades apagadas), edición de partícipes sin PRTC, consulta de contratos por código Petro/cédula/nombre con impresión, carga manual del contrato firmado (NUEVO → ACTIVO), alta de contrato con historial de sueldo, código Petro único (ENTDRLPC), webhook de Security Data por el borde.
+- **Scripts ANTES:** `crd/sql/464`, `crd/sql/465`; `crd/sql/466` solo si no se corrió con prod-1209p/q. Control 459.
+- **Borde:** propiedad opcional `saamovil.securitydata.webhookToken` en el .3 para encender el webhook (sin ella responde 503).
+- **Vuelta atrás:** .4 → prod-1209q; .3 → el SaaMovilBE.war anterior.
+- **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (FirmaMovilRest, RolPetro, HistorialSueldoServiceImpl; chunk del FE con `/firmado`).
