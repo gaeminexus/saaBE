@@ -465,3 +465,12 @@ Sin cambio: `generarListado` (crea la principal), el cálculo de la NC y S22 (so
 
 **Consecuencia a vigilar.** La declaración de plazo vencido había puesto en 0 el seguro de las cuotas posteriores a su corte (D22) y deja el de las cuotas ≤ corte. La prima de S26 se suma sobre lo que cada cuota tenga hoy.
 
+
+## 19. S26b — 2026-12-10: dentro de la vigencia de la principal la prima REEMPLAZA; solo suma antes de su inicio
+
+**Qué pasó.** Al distribuir la factura de inclusión de incendio de la factura 002-002-000137724 (vigencia 01/08/2026–01/08/2027), préstamos sin cuotas en la ventana del documento (emisión–fin) cayeron en el camino S26 y su prima se SUMÓ al seguro viejo de cuotas de noviembre 2026. Hubo cambio de broker desde agosto: ese seguro viejo nunca lo pagó ASOPREP a nadie, así que debía reemplazarse (S4).
+
+**Regla.** En toda distribución aditiva (factura, ND, factura de inclusión), una cuota con vencimiento dentro de la vigencia de la FACTURA PRINCIPAL (inicio–fin de la principal, no la ventana de la ND) REEMPLAZA: `seguroNuevo = lo ya pagado (piso S18b) + su parte`. Las cuotas de la ventana ya lo hacían (la ventana está dentro de la vigencia de la principal); el cambio está en el fallback de S26.
+- **Fallback S26 (sin cuotas en la ventana):** las cuotas impagas con vencimiento dentro de la vigencia de la principal (p. ej. noviembre en una ND emitida en diciembre) reciben la prima REEMPLAZANDO; lo pagado de una parcial cuenta como cobrado del préstamo. Las anteriores al inicio de la vigencia (otra póliza) conservan su seguro y la prima se SUMA. Las posteriores al fin de la principal siguen sumando como en S26.
+- **NC:** el piso de una cuota reemplazada es lo pagado; el de una sumada, su valor anterior (PSCT).
+- **Ejemplo a mano:** cuota de noviembre impaga con 10,00 de incendio viejo y una parte de 15,00 → queda 15,00 (0 pagado + 15,00), no 25,00. Con 4,00 ya pagados y parte 15,00 → 19,00.
