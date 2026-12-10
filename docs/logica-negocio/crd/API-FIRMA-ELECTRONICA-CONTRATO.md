@@ -11,8 +11,12 @@ WildFly, todo contra el proveedor responde `PROVEEDOR_NO_CONFIGURADO`.
   ni la exige). El SAA no gestiona enlaces: el enlace del partícipe no se guarda ni se devuelve. `firmantes` trae una sola fila (el partícipe, rol `PARTICIPE`);
   su `idExterno` es el `signatoryId` del proveedor (vale 3 días).
 - Al enviar el trámite queda **ENVIADO** (estado 2) y «Actualizar estado» consulta al proveedor hasta que esté firmado (no hay webhook).
-- **Código dactilar:** 6 caracteres alfanuméricos (reverso de la cédula), lo digita el funcionario. **Va en el CUERPO JSON** de
-  `enviar` y de `reintentar`, nunca en la URL, y no se guarda en ninguna tabla ni en el log. Cada reintento lo vuelve a pedir.
+- **Código dactilar:** 6 caracteres alfanuméricos (reverso de la cédula). **Desde 2026-12-10 se guarda en la ficha del partícipe**
+  (`CRD.ENTD.ENTDCDDC`, campo `codigoDactilar` de la entidad, script `sql/466`; se normaliza a mayúsculas y se valida al guardar:
+  vacío = nulo, si viene debe tener exactamente 6 alfanuméricos, `CODIGO_DACTILAR_INVALIDO` si no). En `enviar` y `reintentar`
+  el del **CUERPO JSON** manda si viene; si el cuerpo no lo trae se usa el de la ficha; si tampoco hay, `400 CODIGO_DACTILAR_INVALIDO`.
+  Nunca va en la URL ni se escribe en un log. **Orden de despliegue:** correr el 466 y desplegar el BE con el campo antes o junto con el FE
+  (el FE manda `codigoDactilar` dentro de la entidad y Jackson rechaza el campo desconocido).
 - **Posiciones de firma:** el SAA ubica solo la firma del partícipe (bloque PARTÍCIPE del contrato y «Firma PARTICIPE» del Anexo I)
   (y la del Gerente solo si hay `referenciaRepresentante`), en la página real del PDF generado.
 - El PDF sale del reporte `RPRT_CNTR_ADHS` (contrato + Anexo I). `FORMATO_CONTRATO_PENDIENTE` solo si falta ese reporte en el servidor.
@@ -35,11 +39,11 @@ Botones: **Enviar a firmar** (sin trámite vivo) · **Reintentar** (estado 1) ·
 
 ## Endpoints
 ### POST `/enviar?idContrato=&usuario=`
-Cuerpo JSON (obligatorio): `{ "codigoDactilar": "XXXXXX" }` (6 alfanuméricos; se acepta en minúsculas).
+Cuerpo JSON (opcional si la ficha del partícipe ya tiene el código): `{ "codigoDactilar": "XXXXXX" }` (6 alfanuméricos; se acepta en minúsculas; si viene, manda sobre la ficha).
 Crea el trámite, guarda el PDF (adjunto «CONTRATO DE ADHESION») con su SHA-256, copia el firmante y llama al proveedor
 (validar firmante → crear tarea). Para firmar hace falta que el partícipe tenga **correo y celular** (`FIRMANTE_SIN_CONTACTO` si falta alguno).
 ### POST `/reintentar/{id}?usuario=`
-Cuerpo JSON (obligatorio): `{ "codigoDactilar": "XXXXXX" }` (el código no se guarda: hay que digitarlo de nuevo).
+Cuerpo JSON (opcional si la ficha del partícipe ya tiene el código): `{ "codigoDactilar": "XXXXXX" }` (si viene, manda sobre la ficha).
 Solo estado 1. Reenvía el mismo PDF (se verifica el SHA-256) y vuelve a validar al firmante.
 ### POST `/actualizar/{id}?usuario=`
 Solo estado 2 (un trámite ya firmado responde éxito sin consultar). Si quedó firmado: descarga el PDF firmado (adjunto
@@ -48,6 +52,12 @@ Solo estado 2 (un trámite ya firmado responde éxito sin consultar). Si quedó 
 `motivo` obligatorio. Estado 1: se cierra directo. Estado 2: se cancela primero en el proveedor; **si el proveedor falla el trámite sigue vivo** (no se cierra a ciegas).
 ### GET `/contrato/{idContrato}`
 Historial, el más reciente primero. Cada elemento: `{ "firma": {FRCN}, "firmantes": [ {FRFR} ] }`.
+### GET `/contrato/{idContrato}/pdf`
+El contrato de adhesión (contrato + Anexo I, reporte `RPRT_CNTR_ADHS`) **sin firmar**, para imprimirlo y firmarlo a mano mientras
+Security Data no esté en uso. `application/pdf`, `Content-Disposition: attachment; filename="contrato-adhesion-{id}.pdf"`. Solo lectura:
+no llama al proveedor ni crea trámite ni adjunto ni escribe nada. Usa el mismo armado y el mismo PDF que el envío a firmar
+(`parametrosContrato` + `generarPdfContrato`). Errores: `404 CONTRATO_NO_ENCONTRADO`, `409 FORMATO_CONTRATO_PENDIENTE` (falta el `.jasper`),
+`400 PARAMETRO_INVALIDO`. No exige contrato vigente (se puede reimprimir uno ya terminado).
 ### GET `/descargar/{id}?tipo=ORIGINAL|FIRMADO`
 `application/pdf` con `Content-Disposition: attachment`.
 ### Lectura estándar
@@ -77,7 +87,7 @@ Cuerpo `{ "exito": false, "mensaje": "CODIGO: texto", "error": "CODIGO" }`.
 | HTTP | Código | Cuándo |
 |---|---|---|
 | 400 | `PARAMETRO_INVALIDO` | falta id, motivo o `tipo` distinto de ORIGINAL/FIRMADO |
-| 400 | `CODIGO_DACTILAR_INVALIDO` | `codigoDactilar` ausente en el cuerpo o que no tiene 6 caracteres alfanuméricos |
+| 400 | `CODIGO_DACTILAR_INVALIDO` | sin código en el cuerpo ni en la ficha del partícipe, o que no tiene 6 caracteres alfanuméricos (también al guardar la entidad) |
 | 409 | `POSICION_FIRMA_NO_ENCONTRADA` | no se pudo ubicar la firma en el PDF (el formato `RPRT_CNTR_ADHS` cambió) |
 | 400 | (sin código) | usuario faltante o inexistente |
 | 404 | `CONTRATO_NO_ENCONTRADO`, `TRAMITE_NO_ENCONTRADO` | |

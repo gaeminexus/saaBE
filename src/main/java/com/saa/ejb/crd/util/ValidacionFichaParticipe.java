@@ -16,7 +16,25 @@ public final class ValidacionFichaParticipe {
     public static final String ERR_SEXO_INVALIDO = "SEXO_INVALIDO";
     public static final String ERR_MODALIDAD_INVALIDA = "MODALIDAD_LABORAL_INVALIDA";
 
+    public static final String ERR_CODIGO_DACTILAR_INVALIDO = "CODIGO_DACTILAR_INVALIDO";
+
     private ValidacionFichaParticipe() {
+    }
+
+    /**
+     * Código dactilar: trim y mayúsculas; vacío o nulo es null; si viene debe tener exactamente 6 alfanuméricos. Nunca escribe
+     * el valor en un mensaje ni en un log.
+     */
+    public static String normalizarCodigoDactilar(String codigo) {
+        String c = codigo == null ? null : codigo.trim().toUpperCase();
+        if (c == null || c.isEmpty()) {
+            return null;
+        }
+        if (!c.matches("[A-Z0-9]{6}")) {
+            throw new IncomeException(ERR_CODIGO_DACTILAR_INVALIDO
+                + ": el código dactilar debe tener 6 caracteres alfanuméricos (reverso de la cédula)");
+        }
+        return c;
     }
 
     public static void validar(Entidad entidad) {
@@ -31,6 +49,7 @@ public final class ValidacionFichaParticipe {
             throw new IncomeException(ERR_SEXO_INVALIDO + ": el sexo debe ser M o F (recibido: " + entidad.getSexo() + ")");
         }
         entidad.setSexo(sexo);
+        entidad.setCodigoDactilar(normalizarCodigoDactilar(entidad.getCodigoDactilar()));
     }
 
     public static void validar(Participe participe) {

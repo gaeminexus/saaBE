@@ -137,6 +137,24 @@ public class FirmaContratoRest {
         }
     }
 
+    /**
+     * GET /rest/frcn/contrato/{idContrato}/pdf — el contrato de adhesión (contrato + Anexo I) sin firmar, para imprimir y firmar a
+     * mano. Solo lectura: no llama a Security Data ni crea trámite ni adjunto.
+     */
+    @GET
+    @Path("/contrato/{idContrato}/pdf")
+    @Produces({ "application/pdf", MediaType.APPLICATION_JSON })
+    public Response imprimirContrato(@PathParam("idContrato") Long idContrato) {
+        System.out.println("LLEGA AL SERVICIO GET contrato/pdf - FRCN - idContrato: " + idContrato);
+        try {
+            byte[] pdf = firmaContratoService.imprimirContrato(idContrato);
+            return Response.status(Response.Status.OK).entity(pdf).type("application/pdf")
+                    .header("Content-Disposition", "attachment; filename=\"contrato-adhesion-" + idContrato + ".pdf\"").build();
+        } catch (Throwable e) {
+            return respuestaError(e);
+        }
+    }
+
     /** GET /rest/frcn/descargar/{id}?tipo=ORIGINAL|FIRMADO — el PDF. */
     @GET
     @Path("/descargar/{id}")

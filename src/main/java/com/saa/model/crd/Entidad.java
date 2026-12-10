@@ -209,6 +209,15 @@ public class Entidad implements Serializable {
     @Column(name = "ENTDFCJB")
     private LocalDate fechaJubilacion;
 
+    /**
+     * Código dactilar (ENTDCDDC, VARCHAR2(10), nulo): los 6 caracteres alfanuméricos del reverso de la cédula, que la firma
+     * electrónica del contrato de adhesión pide. Se normaliza y valida al guardar (ValidacionFichaParticipe). NUNCA se escribe
+     * en un log. Script 466.
+     */
+    @Basic
+    @Column(name = "ENTDCDDC", length = 10)
+    private String codigoDactilar;
+
 
     // ============================================================
     // GETTERS Y SETTERS
@@ -216,6 +225,9 @@ public class Entidad implements Serializable {
 
     public LocalDate getFechaJubilacion() { return fechaJubilacion; }
     public void setFechaJubilacion(LocalDate fechaJubilacion) { this.fechaJubilacion = fechaJubilacion; }
+
+    public String getCodigoDactilar() { return codigoDactilar; }
+    public void setCodigoDactilar(String codigoDactilar) { this.codigoDactilar = codigoDactilar; }
 
     public Long getCodigo() { return codigo; }
     public void setCodigo(Long codigo) { this.codigo = codigo; }
