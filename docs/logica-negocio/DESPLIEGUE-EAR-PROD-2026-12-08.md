@@ -277,3 +277,15 @@ Armado por omen-saa-2-arb a pedido del líder.
 - **Qué trae:** S22 — Excel mensual de bajas para el broker (cancelados sin NC), columna «Nota de crédito», 409 PRESTAMO_YA_EN_NOTA_CREDITO, «Recibió prima en esta factura».
 - **Sin scripts nuevos.** Vuelta atrás: prod-1209g.
 - **No verificado:** sin prueba contra la base ni .xlsx abierto.
+
+---
+
+# prod-1209i (2026-12-09, encima de prod-1209h)
+
+Armado por omen-saa-2-arb a pedido del líder.
+
+- `F:\ears\asoprep\prod-1209i\SaaEAR.ear`, SHA-256 `173d8f538b71999b9857b6496032bf2fc0dc59c570f3c8906a63ebcdcdb4a6de`. Zip (EAR + LEEME) partido en `prod-1209i\partes` (3 partes).
+- **De dónde sale:** saaBE rama `ear/prod-1209i` (`2b47a4e0` = prod-1209h `b744d662` + cherry-pick de `9c359854`); saaFE `ear/prod-1209i` = origin/main `cf2575f`.
+- **Qué trae:** S23 — factura de inclusión como documento hijo (además de la ND); seleccionar todos, marcar desde Excel y contador en los diálogos de nota.
+- **Sin scripts nuevos.** Vuelta atrás: prod-1209h.
+- **No verificado:** sin prueba contra la base ni con un .xlsx real.
