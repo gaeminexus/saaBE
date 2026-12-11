@@ -14,6 +14,9 @@ import java.util.List;
  * {@code estadoTexto} es nuevo: mismo criterio que {@code modoTexto} de {@link VigenciaDTO} —
  * el backend resuelve el catálogo, el cliente no lo inventa.
  *
+ * 2026-12-11: {@code fechaTerminacion} (CNTRFCTR, LocalDate: mismo formato que las fechas de las vigencias) y {@code motivoTerminacion} (CNTRMTTR); también lo
+ * devuelve {@code GET /rest/cntr/conVigencias/{idContrato}} para un contrato en cualquier estado.
+ *
  * @author Sistema SAA
  * @since 2026-08-27
  */
@@ -30,6 +33,8 @@ public class ContratoConVigenciasDTO {
     private Double porcentajeJubilacion;
     private Double porcentajeCesantia;
     private Double remuneracionUnificada;
+    private java.time.LocalDate fechaTerminacion;
+    private String motivoTerminacion;
     private List<VigenciaDTO> vigencias;
 
     public Long getIdContrato() {
@@ -118,6 +123,22 @@ public class ContratoConVigenciasDTO {
 
     public void setRemuneracionUnificada(Double remuneracionUnificada) {
         this.remuneracionUnificada = remuneracionUnificada;
+    }
+
+    public java.time.LocalDate getFechaTerminacion() {
+        return fechaTerminacion;
+    }
+
+    public void setFechaTerminacion(java.time.LocalDate fechaTerminacion) {
+        this.fechaTerminacion = fechaTerminacion;
+    }
+
+    public String getMotivoTerminacion() {
+        return motivoTerminacion;
+    }
+
+    public void setMotivoTerminacion(String motivoTerminacion) {
+        this.motivoTerminacion = motivoTerminacion;
     }
 
     public List<VigenciaDTO> getVigencias() {

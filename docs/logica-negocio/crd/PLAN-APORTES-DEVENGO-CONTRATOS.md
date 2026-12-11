@@ -91,6 +91,50 @@ VigenciaDTO = { idVigencia, idContrato, idTipoAporte, nombreTipoAporte,
 
 `modo`: `1` CALCULADO, `2` FIJO (rubro 236). `idTipoAporte`: `9` jubilación, `11` cesantía.
 
+### 4.1bis Un solo contrato activo, inactivación y consulta por id (2026-12-11)
+
+Origen: un partícipe reactivado tenía su único contrato en `CNTRESTD=0`. `porEntidad` lo devolvía vacío y la pantalla
+creó otro, y la entidad quedó con DOS contratos activos. Además no había forma de inactivar un contrato.
+
+```
+POST   /rest/cntr                (alta: body Contrato sin codigo)
+       → 201 Contrato
+       → 400 { mensaje: «El partícipe ya tiene el contrato activo N° X (inicio dd/MM/yyyy). Inactívelo antes de crear uno nuevo.» }   (MensajeErrorJsonFilter)
+         (y los 400 que ya existían: remuneración/porcentajes del historial de sueldo)
+
+PUT    /rest/cntr                (edición: body Contrato con codigo)
+       → 400 { mensaje: «El partícipe ya tiene el contrato activo N° X …» }  SOLO si llega estado 1, el contrato en base está
+         INACTIVO y la entidad tiene OTRO contrato activo (reactivar no puede dejar dos activos). Fuera de eso, la edición no cambia.
+
+PUT    /rest/cntr/{id}/inactivar body: { "fechaTerminacion": "yyyy-MM-dd", "motivo": "texto (≤ 2000)", "usuario": "..." }
+       → 200 Contrato            // CNTRESTD = 0, CNTRFCTR = fechaTerminacion, CNTRMTTR = motivo
+       → 400 { exito:false, error:"PARAMETRO_INVALIDO", mensaje:"PARAMETRO_INVALIDO: ..." }
+             ya inactivo · falta la fecha o el motivo · fecha mal formada · fecha anterior a CNTRFCIN ·
+             motivo de más de 2000 · una vigencia abierta que empieza después de la fecha de terminación
+       → 400 { exito:false, error:"USUARIO_INVALIDO", mensaje:"No se puede procesar sin un usuario válido: ..." }
+       → 404 { exito:false, error:"CONTRATO_NO_ENCONTRADO", mensaje:"CONTRATO_NO_ENCONTRADO: no existe el contrato N" }
+       → 409 { exito:false, error:"TRAMITE_FIRMA_VIVO", mensaje:"TRAMITE_FIRMA_VIVO: ... (trámite N) ..." }
+             (trámite de firma electrónica PENDIENTE_ENVIO o ENVIADO en CRD.FRCN: anularlo o esperar su resultado)
+
+GET    /rest/cntr/conVigencias/{idContrato}
+       → 200 ContratoConVigenciasDTO   // el mismo de porEntidad, para ESE contrato en cualquier estado
+       → 404 { mensaje: "El contrato N no existe" }   (MensajeErrorJsonFilter)
+```
+
+- **ContratoConVigenciasDTO** suma `fechaTerminacion` (fecha, mismo formato que las fechas de `VigenciaDTO`) y
+  `motivoTerminacion`. `porEntidad` sigue devolviendo solo el contrato ACTIVO más reciente; trae los dos campos nuevos
+  (normalmente en null).
+- **Inactivar cierra las vigencias abiertas** (activas y sin `fechaFin`) con `fechaFin = fechaTerminacion`, en la misma
+  transacción. Es igual a como `POST /vgcn` cierra la anterior. No es lo mismo que anular (`DELETE /vgcn`, estado 0): la
+  vigencia queda activa y con su historia. El espejo de montos y porcentajes del contrato no se toca: queda el último valor
+  vigente. Un contrato inactivo no entra al esperado (`esperadoPorEntidad` y el lote por filial solo leen contratos
+  ACTIVOS) ni a `selectVigenteAlCortePorEntidad` después de `CNTRFCTR`.
+- **CNTR no tiene usuario ni fecha de modificación.** El `usuario` se valida (U-2), pero no se graba en ninguna columna: no
+  hubo DDL.
+- **La carga Petro no cambia.** D-022 crea su contrato con el DAO (`CargaArchivoPetroServiceImpl.crearContratoYAplicarReproceso`)
+  y solo cuando la entidad no tiene NINGÚN contrato. No pasa por `saveSingle` ni por el bloqueo nuevo.
+- **No se usa `DELETE /rest/cntr/{id}`** para dar de baja: borra el registro.
+
 ### 4.2 Estado de cuenta de aportes por devengo
 
 ```
