@@ -78,4 +78,22 @@ public interface VigenciaContratoDaoService extends EntityDao<VigenciaContrato> 
      */
     Set<Long> selectEntidadesConContratoActivoPorFilial(Long codigoFilial) throws Throwable;
 
+    /**
+     * Vigencias ANULADAS (VGCNIDST = 0) que quedaron con VGCNFCFN null: siguen ocupando el
+     * lugar de "abierta" en UK_VGCN_ABIERTA aunque selectAbierta no las vea.
+     *
+     * @param idContrato    : Código del contrato
+     * @param idTipoAporte  : Código del tipo de aporte
+     * @return               : Anuladas sin fecha fin (normalmente vacía)
+     * @throws Throwable    : Excepcion
+     */
+    List<VigenciaContrato> selectAnuladasAbiertas(Long idContrato, Long idTipoAporte) throws Throwable;
+
+    /**
+     * Envía a la base los cambios pendientes del contexto de persistencia. Hibernate ejecuta
+     * los INSERT antes que los UPDATE en el flush; quien cierra una vigencia y abre otra en la
+     * misma transacción debe llamarlo entre las dos para no chocar con UK_VGCN_ABIERTA.
+     */
+    void flush();
+
 }

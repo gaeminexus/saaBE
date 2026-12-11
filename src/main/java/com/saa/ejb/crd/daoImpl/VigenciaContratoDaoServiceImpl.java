@@ -79,6 +79,26 @@ public class VigenciaContratoDaoServiceImpl extends EntityDaoImpl<VigenciaContra
     }
 
     @Override
+    @SuppressWarnings("unchecked")
+    public List<VigenciaContrato> selectAnuladasAbiertas(Long idContrato, Long idTipoAporte) throws Throwable {
+        Query query = em.createQuery(
+            " select v from VigenciaContrato v " +
+            " where  v.contrato.codigo = :idContrato " +
+            "   and  v.tipoAporte.codigo = :idTipoAporte " +
+            "   and  v.fechaFin is null " +
+            "   and  v.idEstado = :anulado");
+        query.setParameter("idContrato", idContrato);
+        query.setParameter("idTipoAporte", idTipoAporte);
+        query.setParameter("anulado", Long.valueOf(Estado.INACTIVO));
+        return query.getResultList();
+    }
+
+    @Override
+    public void flush() {
+        em.flush();
+    }
+
+    @Override
     public VigenciaContrato selectVigenteEnFecha(Long idContrato, Long idTipoAporte, LocalDate fecha) throws Throwable {
         System.out.println("Ingresa al metodo selectVigenteEnFecha de VigenciaContrato con idContrato: " + idContrato
             + " - idTipoAporte: " + idTipoAporte + " - fecha: " + fecha);

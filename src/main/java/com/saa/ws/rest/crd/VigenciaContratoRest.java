@@ -107,6 +107,15 @@ public class VigenciaContratoRest {
             VigenciaDTO resultado = vigenciaContratoService.crear(solicitud);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
+            // Si de todos modos choca el indice de vigencia abierta, un mensaje claro en vez del ORA crudo.
+            for (Throwable c = e; c != null; c = (c.getCause() == c ? null : c.getCause())) {
+                if (c.getMessage() != null && c.getMessage().contains("UK_VGCN_ABIERTA")) {
+                    return Response.status(Response.Status.CONFLICT)
+                            .entity("El contrato ya tiene una vigencia abierta de este tipo de aporte. "
+                                + "Actualice la pantalla e intente de nuevo; si persiste, avise a soporte.")
+                            .type(MediaType.APPLICATION_JSON).build();
+                }
+            }
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("Error al crear vigencia: " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON).build();

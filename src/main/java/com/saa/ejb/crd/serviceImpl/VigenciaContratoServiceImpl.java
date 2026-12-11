@@ -169,6 +169,15 @@ public class VigenciaContratoServiceImpl implements VigenciaContratoService {
             abierta.setFechaFin(solicitud.getFechaInicio().minusDays(1));
             vigenciaContratoDaoService.save(abierta, abierta.getCodigo());
         }
+        // Anuladas que quedaron con fechaFin null (datos viejos, antes de que anular() la fijara):
+        // selectAbierta no las ve pero siguen ocupando UK_VGCN_ABIERTA. Se cierran en su propio inicio.
+        for (VigenciaContrato anulada : vigenciaContratoDaoService.selectAnuladasAbiertas(contrato.getCodigo(), tipoAporte.getCodigo())) {
+            anulada.setFechaFin(anulada.getFechaInicio());
+            vigenciaContratoDaoService.save(anulada, anulada.getCodigo());
+        }
+        // Hibernate ejecuta los INSERT antes que los UPDATE: sin este flush la nueva abierta entraria
+        // mientras la vieja aun tiene VGCNFCFN null (ORA-00001 UK_VGCN_ABIERTA).
+        vigenciaContratoDaoService.flush();
 
         VigenciaContrato nueva = new VigenciaContrato();
         nueva.setContrato(contrato);
@@ -195,14 +204,17 @@ public class VigenciaContratoServiceImpl implements VigenciaContratoService {
     public void anular(Long idVigencia, String usuario) throws Throwable {
         System.out.println("anular VigenciaContratoService - idVigencia: " + idVigencia + " - usuario: " + usuario);
         VigenciaContrato vigencia = vigenciaContratoDaoService.selectById(idVigencia, NombreEntidadesCredito.VIGENCIA_CONTRATO);
+        if (Long.valueOf(Estado.INACTIVO).equals(vigencia.getIdEstado())) {
+            throw new IncomeException("La vigencia ya esta anulada");
+        }
         if (vigencia.getFechaFin() != null) {
             throw new IncomeException("Solo se puede anular la vigencia abierta; esta vigencia ya"
                 + " esta cerrada (fechaFin=" + vigencia.getFechaFin() + ")");
         }
-        if (Long.valueOf(Estado.INACTIVO).equals(vigencia.getIdEstado())) {
-            throw new IncomeException("La vigencia ya esta anulada");
-        }
         vigencia.setIdEstado(Long.valueOf(Estado.INACTIVO));
+        // Una anulada con fechaFin null seguiria ocupando UK_VGCN_ABIERTA. Se cierra en su propio inicio
+        // (CK_VGCN_FECHAS: fin >= inicio); todo lector filtra VGCNIDST = 1, asi que no cuenta como vigente.
+        vigencia.setFechaFin(vigencia.getFechaInicio());
         vigenciaContratoDaoService.save(vigencia, vigencia.getCodigo());
         actualizarEspejo(vigencia.getContrato());
     }
