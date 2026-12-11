@@ -201,10 +201,9 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
         if (contrato == null) {
             throw new IncomeException(ERR_CONTRATO_NO_ENCONTRADO + ": no existe el contrato " + idContrato);
         }
-        if (contrato.getEstado() == null || contrato.getEstado() != EstadoContrato.ACTIVO
-                || contrato.getFechaTerminacion() != null) {
+        if (!esContratoVigente(contrato)) {
             throw new IncomeException(ERR_CONTRATO_NO_VIGENTE + ": el contrato " + idContrato
-                + " no está vigente (inactivo o terminado); solo se firma un contrato vigente");
+                + " no está vigente (inactivo o con fecha de terminación ya cumplida); solo se firma un contrato vigente");
         }
         // Un solo trámite vivo por contrato (además del índice único UX_FRCN_VIVO).
         List<FirmaContrato> vivos = firmaContratoDaoService.selectVivosByContrato(idContrato);
@@ -725,10 +724,9 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
         if (contrato == null) {
             throw new IncomeException(ERR_CONTRATO_NO_ENCONTRADO + ": no existe el contrato " + idContrato);
         }
-        if (contrato.getEstado() == null || contrato.getEstado() != EstadoContrato.ACTIVO
-                || contrato.getFechaTerminacion() != null) {
+        if (!esContratoVigente(contrato)) {
             throw new IncomeException(ERR_CONTRATO_NO_VIGENTE + ": el contrato " + idContrato
-                + " no está vigente (inactivo o terminado); solo se firma un contrato vigente");
+                + " no está vigente (inactivo o con fecha de terminación ya cumplida); solo se firma un contrato vigente");
         }
         // No se pisa un trámite: ni uno vivo (anúlelo antes, mismo criterio que el envío electrónico) ni uno ya firmado.
         for (FirmaContrato existente : firmaContratoDaoService.selectByContrato(idContrato)) {
@@ -929,5 +927,18 @@ public class FirmaContratoServiceImpl implements FirmaContratoService {
 
     private static boolean vacio(String s) {
         return s == null || s.trim().isEmpty();
+    }
+
+    /**
+     * Un contrato es firmable si está ACTIVO y, cuando tiene fecha de terminación, esa fecha todavía
+     * es posterior a hoy. Un contrato creado con «Fecha Fin» a futuro (p. ej. a 5 años) sí se firma;
+     * uno terminado hoy o antes, no. Única regla para el envío electrónico y la carga del firmado.
+     */
+    static boolean esContratoVigente(Contrato contrato) {
+        if (contrato == null || contrato.getEstado() == null || contrato.getEstado() != EstadoContrato.ACTIVO) {
+            return false;
+        }
+        return contrato.getFechaTerminacion() == null
+            || contrato.getFechaTerminacion().toLocalDate().isAfter(LocalDate.now());
     }
 }

@@ -133,7 +133,7 @@ Cuerpo `{ "exito": false, "mensaje": "CODIGO: texto", "error": "CODIGO" }`.
 | 409 | `POSICION_FIRMA_NO_ENCONTRADA` | no se pudo ubicar la firma en el PDF (el formato `RPRT_CNTR_ADHS` cambió) |
 | 400 | (sin código) | usuario faltante o inexistente |
 | 404 | `CONTRATO_NO_ENCONTRADO`, `TRAMITE_NO_ENCONTRADO` | |
-| 409 | `CONTRATO_NO_VIGENTE` | contrato inactivo o terminado |
+| 409 | `CONTRATO_NO_VIGENTE` | contrato inactivo, o con fecha de terminación igual o anterior a hoy (una fecha de terminación futura sí se puede firmar) |
 | 409 | `TRAMITE_VIVO_EXISTENTE` | ya hay un trámite en estado 1 o 2 |
 | 409 | `FIRMANTE_SIN_CONTACTO` | al partícipe le falta cédula, nombre, o correo/celular (el mensaje dice qué) |
 | 409 | `FORMATO_CONTRATO_PENDIENTE` | todavía no existe el reporte `RPRT_CNTR_ADHS` |
