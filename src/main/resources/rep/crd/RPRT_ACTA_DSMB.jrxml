@@ -39,7 +39,23 @@
 	<variable name="V_G_LIQ" calculation="Sum" class="java.lang.Double" resetType="Group" resetGroup="G_TIPO"><expression><![CDATA[($F{tachado} != null && $F{tachado}.booleanValue()) ? 0.0 : ($F{valorLiquidar} != null ? $F{valorLiquidar} : 0.0)]]></expression></variable>
 	<variable name="V_G_OTROS" calculation="Sum" class="java.lang.Double" resetType="Group" resetGroup="G_TIPO"><expression><![CDATA[($F{tachado} != null && $F{tachado}.booleanValue()) ? 0.0 : ($F{otrosDescuentos} != null ? $F{otrosDescuentos} : 0.0)]]></expression></variable>
 	<variable name="V_G_NETO" calculation="Sum" class="java.lang.Double" resetType="Group" resetGroup="G_TIPO"><expression><![CDATA[($F{tachado} != null && $F{tachado}.booleanValue()) ? 0.0 : ($F{neto} != null ? $F{neto} : 0.0)]]></expression></variable>
-	<group name="G_TIPO">
+	<!-- Total y firmas van en el PIE DE UN GRUPO que abarca todo el reporte, no en <summary>: el summary que no cabe pasa SOLO a
+	     una hoja nueva. preventOrphanFooter hace que, si el pie no cabe, Jasper se lleve con el las ultimas filas del detalle
+	     (y el subtotal de su tipo). No volver a ponerlos en <summary>. -->
+	<group name="G_ACTA" preventOrphanFooter="true">
+		<expression><![CDATA["ACTA"]]></expression>
+		<groupFooter><band height="100" splitType="Prevent">
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000052" style="Total" x="0" y="4" width="513" height="16" fontSize="8.0" hTextAlign="Right"><expression><![CDATA["TOTAL: " + ($P{TOTAL_PRESTAMOS} != null ? $P{TOTAL_PRESTAMOS} : 0L) + (($P{TOTAL_PRESTAMOS} != null && $P{TOTAL_PRESTAMOS}.longValue() == 1L) ? " préstamo" : " préstamos") + " - neto a desembolsar"]]></expression></element>
+		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000053" style="Total" x="513" y="4" width="54" height="16" fontSize="8.0" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right"><expression><![CDATA[$P{TOTAL_NETO}]]></expression></element>
+		<element kind="line" uuid="d5000000-0000-0000-0000-000000000100" x="40" y="70" width="200" height="0"><pen lineWidth="0.5"/></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000101" style="Texto" x="40" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Armó]]></text></element>
+		<element kind="line" uuid="d5000000-0000-0000-0000-000000000102" x="300" y="70" width="200" height="0"><pen lineWidth="0.5"/></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000103" style="Texto" x="300" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Aprobación Crédito]]></text></element>
+		<element kind="line" uuid="d5000000-0000-0000-0000-000000000104" x="560" y="70" width="200" height="0"><pen lineWidth="0.5"/></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000105" style="Texto" x="560" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Aprobación Gerencia]]></text></element>
+		</band></groupFooter>
+	</group>
+	<group name="G_TIPO" reprintHeaderOnEachPage="true">
 		<expression><![CDATA[$F{tipoPrestamo}]]></expression>
 		<groupHeader><band height="16" splitType="Prevent">
 			<element kind="textField" uuid="d5000000-0000-0000-0000-000000000001" style="GrupoCab" x="0" y="1" width="802" height="14"><expression><![CDATA["Tipo de préstamo: " + $F{tipoPrestamo}]]></expression><box leftPadding="4"/></element>
@@ -108,14 +124,4 @@
 		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000050" style="Texto" x="0" y="2" width="600" height="10" fontSize="6.0" blankWhenNull="true"><expression><![CDATA["Generado: " + $P{GENERADO}]]></expression></element>
 		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000051" style="Texto" x="602" y="2" width="200" height="10" fontSize="6.0" hTextAlign="Right"><expression><![CDATA["Página " + $V{PAGE_NUMBER}]]></expression></element>
 	</pageFooter>
-	<summary height="130" splitType="Prevent">
-		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000052" style="Total" x="0" y="4" width="513" height="16" fontSize="8.0" hTextAlign="Right"><expression><![CDATA["TOTAL: " + ($P{TOTAL_PRESTAMOS} != null ? $P{TOTAL_PRESTAMOS} : 0L) + (($P{TOTAL_PRESTAMOS} != null && $P{TOTAL_PRESTAMOS}.longValue() == 1L) ? " préstamo" : " préstamos") + " - neto a desembolsar"]]></expression></element>
-		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000053" style="Total" x="513" y="4" width="54" height="16" fontSize="8.0" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right"><expression><![CDATA[$P{TOTAL_NETO}]]></expression></element>
-		<element kind="line" uuid="d5000000-0000-0000-0000-000000000100" x="40" y="70" width="200" height="0"><pen lineWidth="0.5"/></element>
-		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000101" style="Texto" x="40" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Armó]]></text></element>
-		<element kind="line" uuid="d5000000-0000-0000-0000-000000000102" x="300" y="70" width="200" height="0"><pen lineWidth="0.5"/></element>
-		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000103" style="Texto" x="300" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Aprobación Crédito]]></text></element>
-		<element kind="line" uuid="d5000000-0000-0000-0000-000000000104" x="560" y="70" width="200" height="0"><pen lineWidth="0.5"/></element>
-		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000105" style="Texto" x="560" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Aprobación Gerencia]]></text></element>
-	</summary>
 </jasperReport>
