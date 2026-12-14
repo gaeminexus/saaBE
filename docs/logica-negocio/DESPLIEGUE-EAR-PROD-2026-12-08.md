@@ -445,3 +445,15 @@ Armado por omen-saa-2-arb a pedido del líder, después de integrar a main lo qu
 - **Scripts ANTES:** ninguno nuevo si prod-1210b ya está desplegado; si no, los de prod-1210b. Control 459.
 - **Vuelta atrás:** prod-1210d o prod-1210b.
 - **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (errata corregida en el jrxml, PrelacionCuotas nueva, clases de la consola, chunks del FE).
+
+# prod-1214 (2026-12-14, encima de prod-1210e)
+
+Armado por omen-saa-2-arb a pedido del líder, con los cambios de omen-saa-1 entrados a main desde prod-1210e.
+
+- `F:\ears\asoprep\prod-1214\SaaEAR.ear`, SHA-256 `90dec65b33be056c31bd3e3a1db5c43a7df2b54cb88bc2e2161e479ad6f21db8`.
+- Zip (EAR + LEEME + scripts 459/464/465/466/471/472/475/476/477/e2-146/e2-147) partido en `prod-1214\partes` (3 partes), SHA-256 del zip `10cd5433dfd554ec0a1d50790bcad5eafa25ead33d423e940a08f68005088c91`.
+- **De dónde sale:** saaBE `ff64339e`; saaFE `c69797c3` (sin cambios desde prod-1210d). El WAR del borde no cambia.
+- **Qué trae (omen-saa-1):** un solo contrato activo por partícipe, inactivar con fecha y motivo, consulta por id; vigencias sin choque con `UK_VGCN_ABIERTA`; firma de contratos con terminación futura; plazo vencido (fecha final, cuotas en mora, dividendo de la última cuota pagada); actas de comité y desembolso sin firmas huérfanas.
+- **Scripts:** sin DDL. 475/476/477 son correcciones de datos del 2026-12-11 que, según sus textos, ya se corrieron (control con el bloque 1). Si se salta desde prod-1210: los de prod-1210b. Control 459.
+- **Vuelta atrás:** prod-1210e.
+- **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (ContratoConVigenciasDTO, los tres `.jasper` cambiados, lo de prod-1210e).
