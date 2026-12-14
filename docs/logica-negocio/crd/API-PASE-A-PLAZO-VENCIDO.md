@@ -369,6 +369,19 @@ navegador bloquea decenas de descargas sueltas.
 
 **200:** `application/zip`, con `Content-Disposition: attachment; filename="PLAZO_VENCIDO_{yyyyMMdd_HHmm}.zip"`.
 
+## 8ter. Regularizada por pago y mínimo de cuotas (2026-12-14, DDL `sql/480`)
+
+- **Para declarar se exigen MÁS DE 6 cuotas en mora** a la fecha de corte (por fecha, sin anuladas). `POST /plvn/declarar`
+  responde **409 `CUOTAS_EN_MORA_INSUFICIENTES`** con la lista de préstamos y sus cuotas; en lote no se declara ninguno.
+  `GET /plvn/candidatos` los sigue listando, con `valido = false` y el motivo en `inconsistencias`.
+- **Estado 4 = REGULARIZADA POR PAGO.** La pone el sistema cuando un pago deja al préstamo con 6 o menos cuotas en mora
+  (también si la declaración estaba liquidada). Campos nuevos de la declaración: `fechaRegularizacion`,
+  `usuarioRegularizacion`, `idEventoRegularizacion` (o `idCargaRegularizacion` si fue una carga Petro) y
+  `estadoAntesRegularizacion`. `GET /plvn?estado=4` las filtra.
+- Una declaración en 4 no admite liquidar, vista previa de liquidación ni revertir (**409 `DECLARACION_REGULARIZADA`**).
+  Si se había liquidado, su documento de liquidación se puede seguir imprimiendo.
+- Anular la operación que la regularizó la devuelve a 1 o 2 y el préstamo a 8.
+
 ## 9. Consultas
 
 ### `GET /rest/plvn/listar?estado=&desde=&hasta=`

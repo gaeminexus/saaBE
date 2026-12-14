@@ -494,7 +494,7 @@ public class DeclaracionPlazoVencidoRest {
             parametros, java.util.Collections.singletonList(new java.util.HashMap<String, Object>()), formato);
     }
 
-    /** Estado 2 LIQUIDADA, o estado 3 REVERTIDA después de haber liquidado (PLVNFCLQ no nulo). */
+    /** Estado 2 LIQUIDADA, o 3 REVERTIDA / 4 REGULARIZADA después de haber liquidado (PLVNFCLQ no nulo). */
     private boolean tieneLiquidacion(DeclaracionPlazoVencido d) {
         if (d.getEstado() == null) {
             return false;
@@ -502,7 +502,8 @@ public class DeclaracionPlazoVencidoRest {
         if (d.getEstado() == DeclaracionPlazoVencido.ESTADO_LIQUIDADA) {
             return true;
         }
-        return d.getEstado() == DeclaracionPlazoVencido.ESTADO_REVERTIDA && d.getFechaCorteLiquidacion() != null;
+        return (d.getEstado() == DeclaracionPlazoVencido.ESTADO_REVERTIDA
+                || d.getEstado() == DeclaracionPlazoVencido.ESTADO_REGULARIZADA) && d.getFechaCorteLiquidacion() != null;
     }
 
     private String nombreArchivoMemorando(DeclaracionPlazoVencido d) {
@@ -640,6 +641,8 @@ public class DeclaracionPlazoVencidoRest {
         int status;
         if (DeclaracionPlazoVencidoService.ERR_MEMORANDO_DUPLICADO.equals(codigo)
                 || DeclaracionPlazoVencidoService.ERR_PRESTAMO_NO_EN_MORA.equals(codigo)
+                || DeclaracionPlazoVencidoService.ERR_CUOTAS_MORA_INSUFICIENTES.equals(codigo)
+                || DeclaracionPlazoVencidoService.ERR_DECLARACION_REGULARIZADA.equals(codigo)
                 || DeclaracionPlazoVencidoService.ERR_YA_LIQUIDADA.equals(codigo)
                 || DeclaracionPlazoVencidoService.ERR_DECLARACION_REVERTIDA.equals(codigo)
                 || DeclaracionPlazoVencidoService.ERR_PRESTAMO_NO_EN_PLAZO_VENCIDO.equals(codigo)

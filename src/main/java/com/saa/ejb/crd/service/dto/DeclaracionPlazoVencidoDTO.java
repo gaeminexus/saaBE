@@ -36,6 +36,23 @@ public class DeclaracionPlazoVencidoDTO {
     private LocalDateTime fechaReverso;
     private String motivoReverso;
 
+    // ============================================================
+    // Regularización por pago (estado 4)
+    // ============================================================
+    /** Fecha y hora en que el pago sacó al préstamo del plazo vencido. */
+    private LocalDateTime fechaRegularizacion;
+
+    private String usuarioRegularizacion;
+
+    /** Evento de préstamo que la regularizó. Nulo si fue una carga Petro o la corrección de datos. */
+    private Long idEventoRegularizacion;
+
+    /** Carga Petro que la regularizó, si fue una carga. */
+    private Long idCargaRegularizacion;
+
+    /** Estado de la declaración antes de regularizarse (1 o 2): al anular el pago vuelve a ese. */
+    private Long estadoAntesRegularizacion;
+
     public Long getIdDeclaracion() { return idDeclaracion; }
     public void setIdDeclaracion(Long idDeclaracion) { this.idDeclaracion = idDeclaracion; }
 
@@ -95,4 +112,19 @@ public class DeclaracionPlazoVencidoDTO {
 
     public String getMotivoReverso() { return motivoReverso; }
     public void setMotivoReverso(String motivoReverso) { this.motivoReverso = motivoReverso; }
+
+    public LocalDateTime getFechaRegularizacion() { return fechaRegularizacion; }
+    public void setFechaRegularizacion(LocalDateTime fechaRegularizacion) { this.fechaRegularizacion = fechaRegularizacion; }
+
+    public String getUsuarioRegularizacion() { return usuarioRegularizacion; }
+    public void setUsuarioRegularizacion(String usuarioRegularizacion) { this.usuarioRegularizacion = usuarioRegularizacion; }
+
+    public Long getIdEventoRegularizacion() { return idEventoRegularizacion; }
+    public void setIdEventoRegularizacion(Long idEventoRegularizacion) { this.idEventoRegularizacion = idEventoRegularizacion; }
+
+    public Long getIdCargaRegularizacion() { return idCargaRegularizacion; }
+    public void setIdCargaRegularizacion(Long idCargaRegularizacion) { this.idCargaRegularizacion = idCargaRegularizacion; }
+
+    public Long getEstadoAntesRegularizacion() { return estadoAntesRegularizacion; }
+    public void setEstadoAntesRegularizacion(Long estadoAntesRegularizacion) { this.estadoAntesRegularizacion = estadoAntesRegularizacion; }
 }

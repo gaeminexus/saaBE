@@ -35,6 +35,9 @@ public interface DeclaracionPlazoVencidoDaoService extends EntityDao<Declaracion
      */
     DeclaracionPlazoVencido selectVivaByPrestamo(Long idPrestamo) throws Throwable;
 
+    /** La declaración REGULARIZADA (4) por ese evento o, si el evento es nulo, por esa carga. Nulo si no hay. */
+    DeclaracionPlazoVencido selectRegularizadaPor(Long idPrestamo, Long idEvento, Long idCarga) throws Throwable;
+
     /**
      * Declaración con ese número de memorando, normalizado ({@code UPPER(TRIM(...))}), en TODA la
      * tabla — incluidas las REVERTIDAS: un documento ya emitido no se renumera (D16).

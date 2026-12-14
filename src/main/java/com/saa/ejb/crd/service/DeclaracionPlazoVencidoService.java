@@ -32,6 +32,8 @@ public interface DeclaracionPlazoVencidoService extends EntityService<Declaracio
     String ERR_MEMORANDO_DUPLICADO = "MEMORANDO_DUPLICADO";
     /** 409 - Al confirmar, el préstamo ya no está en 11 EN_MORA */
     String ERR_PRESTAMO_NO_EN_MORA = "PRESTAMO_NO_EN_MORA";
+    String ERR_CUOTAS_MORA_INSUFICIENTES = "CUOTAS_EN_MORA_INSUFICIENTES";
+    String ERR_DECLARACION_REGULARIZADA = "DECLARACION_REGULARIZADA";
     /** 422 - Alguna de las cinco invariantes del cuadro no se cumple */
     String ERR_CALCULO_NO_CUADRA = "CALCULO_NO_CUADRA";
     /** 404 - No existe la declaración */

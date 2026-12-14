@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import com.saa.ejb.crd.service.dto.ResultadoCalculoMora;
+import com.saa.ejb.crd.service.dto.ResultadoEstadoPorMora;
 import com.saa.model.crd.DetallePrestamo;
 import com.saa.model.crd.Prestamo;
 
@@ -116,23 +117,45 @@ public interface ProcesoMoraPrestamoService {
     ResultadoCalculoMora calcularMoraPrestamo(Long idPrestamo, LocalDate fechaCorte, String usuario) throws Throwable;
 
     /**
-     * Si el préstamo está EN_MORA(11) y HOY ya no tiene cuotas vencidas, lo regresa a
-     * VIGENTE(2). No hace nada si el préstamo no está en 11, si todavía tiene cuotas
-     * vencidas, o si está en un estado terminal (3, 4, 5): esos nunca se reabren
-     * automáticamente. Escribe únicamente en {@code PRSTIDST}, nunca en {@code ESPSCDGO}.
-     *
-     * <p>Es la misma lógica que ya corría dentro de {@link #calcularMoraPrestamo} (extraída
-     * el 2026-08-27, pedido 10 del plan de devengo de aportes) para que un préstamo no se
-     * quede en mora hasta el proceso de las 02:00 cuando el partícipe se pone al día con un
-     * cruce o un abono inmediato. "Cuota vencida" se decide con el mismo criterio del
-     * proceso diario ({@code DetallePrestamoDaoService.selectCuotasVencidasByPrestamo}, corte
-     * de HOY), no con uno nuevo.</p>
-     *
-     * @param idPrestamo Código del préstamo
-     * @return true si se regularizó (pasó de EN_MORA a VIGENTE); false si no había nada que hacer
-     * @throws Throwable Si ocurre un error
+     * Cuotas en mora de un préstamo a la fecha de referencia, contadas por fecha y sin anuladas
+     * (ver {@code ReglaEstadoPorMora}). En un fallecido con mora congelada se usa la fecha efectiva.
+     * Lanza si la consulta falla: nunca devuelve un «al día» falso.
      */
-    boolean regularizarPrestamoSiSinMora(Long idPrestamo) throws Throwable;
+    long contarCuotasEnMora(Prestamo prestamo, LocalDate referencia) throws Throwable;
+
+    /**
+     * ÚNICO recálculo de estado tras un pago, por cualquier canal. Solo mueve préstamos en 8 y 11:
+     * 0 cuotas en mora → 2; de 1 a 6 → 11; más de 6 → sin cambio. Si sale del 8 cierra la declaración de
+     * plazo vencido en estado 4 y restituye el seguro de las cuotas impagas con vencimiento futuro.
+     *
+     * @param idEvento evento del pago (nulo si es carga Petro o corrección): permite deshacerlo al anular.
+     * @param idCarga  carga Petro del pago, si lo es.
+     */
+    ResultadoEstadoPorMora recalcularEstadoPorMora(Long idPrestamo, Long idEvento, Long idCarga, String usuario)
+            throws Throwable;
+
+    /**
+     * Si el evento o la carga que se está anulando fue el que sacó al préstamo del plazo vencido, reabre la
+     * declaración en su estado anterior, deja el préstamo en 8 y vuelve a anular el seguro restituido.
+     *
+     * @return las cuotas cuyo seguro se volvió a anular, para que el llamador reconstruya sus saldos.
+     */
+    List<DetallePrestamo> deshacerRegularizacion(Long idPrestamo, Long idEvento, Long idCarga) throws Throwable;
+
+    /**
+     * Cierre de una anulación: con declaración viva vuelve a 8; si no, un préstamo en 2 u 11 se ajusta
+     * a sus cuotas vencidas. No toca estados terminales ni otros.
+     */
+    void ajustarEstadoTrasAnulacion(Long idPrestamo) throws Throwable;
+
+    /** Vista previa: préstamos en 8 y 11 cuyo estado no corresponde a sus cuotas en mora. No graba. */
+    List<ResultadoEstadoPorMora> listarEstadosPorCorregir() throws Throwable;
+
+    /**
+     * Aplica la regla a los préstamos indicados, cada uno en su propia transacción; el fallo de uno
+     * queda en su {@code error} y no detiene a los demás.
+     */
+    List<ResultadoEstadoPorMora> corregirEstados(List<Long> idsPrestamo, String usuario) throws Throwable;
 
     /**
      * Tasa diaria de mora del préstamo: {@code interesNominal / 100 / 360}, con el mismo

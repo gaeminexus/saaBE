@@ -422,6 +422,12 @@ public interface DetallePrestamoDaoService extends EntityDao<DetallePrestamo> {
 	List<DetallePrestamo> selectCuotasVencidasByPrestamo(Long codigoPrestamo, LocalDateTime fechaCorte) throws Throwable;
 
 	/**
+	 * Número de cuotas en mora: vencimiento anterior al corte y estado distinto de PAGADA, CANCELADA_ANTICIPADA
+	 * y ANULADA. A diferencia de {@link #selectCuotasVencidasByPrestamo} NO absorbe errores.
+	 */
+	long contarCuotasEnMora(Long codigoPrestamo, java.time.LocalDateTime fechaCorte) throws Throwable;
+
+	/**
 	 * Códigos de los préstamos marcados EN_MORA (idEstado = 11) que YA NO tienen ninguna cuota
 	 * vencida impaga a la fecha: el proceso diario los devuelve a VIGENTE (2).
 	 *

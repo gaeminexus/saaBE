@@ -1152,3 +1152,19 @@ No detectables antes (dependen del resultado de la cascada o de la distribución
 En la aplicación NORMAL de pagos, cada consulta JPQL hace auto-flush de todas las entidades administradas de la transacción (se cargan las cuotas de cada préstamo y quedan administradas): el costo por consulta crece linealmente con la carga. Con la propiedad **encendida**, al terminar cada partícipe de la fase de pagos, si el contexto pasa de `UMBRAL_CONTEXTO_REPROCESO` (2000) entidades se **vuelca** (flush) y se **desprenden** las clases de alto volumen y vida corta (`CLASES_DESPRENDIBLES_REPROCESO`: cuotas, pagos, préstamos, eventos, aportes, novedades, AVPC, historial de sueldo, contratos, vigencias, entidades y filas de partícipe) — el mismo mecanismo que el reproceso ya usa (`aliviarContextoReproceso`, REPROCESO-CARGA-PETRO.md §11). Sigue siendo UNA transacción: todo o nada. Apagada = igual que hoy. `config/cli/vaciar-contexto-petro-encender.cli` / `-apagar.cli`.
 
 Por qué es seguro (verificado leyendo el código): los campos del bean `@Stateful` guardan solo `String`, `Long`, `Double` y mapas/listas de esos (ninguna entidad); lo que cruza el borde de un partícipe a otro es `cargaArchivo`, `detallesCarga` y `productosCache` (clases que NO se desprenden) y la fila `participe`/`participesDetalle`, que solo se **lee** (en la fase 3 no se modifica: sus `set` están en las fases 1 y 2). La prueba `tools/pruebas/correr-pruebas-contextoparticipe.sh` falla si alguien agrega un campo con una entidad desprendible. **Límite:** no se midió contra la base; por eso va apagada para poder medir y apagar.
+
+## 12. Estado del préstamo según cuotas en mora (2026-12-14)
+
+La carga **no decide** el estado por su cuenta: lo hace `ProcesoMoraPrestamoService.recalcularEstadoPorMora`, el mismo
+método de todos los canales de pago (regla completa en `crd/ESPECIFICACION-SERVICIOS-PAGO-PRESTAMOS.md` §13).
+
+- **Aplicación (fase 3):** cada pago pasa por `MotorPagoPrestamoService.aplicarPago`, que llama al método con la carga
+  (`idCargaArchivo`). Un préstamo en 8 que queda con 6 o menos cuotas en mora sale del plazo vencido y su declaración
+  queda «regularizada por pago» con esa carga.
+- **`verificarYActualizarEstadoPrestamo` de la carga:** solo vuelve a evaluar préstamos en EN_MORA (11). No toca un 8,
+  porque también pasa por préstamos a los que no se les aplicó dinero.
+- **Reproceso (§7):** después de anular los pagos, si **esta** carga sacó a un préstamo del plazo vencido, la
+  declaración se reabre en su estado anterior, el préstamo vuelve a 8 y se vuelve a anular el seguro restituido; luego
+  la re-aplicación evalúa la regla otra vez. Los demás préstamos de la carga se ajustan a 2 u 11 según sus vencidas.
+- **Vía alterna `ProcesoCargaPetroServiceImpl`:** usa el mismo método (antes ponía 2 u 11 por el estado de las cuotas,
+  y habría sacado un préstamo del 8 sin cerrar su declaración).

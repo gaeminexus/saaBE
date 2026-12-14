@@ -1365,3 +1365,50 @@ Ambigüedades de §7.3 paso 6 resueltas y los criterios adoptados:
 
 `docs/logica-negocio/crd/GUIA-FRONTEND-SERVICIOS-PAGO-PRESTAMOS.md` documenta los 8 endpoints
 nuevos con sus request/response, códigos de error y flujos de pantalla recomendados.
+
+## 13. Estado del préstamo según cuotas en mora (2026-12-14)
+
+**Cuota en mora:** vencimiento anterior a hoy y estado distinto de PAGADA (4), CANCELADA_ANTICIPADA (7) y ANULADA (9).
+Las parciales cuentan. En un fallecido con mora congelada se cuenta a la fecha efectiva.
+
+**Al pagar, por cualquier canal**, un préstamo en EN_MORA (11) o DE_PLAZO_VENCIDO (8):
+
+| Cuotas en mora | Estado |
+|---|---|
+| 0 | VIGENTE (2) |
+| 1 a 6 | EN_MORA (11) |
+| más de 6 | sin cambio (8 sigue 8, 11 sigue 11) |
+
+Un 11 con más de 6 **no** pasa solo a 8: la declaración es un trámite con memorando.
+
+**Un solo método:** `ProcesoMoraPrestamoService.recalcularEstadoPorMora(idPrestamo, idEvento, idCarga, usuario)`. Lo
+llaman el motor de pagos (pago de cuotas, múltiples, con aportes, cobros, Petro, descuento indebido), el abono a
+capital y la vía alterna de Petro. La regla pura está en `ReglaEstadoPorMora`. El conteo lanza si la consulta falla.
+El proceso nocturno de mora no cambia.
+
+**Salida del plazo vencido:** la declaración pasa a estado 4 «regularizada por pago» (fecha, usuario, evento o carga,
+estado anterior) y el desgravamen e incendio anulados al declarar se restituyen **solo** en las cuotas impagas con
+vencimiento futuro. No genera asiento (la declaración tampoco lo generó).
+
+**Anulación:** si se anula el evento que regularizó, la declaración vuelve a su estado anterior (1 o 2), el préstamo a 8
+y el seguro se vuelve a anular. Cualquier anulación termina ajustando el estado: con declaración viva, 8; si no, 11 o 2
+según sus vencidas.
+
+**Corrección de datos:** `POST /rest/prst/corregirEstadosPorMora`.
+
+- `{"confirmar": false}` → lista de préstamos en 8 y 11 cuyo estado no corresponde (no graba).
+- `{"confirmar": true, "idPrestamos": [..], "usuario": ".."}` → aplica la regla a esos, cada uno en su transacción; el
+  fallo de uno queda en su campo `error`.
+
+**Límites conocidos:**
+
+- Si la tabla se re-amortizó después de declarar (abono a capital), las cuotas del detalle de la declaración ya no
+  existen: el seguro no se restituye en ellas y el resultado las cuenta en `cuotasNoEncontradas`.
+- La re-imputación retroactiva automática (`saa.cartera.reimputarEnOrden`, apagada) no vuelve a evaluar la regla.
+- La reapertura de vigente al corte (`ReaperturaVigenteAlCorte`) sigue poniendo VIGENTE sin mirar esta regla.
+
+**Cartera:** al salir del 8 deja de condonarse el interés de cuotas posteriores al corte de la declaración. El ⑦ del
+siguiente cierre provisiona el interés pendiente de **todas** las cuotas vencidas e impagas (incluidas las de meses ya
+cerrados); el ④ solo devenga el rango del mes. El cobro reversa provisión solo hasta el saldo provisionado de cada cuota.
+
+**Pruebas:** `sh tools/pruebas/correr-pruebas-estadopormora.sh`.

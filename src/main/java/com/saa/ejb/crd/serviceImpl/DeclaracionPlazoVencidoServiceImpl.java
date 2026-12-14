@@ -20,6 +20,7 @@ import com.saa.ejb.crd.dao.PagoPrestamoDaoService;
 import com.saa.ejb.crd.dao.PrestamoDaoService;
 import com.saa.ejb.crd.service.DeclaracionPlazoVencidoService;
 import com.saa.ejb.crd.service.ProcesoMoraPrestamoService;
+import com.saa.ejb.crd.service.ReglaEstadoPorMora;
 import com.saa.ejb.crd.service.dto.CandidatoPlazoVencido;
 import com.saa.ejb.crd.service.dto.ComponenteCuadroPlazoVencido;
 import com.saa.ejb.crd.service.dto.DeclaracionPlazoVencidoDTO;
@@ -164,8 +165,14 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
         List<CandidatoPlazoVencido> candidatos = new ArrayList<>();
         for (Prestamo prestamo : prestamos) {
             List<DetallePrestamo> universo = universoCuotas(cuotasPorPrestamo.get(prestamo.getCodigo()));
-            candidatos.add(construirCuadro(prestamo, universo, pagosPorCuota,
-                maxFechaPagoPorPrestamo.get(prestamo.getCodigo()), fechaCorte));
+            CandidatoPlazoVencido cuadro = construirCuadro(prestamo, universo, pagosPorCuota,
+                maxFechaPagoPorPrestamo.get(prestamo.getCodigo()), fechaCorte);
+            long enMora = procesoMoraPrestamoService.contarCuotasEnMora(prestamo, fechaCorte);
+            if (!ReglaEstadoPorMora.puedeDeclararPlazoVencido(enMora)) {
+                cuadro.setValido(false);
+                cuadro.getInconsistencias().add(textoCuotasInsuficientes(enMora));
+            }
+            candidatos.add(cuadro);
         }
         System.out.println("  Candidatos calculados: " + candidatos.size());
         return candidatos;
@@ -256,6 +263,20 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
         }
         if (noEnMora.length() > 0) {
             throw new IncomeException(ERR_PRESTAMO_NO_EN_MORA + ": " + noEnMora);
+        }
+
+        // 4b. Más de 6 cuotas en mora a la fecha de corte, por fecha y sin anuladas (lote: todo o nada)
+        StringBuilder insuficientes = new StringBuilder();
+        for (Prestamo prestamo : prestamosPorId.values()) {
+            long enMora = procesoMoraPrestamoService.contarCuotasEnMora(prestamo, solicitud.getFechaCorte());
+            if (!ReglaEstadoPorMora.puedeDeclararPlazoVencido(enMora)) {
+                insuficientes.append(insuficientes.length() > 0 ? ", " : "")
+                    .append("préstamo ").append(prestamo.getCodigo()).append(" (").append(enMora).append(")");
+            }
+        }
+        if (insuficientes.length() > 0) {
+            throw new IncomeException(ERR_CUOTAS_MORA_INSUFICIENTES + ": para declarar plazo vencido se exigen más de "
+                + ReglaEstadoPorMora.MAXIMO_CUOTAS_EN_MORA + " cuotas en mora. No las tienen: " + insuficientes);
         }
 
         // 5. Recalcular el cuadro de cada préstamo y validar las cinco invariantes
@@ -506,6 +527,7 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
     public LiquidacionPlazoVencido vistaPreviaLiquidacion(Long idDeclaracion, LocalDate fechaCorte) throws Throwable {
         System.out.println("vistaPreviaLiquidacion - DeclaracionPlazoVencido - idDeclaracion: " + idDeclaracion + " - fechaCorte: " + fechaCorte);
         DeclaracionPlazoVencido declaracion = buscarDeclaracion(idDeclaracion);
+        validarNoRegularizada(declaracion);
         if (declaracion.getEstado() != null && declaracion.getEstado() == DeclaracionPlazoVencido.ESTADO_REVERTIDA) {
             throw new IncomeException(ERR_DECLARACION_REVERTIDA + ": la declaración " + idDeclaracion + " está revertida");
         }
@@ -664,6 +686,7 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
         System.out.println("revertir - DeclaracionPlazoVencido - idDeclaracion: " + idDeclaracion);
 
         DeclaracionPlazoVencido declaracion = buscarDeclaracion(idDeclaracion);
+        validarNoRegularizada(declaracion);
         if (declaracion.getEstado() != null && declaracion.getEstado() == DeclaracionPlazoVencido.ESTADO_REVERTIDA) {
             throw new IncomeException(ERR_DECLARACION_REVERTIDA + ": la declaración " + idDeclaracion + " ya está revertida");
         }
@@ -1230,6 +1253,19 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
         return PREFIJO_MEMORANDO + String.format("%03d", numero) + "-" + LocalDate.now().getYear();
     }
 
+    private String textoCuotasInsuficientes(long enMora) {
+        return "tiene " + enMora + " cuota(s) en mora; para declarar plazo vencido se exigen más de "
+            + ReglaEstadoPorMora.MAXIMO_CUOTAS_EN_MORA;
+    }
+
+    /** Una declaración regularizada por pago (4) ya no admite liquidación, vista previa ni reverso. */
+    private void validarNoRegularizada(DeclaracionPlazoVencido declaracion) {
+        if (declaracion.getEstado() != null && declaracion.getEstado() == DeclaracionPlazoVencido.ESTADO_REGULARIZADA) {
+            throw new IncomeException(ERR_DECLARACION_REGULARIZADA + ": la declaración " + declaracion.getCodigo()
+                + " fue regularizada por pago");
+        }
+    }
+
     private DeclaracionPlazoVencido buscarDeclaracion(Long idDeclaracion) throws Throwable {
         try {
             return declaracionDaoService.selectById(idDeclaracion, NombreEntidadesCredito.DECLARACION_PLAZO_VENCIDO);
@@ -1239,6 +1275,7 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
     }
 
     private void validarNoLiquidadaNiRevertidaParaLiquidar(DeclaracionPlazoVencido declaracion) {
+        validarNoRegularizada(declaracion);
         if (declaracion.getEstado() == null) {
             return;
         }
@@ -1271,6 +1308,11 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
         dto.setUsuarioReverso(d.getUsuarioReverso());
         dto.setFechaReverso(d.getFechaReverso());
         dto.setMotivoReverso(d.getMotivoReverso());
+        dto.setFechaRegularizacion(d.getFechaRegularizacion());
+        dto.setUsuarioRegularizacion(d.getUsuarioRegularizacion());
+        dto.setIdEventoRegularizacion(d.getIdEventoRegularizacion());
+        dto.setIdCargaRegularizacion(d.getIdCargaRegularizacion());
+        dto.setEstadoAntesRegularizacion(d.getEstadoAntesRegularizacion());
 
         CandidatoPlazoVencido cuadro = new CandidatoPlazoVencido();
         cuadro.setIdPrestamo(dto.getIdPrestamo());

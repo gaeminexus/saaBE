@@ -1,5 +1,6 @@
 package com.saa.ejb.crd.serviceImpl;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,9 @@ public class ProcesoCargaPetroServiceImpl implements ProcesoCargaPetroService {
     /** U-2: todo proceso que graba valida el usuario PRIMERO. */
     @jakarta.ejb.EJB
     private com.saa.basico.ejb.UsuarioValidacionService usuarioValidacionService;
+
+    @EJB
+    private com.saa.ejb.crd.service.ProcesoMoraPrestamoService procesoMoraPrestamoService;
 
     @EJB
     private CargaArchivoService cargaArchivoService;
@@ -410,7 +414,7 @@ public class ProcesoCargaPetroServiceImpl implements ProcesoCargaPetroService {
         procesamiento.setSaldoInteresPendiente(cuota.getSaldoInteres());
         
         // 8. Actualizar el préstamo
-        actualizarPrestamo(prestamo);
+        actualizarPrestamo(prestamo, cargaArchivo, usuario, totalDescontado > 0);
         
         // 9. Marcar como procesado OK
         procesamiento.setProcesado(1);
@@ -539,7 +543,8 @@ public class ProcesoCargaPetroServiceImpl implements ProcesoCargaPetroService {
     /**
      * Actualiza los totales y estado del préstamo
      */
-    private void actualizarPrestamo(Prestamo prestamo) throws Throwable {
+    private void actualizarPrestamo(Prestamo prestamo, CargaArchivo cargaArchivo, String usuario, boolean huboPago)
+            throws Throwable {
         // Obtener todas las cuotas del préstamo
         List<DatosBusqueda> criterios = new ArrayList<>();
         DatosBusqueda criterio = new DatosBusqueda();
@@ -554,7 +559,6 @@ public class ProcesoCargaPetroServiceImpl implements ProcesoCargaPetroService {
         
         // Calcular saldo total y verificar estados
         double saldoTotal = 0.0;
-        boolean tieneMora = false;
         boolean todasPagadas = true;
         
         for (DetallePrestamo cuota : todasLasCuotas) {
@@ -564,9 +568,6 @@ public class ProcesoCargaPetroServiceImpl implements ProcesoCargaPetroService {
                 todasPagadas = false;
                 saldoTotal += nullSafe(cuota.getSaldoCapital());
                 
-                if (cuota.getEstado() != null && cuota.getEstado() == EstadoCuotaPrestamo.EN_MORA) {
-                    tieneMora = true;
-                }
             }
         }
         
@@ -583,32 +584,34 @@ public class ProcesoCargaPetroServiceImpl implements ProcesoCargaPetroService {
         // criterio viejo inspira MÁS confianza que uno obviamente congelado, así que es peor, no
         // mejor. Si hace falta el saldo total de un préstamo, reconstruirlo, no leer PRSTSLTT.
 
-        // Determinar nuevo estado del préstamo.
-        // El estado se escribe en idEstado (PRSTIDST): es el campo con el
-        // código alterno del rubro y el único que consultan las queries del
-        // módulo y los reportes. ESPSCDGO es FK al catálogo CRD.ESPS y no
-        // admite códigos de rubro.
-        // Un préstamo ya liquidado no vuelve a cambiar de estado. Mismo criterio
-        // que CargaArchivoPetroServiceImpl.verificarYActualizarEstadoPrestamo.
+        // Estado del préstamo (idEstado, PRSTIDST). El de mora sale del método común
+        // (ProcesoMoraPrestamoService): 8 y 11 según cuotas en mora, con su plazo vencido. Un préstamo ya
+        // liquidado o sin desembolsar no cambia de estado.
+        prestamoDaoService.save(prestamo, prestamo.getCodigo());
         Long estadoActual = prestamo.getIdEstado();
         boolean estadoTerminal = estadoActual != null && (
             estadoActual == EstadoPrestamo.CANCELADO ||
             estadoActual == EstadoPrestamo.CANCELADO_ANTICIPADO ||
             estadoActual == EstadoPrestamo.CANCELADO_POR_NOVACION
-            // Sin desembolsar (1, 6, 7, 14): no es un préstamo vivo; la carga no lo reescribe a 2/11.
+            // Sin desembolsar (1, 6, 7, 14): no es un préstamo vivo.
             || EstadoPrestamo.esNoDesembolsado(estadoActual));
-
         if (estadoTerminal) {
             System.out.println("Préstamo en estado terminal (" + estadoActual + ") - No se modifica el estado");
-        } else if (todasPagadas && saldoTotal == 0) {
+            return;
+        }
+
+        // Sin descuento no se saca del plazo vencido a nadie.
+        if (huboPago || (estadoActual != null && estadoActual == EstadoPrestamo.EN_MORA)) {
+            procesoMoraPrestamoService.recalcularEstadoPorMora(prestamo.getCodigo(), null,
+                cargaArchivo.getCodigo(), usuario);
+        }
+        if (todasPagadas && saldoTotal == 0) {
             prestamo.setIdEstado(Long.valueOf(EstadoPrestamo.CANCELADO));
             System.out.println("Préstamo CANCELADO (todas las cuotas pagadas)");
-        } else if (tieneMora) {
+        } else if (prestamo.getIdEstado() != null && prestamo.getIdEstado() == EstadoPrestamo.VIGENTE
+                && procesoMoraPrestamoService.contarCuotasEnMora(prestamo, LocalDate.now()) > 0) {
             prestamo.setIdEstado(Long.valueOf(EstadoPrestamo.EN_MORA));
             System.out.println("Préstamo EN MORA");
-        } else {
-            prestamo.setIdEstado(Long.valueOf(EstadoPrestamo.VIGENTE));
-            System.out.println("Préstamo VIGENTE");
         }
         
         // Guardar préstamo

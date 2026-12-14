@@ -14,6 +14,13 @@ import com.saa.ejb.crd.dao.PrestamoDaoService;
 import com.saa.ejb.crd.service.DetallePrestamoService;
 import com.saa.ejb.crd.service.ProcesoMoraPrestamoService;
 import com.saa.ejb.crd.service.dto.ResultadoCalculoMora;
+import com.saa.ejb.crd.service.dto.ResultadoEstadoPorMora;
+import com.saa.ejb.crd.service.ReglaEstadoPorMora;
+import com.saa.ejb.crd.dao.DeclaracionPlazoVencidoDaoService;
+import com.saa.ejb.crd.dao.DetallePlazoVencidoDaoService;
+import com.saa.model.crd.DeclaracionPlazoVencido;
+import com.saa.model.crd.DetallePlazoVencido;
+import com.saa.model.crd.NombreEntidadesCredito;
 import com.saa.model.crd.DetallePrestamo;
 import com.saa.model.crd.PagoPrestamo;
 import com.saa.model.crd.Prestamo;
@@ -55,6 +62,12 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
 
     @EJB
     private PrestamoDaoService prestamoDaoService;
+
+    @EJB
+    private DeclaracionPlazoVencidoDaoService declaracionPlazoVencidoDaoService;
+
+    @EJB
+    private DetallePlazoVencidoDaoService detallePlazoVencidoDaoService;
 
     @EJB
     private com.saa.ejb.crd.dao.PagoPrestamoDaoService pagoPrestamoDaoService;
@@ -414,20 +427,235 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
     }
 
     @Override
-    public boolean regularizarPrestamoSiSinMora(Long idPrestamo) throws Throwable {
-        if (idPrestamo == null) {
-            return false;
+    public long contarCuotasEnMora(Prestamo prestamo, LocalDate referencia) throws Throwable {
+        LocalDate fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectivaPrestamo(
+            referencia, prestamo.getFechaCongelamiento(), prestamo.getFechaReanudacion());
+        return detallePrestamoDaoService.contarCuotasEnMora(prestamo.getCodigo(), corteDelDia(fecha));
+    }
+
+    @Override
+    public ResultadoEstadoPorMora recalcularEstadoPorMora(Long idPrestamo, Long idEvento, Long idCarga, String usuario)
+            throws Throwable {
+        System.out.println("recalcularEstadoPorMora - Préstamo: " + idPrestamo + " - evento: " + idEvento
+            + " - carga: " + idCarga);
+        Prestamo prestamo = idPrestamo != null ? prestamoDaoService.find(new Prestamo(), idPrestamo) : null;
+        if (prestamo == null) {
+            return null;
+        }
+        ResultadoEstadoPorMora resultado = evaluarEstadoPorMora(prestamo);
+        if (resultado.getEstadoNuevo().equals(resultado.getEstadoActual())) {
+            return resultado;
+        }
+        if (resultado.getEstadoActual() == EstadoPrestamo.DE_PLAZO_VENCIDO) {
+            regularizarDeclaracion(resultado, idEvento, idCarga, usuario);
+        }
+        prestamo.setIdEstado(resultado.getEstadoNuevo());
+        prestamo.setFechaModificacion(LocalDateTime.now());
+        prestamoDaoService.save(prestamo, prestamo.getCodigo());
+        System.out.println("      Préstamo " + idPrestamo + ": " + resultado.getEstadoActual() + " → "
+            + resultado.getEstadoNuevo() + " (" + resultado.getCuotasEnMora() + " cuota(s) en mora)");
+        return resultado;
+    }
+
+    /** Solo lectura. Para un préstamo en otro estado que 8 u 11 no cuenta cuotas: el nuevo es el actual. */
+    private ResultadoEstadoPorMora evaluarEstadoPorMora(Prestamo prestamo) throws Throwable {
+        ResultadoEstadoPorMora resultado = new ResultadoEstadoPorMora();
+        resultado.setIdPrestamo(prestamo.getCodigo());
+        Long actual = prestamo.getIdEstado() != null ? prestamo.getIdEstado() : Long.valueOf(0L);
+        resultado.setEstadoActual(actual);
+        resultado.setEstadoNuevo(actual);
+        if (actual != EstadoPrestamo.EN_MORA && actual != EstadoPrestamo.DE_PLAZO_VENCIDO) {
+            return resultado;
+        }
+        long enMora = contarCuotasEnMora(prestamo, LocalDate.now());
+        resultado.setCuotasEnMora(enMora);
+        resultado.setEstadoNuevo(ReglaEstadoPorMora.estadoTrasPago(actual, enMora));
+        if (actual == EstadoPrestamo.DE_PLAZO_VENCIDO) {
+            DeclaracionPlazoVencido viva = declaracionPlazoVencidoDaoService.selectVivaByPrestamo(prestamo.getCodigo());
+            if (viva != null) {
+                resultado.setIdDeclaracion(viva.getCodigo());
+                resultado.setEstadoDeclaracion(viva.getEstado());
+            }
+        }
+        return resultado;
+    }
+
+    /**
+     * Cierra la declaración viva en estado 4 y restituye el seguro anulado SOLO en las cuotas impagas con
+     * vencimiento futuro. No usa {@code revertir}: aquel exige mes abierto y deja siempre el préstamo en 11.
+     */
+    private void regularizarDeclaracion(ResultadoEstadoPorMora resultado, Long idEvento, Long idCarga, String usuario)
+            throws Throwable {
+        if (resultado.getIdDeclaracion() == null) {
+            return;
+        }
+        DeclaracionPlazoVencido declaracion = declaracionPlazoVencidoDaoService.selectById(
+            resultado.getIdDeclaracion(), NombreEntidadesCredito.DECLARACION_PLAZO_VENCIDO);
+        LocalDate hoy = LocalDate.now();
+        int restituidas = 0;
+        int noEncontradas = 0;
+        for (DetallePlazoVencido dplv : detallePlazoVencidoDaoService.selectByDeclaracion(declaracion.getCodigo())) {
+            if (dplv.getFechaRestitucion() != null) {
+                continue;
+            }
+            DetallePrestamo cuota = dplv.getIdCuota() != null
+                ? detallePrestamoDaoService.find(new DetallePrestamo(), dplv.getIdCuota()) : null;
+            if (cuota == null) {
+                noEncontradas++;
+                continue;
+            }
+            LocalDate vencimiento = cuota.getFechaVencimiento() != null ? cuota.getFechaVencimiento().toLocalDate() : null;
+            if (!ReglaEstadoPorMora.restituyeSeguro(vencimiento, hoy, cuota.getEstado())) {
+                continue;
+            }
+            // Solo sube hasta el original: si después de declarar se le sumó una prima, no se la quita.
+            double desgravamen = Math.max(nvl(cuota.getDesgravamen()), nvl(dplv.getDesgravamenOriginal()));
+            double incendio = Math.max(nvl(cuota.getValorSeguroIncendio()), nvl(dplv.getValorSeguroIncendioOriginal()));
+            aplicarSeguro(cuota, desgravamen, incendio);
+            dplv.setFechaRestitucion(LocalDateTime.now());
+            detallePlazoVencidoDaoService.save(dplv, dplv.getCodigo());
+            restituidas++;
+        }
+        declaracion.setEstadoAntesRegularizacion(declaracion.getEstado());
+        declaracion.setEstado(DeclaracionPlazoVencido.ESTADO_REGULARIZADA);
+        declaracion.setFechaRegularizacion(LocalDateTime.now());
+        declaracion.setUsuarioRegularizacion(usuario);
+        declaracion.setIdEventoRegularizacion(idEvento);
+        declaracion.setIdCargaRegularizacion(idCarga);
+        declaracionPlazoVencidoDaoService.save(declaracion, declaracion.getCodigo());
+        resultado.setCuotasConSeguroRestituido(restituidas);
+        resultado.setCuotasNoEncontradas(noEncontradas);
+        System.out.println("      Declaración " + declaracion.getCodigo() + " regularizada por pago - seguro restituido en "
+            + restituidas + " cuota(s), no encontradas: " + noEncontradas);
+    }
+
+    /** Cambia desgravamen e incendio de la cuota y corre total y totalConSeguro por la diferencia. */
+    private void aplicarSeguro(DetallePrestamo cuota, double desgravamen, double incendio) throws Throwable {
+        double delta = redondear((desgravamen - nvl(cuota.getDesgravamen()))
+            + (incendio - nvl(cuota.getValorSeguroIncendio())));
+        cuota.setDesgravamen(desgravamen);
+        cuota.setValorSeguroIncendio(incendio);
+        cuota.setTotal(redondear(nvl(cuota.getTotal()) + delta));
+        cuota.setTotalConSeguro(redondear(nvl(cuota.getTotalConSeguro()) + delta));
+        detallePrestamoDaoService.save(cuota, cuota.getCodigo());
+    }
+
+    @Override
+    public List<DetallePrestamo> deshacerRegularizacion(Long idPrestamo, Long idEvento, Long idCarga) throws Throwable {
+        List<DetallePrestamo> anuladas = new ArrayList<>();
+        DeclaracionPlazoVencido declaracion =
+            declaracionPlazoVencidoDaoService.selectRegularizadaPor(idPrestamo, idEvento, idCarga);
+        // Si después se volvió a declarar, manda la declaración nueva: la vieja queda como regularizada.
+        if (declaracion == null || declaracionPlazoVencidoDaoService.selectVivaByPrestamo(idPrestamo) != null) {
+            return anuladas;
         }
         Prestamo prestamo = prestamoDaoService.find(new Prestamo(), idPrestamo);
-        if (prestamo == null || esEstadoTerminalPrestamo(prestamo.getIdEstado())
-                || prestamo.getIdEstado() == null
-                || prestamo.getIdEstado() != EstadoPrestamo.EN_MORA) {
-            return false;
+        if (prestamo == null) {
+            return anuladas;
         }
-        List<DetallePrestamo> vencidas = detallePrestamoDaoService.selectCuotasVencidasByPrestamo(
-            idPrestamo, corteDelDia(LocalDate.now()));
-        boolean tieneVencidas = vencidas != null && !vencidas.isEmpty();
-        return regularizarSiSinCuotasVencidas(prestamo, tieneVencidas);
+        for (DetallePlazoVencido dplv : detallePlazoVencidoDaoService.selectByDeclaracion(declaracion.getCodigo())) {
+            if (dplv.getFechaRestitucion() == null) {
+                continue;
+            }
+            DetallePrestamo cuota = dplv.getIdCuota() != null
+                ? detallePrestamoDaoService.find(new DetallePrestamo(), dplv.getIdCuota()) : null;
+            if (cuota != null) {
+                // Igual que al declarar: no se baja por debajo de lo que la cuota todavía tiene pagado.
+                double desgravamenPagado = 0.0;
+                double incendioPagado = 0.0;
+                List<PagoPrestamo> pagos = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
+                if (pagos != null) {
+                    for (PagoPrestamo pago : pagos) {
+                        desgravamenPagado += nvl(pago.getDesgravamen());
+                        incendioPagado += nvl(pago.getValorSeguroIncendio());
+                    }
+                }
+                aplicarSeguro(cuota, Math.min(nvl(cuota.getDesgravamen()), redondear(desgravamenPagado)),
+                    Math.min(nvl(cuota.getValorSeguroIncendio()), redondear(incendioPagado)));
+                anuladas.add(cuota);
+            }
+            dplv.setFechaRestitucion(null);
+            detallePlazoVencidoDaoService.save(dplv, dplv.getCodigo());
+        }
+        Long anterior = declaracion.getEstadoAntesRegularizacion();
+        declaracion.setEstado(anterior != null ? anterior : DeclaracionPlazoVencido.ESTADO_DECLARADA);
+        declaracion.setEstadoAntesRegularizacion(null);
+        declaracion.setFechaRegularizacion(null);
+        declaracion.setUsuarioRegularizacion(null);
+        declaracion.setIdEventoRegularizacion(null);
+        declaracion.setIdCargaRegularizacion(null);
+        declaracionPlazoVencidoDaoService.save(declaracion, declaracion.getCodigo());
+        if (!esEstadoTerminalPrestamo(prestamo.getIdEstado())) {
+            prestamo.setIdEstado(Long.valueOf(EstadoPrestamo.DE_PLAZO_VENCIDO));
+            prestamo.setFechaModificacion(LocalDateTime.now());
+            prestamoDaoService.save(prestamo, prestamo.getCodigo());
+        }
+        System.out.println("      Préstamo " + idPrestamo + ": declaración " + declaracion.getCodigo()
+            + " reabierta por anulación - cuotas sin seguro otra vez: " + anuladas.size());
+        return anuladas;
+    }
+
+    @Override
+    public void ajustarEstadoTrasAnulacion(Long idPrestamo) throws Throwable {
+        Prestamo prestamo = prestamoDaoService.find(new Prestamo(), idPrestamo);
+        if (prestamo == null || prestamo.getIdEstado() == null) {
+            return;
+        }
+        long actual = prestamo.getIdEstado();
+        if (actual != EstadoPrestamo.VIGENTE && actual != EstadoPrestamo.EN_MORA
+                && actual != EstadoPrestamo.DE_PLAZO_VENCIDO) {
+            return;
+        }
+        long nuevo = ReglaEstadoPorMora.estadoTrasAnulacion(actual, contarCuotasEnMora(prestamo, LocalDate.now()),
+            declaracionPlazoVencidoDaoService.selectVivaByPrestamo(idPrestamo) != null);
+        if (nuevo != actual) {
+            prestamo.setIdEstado(nuevo);
+            prestamo.setFechaModificacion(LocalDateTime.now());
+            prestamoDaoService.save(prestamo, prestamo.getCodigo());
+            System.out.println("      Préstamo " + idPrestamo + " tras la anulación: " + actual + " → " + nuevo);
+        }
+    }
+
+    @Override
+    public List<ResultadoEstadoPorMora> listarEstadosPorCorregir() throws Throwable {
+        System.out.println("listarEstadosPorCorregir");
+        List<ResultadoEstadoPorMora> porCorregir = new ArrayList<>();
+        for (int estado : new int[] { EstadoPrestamo.DE_PLAZO_VENCIDO, EstadoPrestamo.EN_MORA }) {
+            List<Prestamo> prestamos = prestamoDaoService.selectByEstado((long) estado);
+            if (prestamos == null) {
+                continue;
+            }
+            for (Prestamo prestamo : prestamos) {
+                ResultadoEstadoPorMora r = evaluarEstadoPorMora(prestamo);
+                if (!r.getEstadoNuevo().equals(r.getEstadoActual())) {
+                    porCorregir.add(r);
+                }
+            }
+        }
+        return porCorregir;
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public List<ResultadoEstadoPorMora> corregirEstados(List<Long> idsPrestamo, String usuario) throws Throwable {
+        System.out.println("corregirEstados - préstamos: " + (idsPrestamo != null ? idsPrestamo.size() : 0));
+        List<ResultadoEstadoPorMora> resultados = new ArrayList<>();
+        for (Long idPrestamo : idsPrestamo) {
+            try {
+                ResultadoEstadoPorMora r = self.recalcularEstadoPorMora(idPrestamo, null, null, usuario);
+                if (r == null) {
+                    throw new IncomeException("no existe el préstamo " + idPrestamo);
+                }
+                resultados.add(r);
+            } catch (Throwable e) {
+                ResultadoEstadoPorMora r = new ResultadoEstadoPorMora();
+                r.setIdPrestamo(idPrestamo);
+                r.setError(e.getMessage());
+                resultados.add(r);
+                System.err.println("corregirEstados - préstamo " + idPrestamo + ": " + e.getMessage());
+            }
+        }
+        return resultados;
     }
 
     // ========================================================================
@@ -714,7 +942,7 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
 
     /**
      * Núcleo compartido de la regularización EN_MORA → VIGENTE. Ver
-     * {@link ProcesoMoraPrestamoService#regularizarPrestamoSiSinMora}.
+     * {@link ProcesoMoraPrestamoService#recalcularEstadoPorMora}.
      *
      * @param prestamo      Préstamo YA CARGADO (se usa tal cual, no se vuelve a leer de BD)
      * @param tieneVencidas Si el préstamo tiene cuotas vencidas, ya calculado por el llamador

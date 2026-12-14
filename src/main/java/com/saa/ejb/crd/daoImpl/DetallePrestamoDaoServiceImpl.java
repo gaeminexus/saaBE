@@ -1081,6 +1081,23 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 		}
 	}
 
+
+	@Override
+	public long contarCuotasEnMora(Long codigoPrestamo, LocalDateTime fechaCorte) throws Throwable {
+		System.out.println("DetallePrestamoDaoServiceImpl.contarCuotasEnMora - Préstamo: " + codigoPrestamo
+			+ " - corte: " + fechaCorte);
+		Query query = em.createQuery("SELECT COUNT(d) FROM DetallePrestamo d "
+			+ "WHERE d.prestamo.codigo = :codigoPrestamo "
+			+ "AND (d.estado IS NULL OR d.estado NOT IN (:pagada, :canceladaAnticipada, :anulada)) "
+			+ "AND d.fechaVencimiento < :fechaCorte");
+		query.setParameter("codigoPrestamo", codigoPrestamo);
+		query.setParameter("pagada", (long) com.saa.rubros.EstadoCuotaPrestamo.PAGADA);
+		query.setParameter("canceladaAnticipada", (long) com.saa.rubros.EstadoCuotaPrestamo.CANCELADA_ANTICIPADA);
+		query.setParameter("anulada", (long) com.saa.rubros.EstadoCuotaPrestamo.ANULADA);
+		query.setParameter("fechaCorte", fechaCorte);
+		return ((Number) query.getSingleResult()).longValue();
+	}
+
 	@SuppressWarnings("unchecked")
 	@Override
 	public List<DetallePrestamo> selectCuotasVencidasByPrestamo(Long codigoPrestamo, LocalDateTime fechaCorte)

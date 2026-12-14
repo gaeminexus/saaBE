@@ -2600,6 +2600,14 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
         if (CrdTipoOperacionCobro.ACUERDO_CONDONACION.equals(tipo)) {
             reabrirAcuerdoSinCobro(evento, prestamo, solicitud, ahora);
         }
+        // Estado según las cuotas en mora: si ESTE evento sacó al préstamo del plazo vencido, se reabre la
+        // declaración (8) y se vuelve a anular el seguro; si no, se ajusta 2/11/8.
+        List<DetallePrestamo> sinSeguroOtraVez =
+            procesoMoraPrestamoService.deshacerRegularizacion(prestamo.getCodigo(), evento.getCodigo(), null);
+        for (DetallePrestamo cuota : sinSeguroOtraVez) {
+            motorPagoPrestamoService.recalcularCuotaDesdePagos(cuota);
+        }
+        procesoMoraPrestamoService.ajustarEstadoTrasAnulacion(prestamo.getCodigo());
         // C31: si el reverso reabrió el préstamo, se anula la baja de su garantía en cuentas de orden.
         // C31c: estadoPrevio es el de antes del reverso; el reverso solo puede reabrir (anular la baja), nunca darla.
         garantiaOrdenPrestamoService.sincronizar(prestamo, estadoPrevio, solicitud.getIdEmpresa(),

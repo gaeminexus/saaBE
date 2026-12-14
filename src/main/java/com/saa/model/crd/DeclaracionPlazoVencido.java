@@ -46,6 +46,8 @@ public class DeclaracionPlazoVencido implements Serializable {
     public static final long ESTADO_LIQUIDADA = 2L;
     /** 3 - Revertida: el préstamo volvió a EN_MORA. Nunca se borra. */
     public static final long ESTADO_REVERTIDA = 3L;
+    /** 4 - Regularizada por pago: el préstamo salió del plazo vencido al bajar a 6 cuotas en mora o menos. */
+    public static final long ESTADO_REGULARIZADA = 4L;
 
     /** Código PK. */
     @Id
@@ -59,7 +61,7 @@ public class DeclaracionPlazoVencido implements Serializable {
     @JoinColumn(name = "PRSTCDGO", referencedColumnName = "PRSTCDGO")
     private Prestamo prestamo;
 
-    /** 1 DECLARADA · 2 LIQUIDADA · 3 REVERTIDA. Constantes planas de esta clase, sin rubro. */
+    /** 1 DECLARADA · 2 LIQUIDADA · 3 REVERTIDA · 4 REGULARIZADA. Constantes planas de esta clase, sin rubro. */
     @Basic
     @Column(name = "PLVNESTD")
     private Long estado;
@@ -325,6 +327,33 @@ public class DeclaracionPlazoVencido implements Serializable {
     private String motivoReverso;
 
     // ============================================================
+    // Regularización por pago (estado 4). DDL: sql/480
+    // ============================================================
+    /** Fecha y hora en que el pago sacó al préstamo del plazo vencido. */
+    @Basic
+    @Column(name = "PLVNFCRG")
+    private LocalDateTime fechaRegularizacion;
+
+    @Basic
+    @Column(name = "PLVNUSRG", length = 50)
+    private String usuarioRegularizacion;
+
+    /** Evento de préstamo que la regularizó. Nulo si fue una carga Petro o la corrección de datos. */
+    @Basic
+    @Column(name = "PLVNEVRG")
+    private Long idEventoRegularizacion;
+
+    /** Carga Petro que la regularizó, si fue una carga. */
+    @Basic
+    @Column(name = "PLVNCRRG")
+    private Long idCargaRegularizacion;
+
+    /** Estado de la declaración antes de regularizarse (1 o 2): al anular el pago vuelve a ese. */
+    @Basic
+    @Column(name = "PLVNESRG")
+    private Long estadoAntesRegularizacion;
+
+    // ============================================================
     // Getters y Setters
     // ============================================================
 
@@ -492,4 +521,19 @@ public class DeclaracionPlazoVencido implements Serializable {
 
     public String getMotivoReverso() { return motivoReverso; }
     public void setMotivoReverso(String motivoReverso) { this.motivoReverso = motivoReverso; }
+
+    public LocalDateTime getFechaRegularizacion() { return fechaRegularizacion; }
+    public void setFechaRegularizacion(LocalDateTime fechaRegularizacion) { this.fechaRegularizacion = fechaRegularizacion; }
+
+    public String getUsuarioRegularizacion() { return usuarioRegularizacion; }
+    public void setUsuarioRegularizacion(String usuarioRegularizacion) { this.usuarioRegularizacion = usuarioRegularizacion; }
+
+    public Long getIdEventoRegularizacion() { return idEventoRegularizacion; }
+    public void setIdEventoRegularizacion(Long idEventoRegularizacion) { this.idEventoRegularizacion = idEventoRegularizacion; }
+
+    public Long getIdCargaRegularizacion() { return idCargaRegularizacion; }
+    public void setIdCargaRegularizacion(Long idCargaRegularizacion) { this.idCargaRegularizacion = idCargaRegularizacion; }
+
+    public Long getEstadoAntesRegularizacion() { return estadoAntesRegularizacion; }
+    public void setEstadoAntesRegularizacion(Long estadoAntesRegularizacion) { this.estadoAntesRegularizacion = estadoAntesRegularizacion; }
 }

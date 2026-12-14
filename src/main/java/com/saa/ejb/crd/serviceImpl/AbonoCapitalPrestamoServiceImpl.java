@@ -574,11 +574,12 @@ public class AbonoCapitalPrestamoServiceImpl implements AbonoCapitalPrestamoServ
             pagoPrestamoService.saveSingle(pago);
         }
 
-        // Pedido 10: si el abono dejó al préstamo sin cuotas vencidas y estaba EN_MORA(11),
+        // Estado según las cuotas en mora (8 y 11, ReglaEstadoPorMora). En el préstamo EN_MORA(11) sin vencidas,
         // vuelve a VIGENTE(2) de inmediato. En la práctica esta re-amortización ya exige
         // (validación 3, más arriba) que no existan cuotas vencidas ni PARCIAL para llegar
         // hasta aquí, pero se deja el mismo resguardo que en el resto de rutas de pago.
-        procesoMoraPrestamoService.regularizarPrestamoSiSinMora(prestamo.getCodigo());
+        procesoMoraPrestamoService.recalcularEstadoPorMora(prestamo.getCodigo(), evento.getCodigo(), null,
+            solicitud.getUsuario());
 
         ResultadoAbonoCapital resultado = new ResultadoAbonoCapital();
         resultado.setIdPrestamo(prestamo.getCodigo());
@@ -800,7 +801,8 @@ public class AbonoCapitalPrestamoServiceImpl implements AbonoCapitalPrestamoServ
             }
         }
 
-        procesoMoraPrestamoService.regularizarPrestamoSiSinMora(prestamo.getCodigo());
+        procesoMoraPrestamoService.recalcularEstadoPorMora(prestamo.getCodigo(), evento.getCodigo(), null,
+            solicitud.getUsuario());
 
         ResultadoAbonoCapital resultado = new ResultadoAbonoCapital();
         resultado.setIdPrestamo(prestamo.getCodigo());

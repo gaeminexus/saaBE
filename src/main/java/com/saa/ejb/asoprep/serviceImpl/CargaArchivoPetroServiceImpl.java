@@ -6324,11 +6324,11 @@ private void verificarYActualizarEstadoPrestamo(Prestamo prestamo) throws Throwa
 		return;
 	}
 
-	// TODO O NADA (2026-08-29): antes, si esto fallaba (regularizarPrestamoSiSinMora, o el save
+	// TODO O NADA (2026-08-29): antes, si esto fallaba (recalcular el estado, o el save
 	// final de CANCELADO), se tragaba el error. El llamador YA había guardado la cuota como
 	// liquidada antes de invocar esto — si esto fallaba en silencio, la última cuota quedaba
 	// PAGADA pero el préstamo se quedaba VIGENTE para siempre (o no volvía de EN_MORA a
-	// VIGENTE). regularizarPrestamoSiSinMora y los contarCuotas* de abajo ya manejan sus
+	// VIGENTE). recalcularEstadoPorMora y los contarCuotas* de abajo ya manejan sus
 	// propias ausencias de dato con "if" (préstamo sin tabla, sin cuotas pendientes, etc.) — lo
 	// único que puede llegar acá es un fallo real de consulta o de guardado.
 	try {
@@ -6347,11 +6347,11 @@ private void verificarYActualizarEstadoPrestamo(Prestamo prestamo) throws Throwa
 			return;
 		}
 
-		// Pedido 10: si el pago dejó al préstamo sin cuotas vencidas y estaba EN_MORA(11),
-		// vuelve a VIGENTE(2) de inmediato, en vez de esperar al proceso diario de las 02:00.
-		// No interfiere con la cancelación de más abajo: un préstamo que además canceló su
-		// última cuota sale de este método en el estado terminal correcto igual.
-		procesoMoraPrestamoService.regularizarPrestamoSiSinMora(prestamo.getCodigo());
+		// Red de seguridad del 11: el motor ya recalculó el estado al aplicar cada pago (8 y 11). Un préstamo
+		// en 8 NO se toca aquí: esta verificación también pasa por préstamos a los que no se les aplicó nada.
+		if (prestamo.getIdEstado() != null && prestamo.getIdEstado() == com.saa.rubros.EstadoPrestamo.EN_MORA) {
+			procesoMoraPrestamoService.recalcularEstadoPorMora(prestamo.getCodigo(), null, null, null);
+		}
 
 		// ✅ Validar que el préstamo realmente tenga tabla de amortización.
 		// Sin esta validación, un préstamo sin cuotas daría "0 pendientes" y se cancelaría por error.

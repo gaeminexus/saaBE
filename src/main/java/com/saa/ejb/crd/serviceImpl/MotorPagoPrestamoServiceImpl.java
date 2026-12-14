@@ -401,7 +401,8 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         resultado.setExcedenteNoAplicado(Math.max(0, redondear(valorRestante)));
         resultado.setValorAplicado(redondear(resultado.getValorRecibido() - resultado.getExcedenteNoAplicado()));
 
-        boolean cancelado = verificarYActualizarEstadoPrestamo(prestamo);
+        // El estado por cuotas en mora se recalcula solo si este pago aplicó algo (o si ya estaba EN_MORA).
+        boolean cancelado = verificarYActualizarEstadoPrestamo(prestamo, ctx, resultado.getValorAplicado() > 0.0);
         if (cancelado) {
             // C31: el pago de la última cuota (ventanilla, CBCR, pago con aportes, Petro/Arch) termina el
             // préstamo: su garantía sale de cuentas de orden por el monto otorgado, a la fecha de afectación.
@@ -878,6 +879,16 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
 
     @Override
     public boolean verificarYActualizarEstadoPrestamo(Prestamo prestamo) throws Throwable {
+        return verificarYActualizarEstadoPrestamo(prestamo, null, false);
+    }
+
+    /**
+     * @param ctx    contexto del pago (evento o carga), para poder deshacer la regularización al anular.
+     * @param huboPago si es false solo se recalcula un préstamo EN_MORA: nunca se saca del plazo vencido
+     *                 un préstamo al que no se le aplicó dinero.
+     */
+    private boolean verificarYActualizarEstadoPrestamo(Prestamo prestamo, ContextoPago ctx, boolean huboPago)
+            throws Throwable {
         System.out.println("MotorPagoPrestamoService.verificarYActualizarEstadoPrestamo - Préstamo: "
             + (prestamo != null ? prestamo.getCodigo() : null));
 
@@ -907,9 +918,13 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
                 return false;
             }
 
-            // Pedido 10: si este pago dejó al préstamo sin cuotas vencidas y estaba EN_MORA(11),
-            // vuelve a VIGENTE(2) de inmediato, en vez de esperar al proceso diario de las 02:00.
-            procesoMoraPrestamoService.regularizarPrestamoSiSinMora(prestamo.getCodigo());
+            // Estado según las cuotas en mora que quedan (8 y 11): ver ReglaEstadoPorMora. Antes de evaluar la
+            // cancelación: si salía del plazo vencido pagando todo, la declaración queda cerrada igual.
+            if (huboPago || (estadoActual != null && estadoActual == EstadoPrestamo.EN_MORA)) {
+                procesoMoraPrestamoService.recalcularEstadoPorMora(prestamo.getCodigo(),
+                    ctx != null ? ctx.getIdEvento() : null, ctx != null ? ctx.getIdCargaArchivo() : null,
+                    ctx != null ? ctx.getUsuario() : null);
+            }
 
             // Un préstamo sin tabla de amortización daría "0 pendientes" y se cancelaría por error
             Long totalCuotas = detallePrestamoDaoService.contarCuotasByPrestamo(prestamo.getCodigo());

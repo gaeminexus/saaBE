@@ -2234,6 +2234,51 @@ public class PrestamoRest {
     }
 
     /**
+     * Corrección de estados frente a las cuotas en mora (préstamos en 8 y 11).
+     * <p>Cuerpo: {@code {"confirmar": false}} devuelve la vista previa sin grabar.
+     * {@code {"confirmar": true, "idPrestamos": [..], "usuario": ".."}} aplica a los indicados.</p>
+     */
+    @POST
+    @Path("/corregirEstadosPorMora")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response corregirEstadosPorMora(Map<String, Object> cuerpo) {
+        boolean confirmar = cuerpo != null && Boolean.TRUE.equals(cuerpo.get("confirmar"));
+        System.out.println("LLEGA AL SERVICIO CORREGIR ESTADOS POR MORA - confirmar: " + confirmar);
+        try {
+            if (!confirmar) {
+                return Response.status(Response.Status.OK)
+                        .entity(procesoMoraPrestamoService.listarEstadosPorCorregir())
+                        .type(MediaType.APPLICATION_JSON).build();
+            }
+            Object ids = cuerpo.get("idPrestamos");
+            if (!(ids instanceof java.util.List) || ((java.util.List<?>) ids).isEmpty()) {
+                return respuestaFallo(Response.Status.BAD_REQUEST.getStatusCode(), ETAPA_VALIDACION,
+                    "Para confirmar debe indicar idPrestamos (los de la vista previa)", null);
+            }
+            java.util.List<Long> idsPrestamo = new java.util.ArrayList<>();
+            for (Object id : (java.util.List<?>) ids) {
+                if (!(id instanceof Number)) {
+                    return respuestaFallo(Response.Status.BAD_REQUEST.getStatusCode(), ETAPA_VALIDACION,
+                        "idPrestamos solo admite números", null);
+                }
+                idsPrestamo.add(((Number) id).longValue());
+            }
+            Object usuario = cuerpo.get("usuario");
+            return Response.status(Response.Status.OK)
+                    .entity(procesoMoraPrestamoService.corregirEstados(idsPrestamo,
+                        usuarioValidacionService.validar(usuario != null ? usuario.toString() : null)))
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (com.saa.basico.util.UsuarioInvalidoException e) {
+            return respuestaUsuarioInvalido(e);
+        } catch (Throwable e) {
+            System.err.println("ERROR al corregir estados por mora: " + e.getMessage());
+            e.printStackTrace();
+            return respuestaErrorNegocio(e);
+        }
+    }
+
+    /**
      * Recalcula el interés de mora de las cuotas vencidas de UN préstamo.
      *
      * Útil para regularizar un crédito puntual sin correr el lote completo.

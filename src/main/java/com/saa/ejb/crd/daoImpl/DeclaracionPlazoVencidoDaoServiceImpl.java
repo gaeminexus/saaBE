@@ -130,6 +130,26 @@ public class DeclaracionPlazoVencidoDaoServiceImpl extends EntityDaoImpl<Declara
     }
 
     @Override
+    public DeclaracionPlazoVencido selectRegularizadaPor(Long idPrestamo, Long idEvento, Long idCarga) throws Throwable {
+        System.out.println("DeclaracionPlazoVencidoDaoServiceImpl.selectRegularizadaPor - idPrestamo: " + idPrestamo
+            + " - evento: " + idEvento + " - carga: " + idCarga);
+        if (idEvento == null && idCarga == null) {
+            return null;
+        }
+        Query query = em.createQuery(
+            "select d from DeclaracionPlazoVencido d "
+            + "where d.prestamo.codigo = :idPrestamo and d.estado = :regularizada and "
+            + (idEvento != null ? "d.idEventoRegularizacion = :origen " : "d.idCargaRegularizacion = :origen ")
+            + "order by d.codigo desc");
+        query.setParameter("idPrestamo", idPrestamo);
+        query.setParameter("regularizada", DeclaracionPlazoVencido.ESTADO_REGULARIZADA);
+        query.setParameter("origen", idEvento != null ? idEvento : idCarga);
+        query.setMaxResults(1);
+        List<DeclaracionPlazoVencido> resultado = query.getResultList();
+        return resultado.isEmpty() ? null : resultado.get(0);
+    }
+
+    @Override
     public DeclaracionPlazoVencido selectByNumeroMemorandoNormalizado(String numeroMemorando) throws Throwable {
         System.out.println("DeclaracionPlazoVencidoDaoServiceImpl.selectByNumeroMemorandoNormalizado - numero: "
             + numeroMemorando);

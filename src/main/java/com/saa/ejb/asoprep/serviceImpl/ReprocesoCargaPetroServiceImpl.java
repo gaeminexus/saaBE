@@ -591,6 +591,14 @@ public class ReprocesoCargaPetroServiceImpl implements ReprocesoCargaPetroServic
                 reabiertos++;
             }
         }
+        // Si ESTA carga sacó a un préstamo del plazo vencido, se reabre la declaración antes de re-aplicar
+        // (la re-aplicación vuelve a evaluar la regla); los demás se ajustan a sus cuotas vencidas.
+        for (Long idPrestamo : prestamos.keySet()) {
+            for (DetallePrestamo cuota : procesoMoraPrestamoService.deshacerRegularizacion(idPrestamo, null, idCarga)) {
+                motorPagoPrestamoService.recalcularCuotaDesdePagos(cuota, fechaContable);
+            }
+            procesoMoraPrestamoService.ajustarEstadoTrasAnulacion(idPrestamo);
+        }
         resultado.setPrestamosReabiertos(reabiertos);
         System.out.println("  Pagos anulados: " + pagos.size() + " ($" + formato(montoAnulado) + "), cuotas recalculadas: "
                 + cuotas.size() + ", préstamos reabiertos: " + reabiertos);
