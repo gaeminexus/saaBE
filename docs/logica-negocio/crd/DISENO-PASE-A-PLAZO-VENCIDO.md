@@ -291,7 +291,7 @@ Universo: **todas las cuotas del préstamo** (`CRD.DTPR`), incluidas las futuras
 | Cuotas por vencer | pendientes con `fechaVencimiento > corte` |
 | Inicio de la mora | la `fechaVencimiento` más antigua entre las cuotas vencidas e impagas |
 | Última fecha de cobro | máx. `fechaPagado` |
-| Dividendo mensual | `Prestamo.valorCuota` ⚠️ contrastar con la cuota típica de la tabla |
+| Dividendo mensual | total de la última cuota pagada (regla 2026-12-14, ver API-PASE-A-PLAZO-VENCIDO.md §2bis) |
 
 ⛔ **Corrección 2026-09-30, antes de despachar:** la columna «Cobrado» de la tabla de arriba NO sale de
 las columnas `*Pagado` de `DTPR`, sino de los **pagos válidos de `CRD.PGPR`**: la misma fuente que

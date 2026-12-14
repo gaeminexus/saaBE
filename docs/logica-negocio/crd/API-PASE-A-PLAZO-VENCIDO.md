@@ -82,6 +82,18 @@ de cartera mensual.
 
 ---
 
+## 2bis. Fecha final, cuotas en mora y dividendo (pedido de ASOPREP, 2026-12-14)
+
+Caso que lo motivó: préstamo EMERGENTE 65755 (13 cuotas cobradas de 72; el memorando daba fecha final de PRSTFCFN, 0 cuotas hasta plazo vencido y dividendo $0,00).
+
+| Valor | Regla |
+|---|---|
+| Fecha final del préstamo | Vencimiento de la **última cuota** de la tabla, sin anuladas (9) ni canceladas anticipadamente (7). Sin cuotas, `PRSTFCFN`. Sale en el cuadro, el memorando y la liquidación («con vencimiento el …»). |
+| Cuotas pendientes hasta plazo vencido | Las **impagas ya vencidas** a la fecha del memorando: `cuotas pendientes − cuotas por vencer` de la foto `PLVN`. «Por vencer» no cambia de significado en la base ni en la respuesta; solo dejó de imprimirse en esa fila (parámetro `P_CUOTAS_EN_MORA_TEXTO`). |
+| Dividendo mensual | Total (`DTPRTTLL`, la columna total de la tabla `RPRT_TBLA_ACML`) de la **última cuota PAGADA**; sin pagadas, el de la cuota 1; si tampoco hay valor, `PRSTVLCT`. Si `DTPRTTLL` viene vacío: capital + interés + desgravamen + seguro de incendio. |
+
+**Declaraciones guardadas antes de este cambio.** La fila «hasta plazo vencido» se corrige sola al reimprimir (sale de la foto). La fecha final y el dividendo están grabados en `PLVN`: se refrescan al **liquidar** o **recalcular la liquidación** (§6, §6bis) desde la pantalla, y con eso salen bien tanto la liquidación como el memorando. La vista previa no graba nada y no muestra esos dos valores.
+
 ## 3. `GET /rest/plvn/candidatos?fechaCorte=yyyy-MM-dd`
 
 Préstamos con `PRSTIDST = 11` (D1), cada uno con su cuadro calculado a `fechaCorte`. **No graba nada.**
@@ -262,7 +274,7 @@ La liquidación (§6) es una foto y se queda vieja: la mora sigue corriendo y lo
 ### PDF de la liquidación: `GET /rest/plvn/{id}/liquidacion?formato=&version=`
 
 - Sin `version`: la vigente (igual que antes). Con `version=N`: esa versión; si es la vigente sale de PLVN, si es una reemplazada sale de `CRD.LQPV`. Una versión que no existe → **404** `VERSION_NO_ENCONTRADA`. El archivo lleva el sufijo `_V<N>` cuando es una reemplazada.
-- **El memorando NO se recalcula**: sigue saliendo de su foto, a la fecha en que se declaró.
+- **Los importes del memorando NO se recalculan**: siguen saliendo de su foto, a la fecha en que se declaró. Desde 2026-12-14 liquidar y reliquidar sí refrescan su fecha final y su dividendo (§2bis).
 
 ---
 
@@ -304,7 +316,7 @@ La liquidación (§6) es una foto y se queda vieja: la mora sigue corriendo y lo
   `Content-Disposition: attachment; filename="ORDEN_DE_COBRO_<APELLIDOS_NOMBRES>.pdf"` o
   `"LIQUIDACION_<...>.docx"`.
 - `formato` por defecto: `PDF`. Cualquier otro valor → **400**.
-- **Se llenan desde la foto de `PLVN`**, nunca desde las cuotas. Reimprimir da siempre el mismo documento. Para actualizar la liquidación hay que **reliquidar** (§6bis); el memorando no se recalcula.
+- **Se llenan desde la foto de `PLVN`**, nunca desde las cuotas. Reimprimir da siempre el mismo documento. Para actualizar la liquidación hay que **reliquidar** (§6bis); del memorando solo se refrescan fecha final y dividendo (§2bis).
 - `liquidacion` sobre una declaración en estado 1 → **409** `NO_LIQUIDADA`.
 - Una declaración REVERTIDA **sí se puede reimprimir**, porque es un documento que existió. Lleva la
   marca «REVERTIDA» en el encabezado.

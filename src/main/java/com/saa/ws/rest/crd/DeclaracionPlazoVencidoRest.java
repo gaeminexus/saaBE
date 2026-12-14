@@ -414,7 +414,8 @@ public class DeclaracionPlazoVencidoRest {
         parametros.put("P_PLAZO_TEXTO", String.valueOf(d.getCuotasPlazo()));
         parametros.put("P_CUOTAS_COBRADAS_TEXTO", String.valueOf(d.getCuotasCobradas()));
         parametros.put("P_CUOTAS_PENDIENTES_TEXTO", String.valueOf(d.getCuotasPendientes()));
-        parametros.put("P_CUOTAS_POR_VENCER_TEXTO", String.valueOf(d.getCuotasPorVencer()));
+        // Impagas ya vencidas a la fecha de la declaración = pendientes − por vencer, las dos de la foto PLVN.
+        parametros.put("P_CUOTAS_EN_MORA_TEXTO", String.valueOf(cuotasEnMora(d)));
         parametros.put("P_DIVIDENDO_MENSUAL_TEXTO", moneda(d.getDividendoMensual()));
         parametros.put("P_REVERTIDA", DeclaracionPlazoVencido.ESTADO_REVERTIDA == (d.getEstado() != null ? d.getEstado() : 0L));
 
@@ -433,6 +434,12 @@ public class DeclaracionPlazoVencidoRest {
 
         return reporteService.generarReporteDesdeColeccion("crd", "RPRT_PLVN_MMRN",
             parametros, java.util.Collections.singletonList(new java.util.HashMap<String, Object>()), formato);
+    }
+
+    private long cuotasEnMora(DeclaracionPlazoVencido d) {
+        long pendientes = d.getCuotasPendientes() != null ? d.getCuotasPendientes() : 0L;
+        long porVencer = d.getCuotasPorVencer() != null ? d.getCuotasPorVencer() : 0L;
+        return Math.max(0L, pendientes - porVencer);
     }
 
     /** Bytes de la liquidación de {@code d}, en {@code formato}. Mismo motivo que {@link #generarMemorando}. */

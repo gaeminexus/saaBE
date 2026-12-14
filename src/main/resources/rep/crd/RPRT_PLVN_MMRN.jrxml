@@ -52,7 +52,7 @@
 	<parameter name="P_PLAZO_TEXTO" class="java.lang.String"/>
 	<parameter name="P_CUOTAS_COBRADAS_TEXTO" class="java.lang.String"/>
 	<parameter name="P_CUOTAS_PENDIENTES_TEXTO" class="java.lang.String"/>
-	<parameter name="P_CUOTAS_POR_VENCER_TEXTO" class="java.lang.String"/>
+	<parameter name="P_CUOTAS_EN_MORA_TEXTO" class="java.lang.String"/>
 	<parameter name="P_DIVIDENDO_MENSUAL_TEXTO" class="java.lang.String"/>
 	<parameter name="P_REVERTIDA" class="java.lang.Boolean"/>
 
@@ -197,7 +197,7 @@
 			<element kind="textField" uuid="f1000001-0000-0000-0000-000000003031" positionType="Float" x="300" y="47" width="215" height="15" fontSize="9.0" hTextAlign="Right" vTextAlign="Middle"><box rightPadding="4"><pen lineWidth="0.25" lineColor="#000000"/></box><expression><![CDATA[$P{P_CUOTAS_PENDIENTES_TEXTO}]]></expression></element>
 
 			<element kind="staticText" uuid="f1000001-0000-0000-0000-000000003040" positionType="Float" x="0" y="62" width="300" height="15" fontSize="9.0" vTextAlign="Middle"><box leftPadding="4"><pen lineWidth="0.25" lineColor="#000000"/></box><text><![CDATA[CUOTAS PENDIENTES HASTA PLAZO VENCIDO]]></text></element>
-			<element kind="textField" uuid="f1000001-0000-0000-0000-000000003041" positionType="Float" x="300" y="62" width="215" height="15" fontSize="9.0" hTextAlign="Right" vTextAlign="Middle"><box rightPadding="4"><pen lineWidth="0.25" lineColor="#000000"/></box><expression><![CDATA[$P{P_CUOTAS_POR_VENCER_TEXTO}]]></expression></element>
+			<element kind="textField" uuid="f1000001-0000-0000-0000-000000003041" positionType="Float" x="300" y="62" width="215" height="15" fontSize="9.0" hTextAlign="Right" vTextAlign="Middle"><box rightPadding="4"><pen lineWidth="0.25" lineColor="#000000"/></box><expression><![CDATA[$P{P_CUOTAS_EN_MORA_TEXTO}]]></expression></element>
 
 			<element kind="staticText" uuid="f1000001-0000-0000-0000-000000003050" positionType="Float" x="0" y="77" width="300" height="15" fontSize="9.0" vTextAlign="Middle"><box leftPadding="4"><pen lineWidth="0.25" lineColor="#000000"/></box><text><![CDATA[DIVIDENDO MENSUAL]]></text></element>
 			<element kind="textField" uuid="f1000001-0000-0000-0000-000000003051" positionType="Float" x="300" y="77" width="215" height="15" fontSize="9.0" hTextAlign="Right" vTextAlign="Middle"><box rightPadding="4"><pen lineWidth="0.25" lineColor="#000000"/></box><expression><![CDATA[$P{P_DIVIDENDO_MENSUAL_TEXTO}]]></expression></element>

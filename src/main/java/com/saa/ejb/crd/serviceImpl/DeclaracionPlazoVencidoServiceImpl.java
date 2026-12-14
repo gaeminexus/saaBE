@@ -481,6 +481,10 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
     /** Escribe en PLVN la liquidación (PLVNLQ*) con el cuadro dado y deja la declaración LIQUIDADA. No guarda. */
     private void aplicarLiquidacion(DeclaracionPlazoVencido declaracion, CandidatoPlazoVencido cuadro, LocalDate fechaCorte,
             String usuario) {
+        // Fecha final y dividendo se refrescan al liquidar y al reliquidar: las declaraciones guardadas antes de la
+        // regla de 2026-12-14 (PRSTFCFN y PRSTVLCT) se corrigen desde la pantalla, sin SQL.
+        declaracion.setFechaFinal(cuadro.getFechaFin());
+        declaracion.setDividendoMensual(cuadro.getDividendoMensual());
         declaracion.setFechaCorteLiquidacion(fechaCorte);
         declaracion.setLiquidacionSaldoCapital(cuadro.getCapital().getSaldo());
         declaracion.setLiquidacionInteres(cuadro.getInteres().getSaldo());
@@ -801,6 +805,67 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
     }
 
     /**
+     * Fecha final del préstamo (regla 2026-12-14): vencimiento de la última cuota de la tabla vigente, sin anuladas
+     * ni canceladas anticipadamente. PRSTFCFN no siempre coincide con la tabla; solo se usa si no hay cuotas.
+     */
+    private LocalDate fechaFinalDeLaTabla(Prestamo prestamo, List<DetallePrestamo> universo) {
+        LocalDate ultima = null;
+        for (DetallePrestamo cuota : universo) {
+            if (esAnulada(cuota) || cuota.getFechaVencimiento() == null) {
+                continue;
+            }
+            LocalDate vence = cuota.getFechaVencimiento().toLocalDate();
+            if (ultima == null || vence.isAfter(ultima)) {
+                ultima = vence;
+            }
+        }
+        if (ultima != null) {
+            return ultima;
+        }
+        return prestamo.getFechaFin() != null ? prestamo.getFechaFin().toLocalDate() : null;
+    }
+
+    /**
+     * Dividendo mensual (regla 2026-12-14): valor de la última cuota PAGADA (mayor número); sin pagadas, el de la
+     * primera cuota de la tabla; si tampoco da un valor, PRSTVLCT (que en préstamos migrados viene en 0 o null).
+     */
+    private Double dividendoMensual(Prestamo prestamo, List<DetallePrestamo> universo) {
+        DetallePrestamo ultimaPagada = null;
+        DetallePrestamo primera = null;
+        for (DetallePrestamo cuota : universo) {
+            Double numero = cuota.getNumeroCuota();
+            if (esAnulada(cuota) || numero == null || numero < 1) {
+                continue;
+            }
+            if (esPagada(cuota) && (ultimaPagada == null || numero > ultimaPagada.getNumeroCuota())) {
+                ultimaPagada = cuota;
+            }
+            if (primera == null || numero < primera.getNumeroCuota()) {
+                primera = cuota;
+            }
+        }
+        DetallePrestamo referencia = ultimaPagada != null ? ultimaPagada : primera;
+        double valor = referencia != null ? valorCuota(referencia) : 0.0;
+        return valor > 0 ? Double.valueOf(valor) : prestamo.getValorCuota();
+    }
+
+    /**
+     * La columna total de la tabla de amortización (RPRT_TBLA_ACML imprime DTPRTTLL). Si viene vacía, la suma de
+     * capital, interés, desgravamen y seguro de incendio de la cuota.
+     */
+    private double valorCuota(DetallePrestamo cuota) {
+        if (nvl(cuota.getTotal()) > 0) {
+            return redondear(cuota.getTotal());
+        }
+        return redondear(nvl(cuota.getCapital()) + nvl(cuota.getInteres()) + nvl(cuota.getDesgravamen())
+            + nvl(cuota.getValorSeguroIncendio()));
+    }
+
+    private boolean esAnulada(DetallePrestamo cuota) {
+        return cuota.getEstado() != null && cuota.getEstado().intValue() == EstadoCuotaPrestamo.ANULADA;
+    }
+
+    /**
      * Construye el cuadro completo de un préstamo a la fecha de corte, con sus cinco
      * invariantes verificadas (contrato §2/§3, diseño §4.4bis). No graba nada.
      */
@@ -816,8 +881,8 @@ public class DeclaracionPlazoVencidoServiceImpl implements DeclaracionPlazoVenci
             c.setCedula(prestamo.getEntidad().getNumeroIdentificacion());
         }
         c.setFechaInicio(prestamo.getFechaInicio() != null ? prestamo.getFechaInicio().toLocalDate() : null);
-        c.setFechaFin(prestamo.getFechaFin() != null ? prestamo.getFechaFin().toLocalDate() : null);
-        c.setDividendoMensual(prestamo.getValorCuota());
+        c.setFechaFin(fechaFinalDeLaTabla(prestamo, universo));
+        c.setDividendoMensual(dividendoMensual(prestamo, universo));
         c.setMontoPrestamo(nvl(prestamo.getMontoSolicitado()));
 
         double tasaDiaria = procesoMoraPrestamoService.tasaDiariaDelPrestamo(prestamo, false);
