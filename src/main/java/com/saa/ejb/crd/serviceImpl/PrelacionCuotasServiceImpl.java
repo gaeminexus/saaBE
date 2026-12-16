@@ -617,6 +617,13 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
         List<Long> reversados = new ArrayList<>();
         for (Object o : ids) {
             Long id = Long.valueOf(((Number) o).longValue());
+            // La consulta trae también los REVERSADOS (3): uno ya deshecho no se vuelve a anular, o anulaAsiento rechaza y no se reversa ninguno.
+            com.saa.model.cnt.Asiento actual = asientoService.selectById(id);
+            Long estado = actual != null ? actual.getEstado() : null;
+            if (Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(estado) || Long.valueOf(com.saa.rubros.EstadoAsiento.REVERSADO).equals(estado)) {
+                System.out.println("  Préstamo " + idPrestamo + ": el asiento " + id + " ya está en estado " + estado + "; no se vuelve a anular.");
+                continue;
+            }
             asientoService.anulaAsiento(id, usuario, truncar(motivo != null && !motivo.trim().isEmpty() ? motivo
                 : "Reverso de la re-imputación en orden del préstamo " + idPrestamo + " (N-3)", MAX_MOTIVO), null);
             reversados.add(id);
