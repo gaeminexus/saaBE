@@ -202,6 +202,28 @@ public class LiquidacionCompra implements Serializable {
 	@JoinColumn(name = "LQCSLQCC", referencedColumnName = "ID")
 	private com.saa.model.cxp.LiquidacionCompraCompra documentoCxp;
 
+	/** Motivo por el cual se anuló la liquidación. */
+	@Basic
+	@Column(name = "MOTIVOANULACION", length = 1000)
+	private String motivoAnulacion;
+
+	/** Fecha y hora en que se anuló. */
+	@Basic
+	@Column(name = "FECHAANULACION")
+	private java.time.LocalDateTime fechaAnulacion;
+
+	/** Usuario que anuló. */
+	@Basic
+	@Column(name = "USUARIOANULACION", length = 200)
+	private String usuarioAnulacion;
+
+	public String getMotivoAnulacion() { return motivoAnulacion; }
+	public void setMotivoAnulacion(String motivoAnulacion) { this.motivoAnulacion = motivoAnulacion; }
+	public java.time.LocalDateTime getFechaAnulacion() { return fechaAnulacion; }
+	public void setFechaAnulacion(java.time.LocalDateTime fechaAnulacion) { this.fechaAnulacion = fechaAnulacion; }
+	public String getUsuarioAnulacion() { return usuarioAnulacion; }
+	public void setUsuarioAnulacion(String usuarioAnulacion) { this.usuarioAnulacion = usuarioAnulacion; }
+
 	// Getters y Setters
 	
 	public Long getId() {

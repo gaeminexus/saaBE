@@ -2344,6 +2344,9 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 
 		liquidacion.setEstado(Long.valueOf(Estado.INACTIVO));
 		liquidacion.setEstadoEmision(3L); // 3 = ANULADA, mismo esquema que Factura
+		liquidacion.setMotivoAnulacion(motivoFinal);
+		liquidacion.setFechaAnulacion(ahora);
+		liquidacion.setUsuarioAnulacion(usuarioAnulacion);
 		liquidacionCompraDaoService.save(liquidacion, liquidacion.getId());
 		em.flush();
 
