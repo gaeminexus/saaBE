@@ -41,6 +41,9 @@ public class CrearDocumentoCxpPruebas {
         final List<Object> dcxpPorClave = new ArrayList<>();
         final List<Object> lqccSinClave = new ArrayList<>();
         final List<Object> dcxpSinClave = new ArrayList<>();
+        LiquidacionCompraCompra lqccEnBase;
+        Object[] anulacionCxp;
+        String rechazoCxp;
 
         Mundo(Long estado, Long emision) throws Exception {
             liquidacion.setId(7L);
@@ -72,7 +75,23 @@ public class CrearDocumentoCxpPruebas {
             return Proxy.newProxyInstance(tipo.getClassLoader(), new Class<?>[] { tipo }, (p, metodo, args) -> {
                 String nombre = metodo.getName();
                 llamadas.add(nombre);
-                if ("find".equals(nombre)) return args[0] == LiquidacionCompra.class ? liquidacion : null;
+                if ("find".equals(nombre)) {
+                    if (args[0] == LiquidacionCompraCompra.class) return lqccEnBase;
+                    return args[0] == LiquidacionCompra.class ? liquidacion : null;
+                }
+                if ("selectById".equals(nombre)) return liquidacion;
+                if ("validar".equals(nombre)) return args[0];
+                if ("selectActivasByLiquidacion".equals(nombre)) return new ArrayList<>();
+                if ("anularLiquidacionCompra".equals(nombre)) {
+                    anulacionCxp = args.clone();
+                    if (rechazoCxp != null) throw new IncomeException(rechazoCxp);
+                    Map<String, Object> ok = new java.util.HashMap<>();
+                    ok.put("exito", true);
+                    ok.put("asientoAnulado", 900L);
+                    ok.put("movimientosReversados", 2);
+                    ok.put("documentosCxpAnulados", List.of(31L));
+                    return ok;
+                }
                 if ("createQuery".equals(nombre)) {
                     String q = String.valueOf(args[0]);
                     List<Object> filas;
@@ -194,6 +213,48 @@ public class CrearDocumentoCxpPruebas {
         m.liquidacion.getFacturador().setEmpresa(null);
         Map<String, Object> sinEmpresa = m.servicio.crearDocumentoCxp(7L);
         verifica("facturador sin empresa: no aplica, como antes", Boolean.FALSE.equals(sinEmpresa.get("aplica")));
+
+        // ---- anular la liquidacion emitida: su LQCC se anula con el servicio de cxp
+        for (boolean cascada : new boolean[] { false, true }) {
+            m = new Mundo(5L, 1L);
+            m.lqccEnBase = lqcc(91L, "x", null, null, null);
+            m.lqccEnBase.setEstadoEmision(1L);
+            m.liquidacion.setDocumentoCxp(m.lqccEnBase);
+            r = m.servicio.anularLiquidacion(7L, "no procede", "PRUEBA", 1L, cascada);
+            String et = "anular con LQCC, cascada " + cascada;
+            verifica(et + ": llama al servicio de cxp con los mismos datos", m.anulacionCxp != null
+                    && java.util.Arrays.equals(m.anulacionCxp, new Object[] { 91L, "no procede", "PRUEBA", 1L, cascada }));
+            verifica(et + ": la liquidacion queda anulada", m.liquidacion.getEstado() == 0L && m.liquidacion.getEstadoEmision() == 3L);
+            verifica(et + ": no anula asientos por su cuenta", !m.llamadas.contains("anulaAsientoDeDocumento") && !m.llamadas.contains("revertirAplicacion"));
+            verifica(et + ": devuelve lo que hizo cxp", Long.valueOf(91L).equals(r.get("documentoCxpAnulado"))
+                    && Long.valueOf(900L).equals(r.get("asientoAnulado")) && Integer.valueOf(2).equals(r.get("movimientosProveedorReversados"))
+                    && List.of(31L).equals(r.get("documentosCxpAnulados")));
+        }
+
+        m = new Mundo(5L, 1L);
+        m.lqccEnBase = lqcc(91L, "x", null, null, null);
+        m.liquidacion.setDocumentoCxp(m.lqccEnBase);
+        m.rechazoCxp = "No se puede anular la liquidación de compra 91: tiene 1 pago(s) programado(s) vigente(s) [812 (estado 1)].";
+        String msg = null;
+        try {
+            m.servicio.anularLiquidacion(7L, "no procede", "PRUEBA", 1L, true);
+        } catch (IncomeException e) {
+            msg = e.getMessage();
+        }
+        verifica("anular con LQCC que no se puede: IncomeException (409) con el motivo de cxp", msg != null
+                && msg.startsWith("No se puede anular la liquidación 7 por su documento en cuentas por pagar: ") && msg.contains("812 (estado 1)"));
+        verifica("anular con LQCC que no se puede: la liquidacion no se toca", m.liquidacion.getEstado() == 5L && m.liquidacion.getEstadoEmision() == 1L);
+
+        m = new Mundo(5L, 1L);
+        m.lqccEnBase = lqcc(91L, "x", null, null, null);
+        m.lqccEnBase.setEstadoEmision(3L);
+        m.liquidacion.setDocumentoCxp(m.lqccEnBase);
+        m.servicio.anularLiquidacion(7L, "no procede", "PRUEBA", 1L, false);
+        verifica("anular con la LQCC ya anulada: no llama a cxp y anula la liquidacion", m.anulacionCxp == null && m.liquidacion.getEstado() == 0L);
+
+        m = new Mundo(5L, 1L);
+        m.servicio.anularLiquidacion(7L, "no procede", "PRUEBA", 1L, false);
+        verifica("anular sin LQCC: no llama a cxp y anula la liquidacion", m.anulacionCxp == null && m.liquidacion.getEstado() == 0L);
 
         System.setOut(salida);
         System.setErr(err);

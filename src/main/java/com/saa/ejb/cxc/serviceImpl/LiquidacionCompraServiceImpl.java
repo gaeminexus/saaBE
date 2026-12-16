@@ -98,6 +98,9 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 	@EJB
 	private com.saa.ejb.cxp.service.AplicacionPagoCxpService aplicacionPagoCxpService;
 
+	@EJB
+	private com.saa.ejb.cxp.service.LiquidacionCompraCompraService liquidacionCompraCompraService;
+
 	/** Catálogo de rubros: traduce el tipo de identificación interno al código del SRI. Ver
 	 *  {@link #resolverTipoIdentificacionSRI(com.saa.model.tsr.Titular)}. */
 	@EJB
@@ -2370,64 +2373,11 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 			System.out.println("✓ " + reversados + " movimiento(s) relacionado(s) reversados antes de anular la liquidación.");
 		}
 
-		// ÍTEM 18a: movimientos del LADO PROVEEDOR (pagos, retenciones emitidas cruzadas, cruces
-		// de anticipo, caja chica) contra la LiquidacionCompraCompra (PGS.LQCC) de esta
-		// liquidación -- mismo mecanismo que copia LiquidacionCompraCompraServiceImpl
-		// .anularLiquidacionCompra (consultarPorLiquidacion + revertirAplicacion). Antes de este
-		// ítem, esta rama sólo anulaba el asiento y marcaba la LQCC inactiva: las APLP quedaban
-		// vivas y, si eran cruces de anticipo, el saldo del anticipo seguía consumido.
+		// El documento CXP (PGS.LQCC) se anula con el servicio de CXP, en esta misma transacción: movimientos del lado
+		// proveedor, pagos programados, asiento y documento de la bandeja. Si no se puede, no se anula nada.
 		if (lqcc != null) {
-			List<com.saa.model.cxp.AplicacionPagoCxp> movimientosProveedor =
-					aplicacionPagoCxpService.consultarPorLiquidacion(lqcc.getId(), true);
-			if (!movimientosProveedor.isEmpty()) {
-				if (!anularEnCascada) {
-					StringBuilder detalleProveedor = new StringBuilder();
-					for (com.saa.model.cxp.AplicacionPagoCxp m : movimientosProveedor) {
-						if (detalleProveedor.length() > 0) detalleProveedor.append("; ");
-						detalleProveedor.append("tipo ").append(m.getTipoDocPago()).append(" $")
-								.append(m.getMontoAplicado()).append(" (id ").append(m.getId()).append(")");
-					}
-					throw new IncomeException("No se puede anular la liquidación " + idLiquidacion
-							+ ": su documento CXP (LQCC " + lqcc.getId() + ") tiene "
-							+ movimientosProveedor.size() + " movimiento(s) del lado proveedor sin "
-							+ "reversar: " + detalleProveedor + ". Reenvíe la anulación con "
-							+ "anularEnCascada=true para reversarlos todos junto con la liquidación.");
-				}
-				int reversadosProveedor = 0;
-				for (com.saa.model.cxp.AplicacionPagoCxp m : movimientosProveedor) {
-					aplicacionPagoCxpService.revertirAplicacion(m.getId(),
-							"Anulación en cascada de la liquidación " + idLiquidacion + ": " + motivoFinal,
-							idUsuario);
-					reversadosProveedor++;
-				}
-				resultado.put("movimientosProveedorReversados", reversadosProveedor);
-				System.out.println("✓ " + reversadosProveedor + " movimiento(s) del lado proveedor "
-						+ "reversados antes de anular la liquidación.");
-			}
-		}
-
-		if (lqcc != null) {
-			com.saa.model.cxp.LiquidacionCompraCompra lqccManaged =
-					em.find(com.saa.model.cxp.LiquidacionCompraCompra.class, lqcc.getId());
-			if (lqccManaged != null) {
-				if (lqccManaged.getAsiento() != null && lqccManaged.getAsiento().getCodigo() != null) {
-					// U-5b: sin try/catch: si el asiento falla, falla el proceso entero (nada queda sin asiento).
-					com.saa.model.cnt.Asiento asiento = em.find(
-							com.saa.model.cnt.Asiento.class, lqccManaged.getAsiento().getCodigo());
-					if (asiento != null && !Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(asiento.getEstado())) {
-						asiento.setEstado(Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO));
-						asiento.setMotivoAnulacion(motivoFinal);
-						asiento.setFechaAnulacion(ahora);
-						asiento.setUsuarioAnulacion(usuarioAnulacion);
-						asientoService.anulaAsientoDeDocumento(asiento); // C17: período cerrado -> reverso en período abierto
-						resultado.put("asientoAnulado", asiento.getCodigo());
-						System.out.println("✓ Asiento del documento CXP anulado: " + asiento.getCodigo());
-					}
-				}
-				lqccManaged.setEstado(Long.valueOf(Estado.INACTIVO));
-				em.merge(lqccManaged);
-				resultado.put("documentoCxpAnulado", lqccManaged.getId());
-			}
+			anularDocumentoCxpDeLaLiquidacion(idLiquidacion, lqcc.getId(), motivoFinal, usuarioAnulacion, idUsuario,
+					anularEnCascada, resultado);
 		}
 
 		liquidacion.setEstado(Long.valueOf(Estado.INACTIVO));
@@ -2447,6 +2397,29 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 		resultado.put("motivoAnulacion", motivoFinal);
 		resultado.put("usuarioAnulacion", usuarioAnulacion);
 		return resultado;
+	}
+
+	private void anularDocumentoCxpDeLaLiquidacion(Long idLiquidacion, Long idLqcc, String motivo, String usuario,
+			Long idUsuario, boolean anularEnCascada, java.util.Map<String, Object> resultado) throws Throwable {
+		com.saa.model.cxp.LiquidacionCompraCompra lqcc = em.find(com.saa.model.cxp.LiquidacionCompraCompra.class, idLqcc);
+		if (lqcc == null || Long.valueOf(3L).equals(lqcc.getEstadoEmision())) {
+			return; // no hay nada vivo que anular del lado CXP
+		}
+		java.util.Map<String, Object> anulado;
+		try {
+			anulado = liquidacionCompraCompraService.anularLiquidacionCompra(idLqcc, motivo, usuario, idUsuario, anularEnCascada);
+		} catch (IncomeException e) {
+			throw new IncomeException("No se puede anular la liquidación " + idLiquidacion
+					+ " por su documento en cuentas por pagar: " + e.getMessage());
+		}
+		if (!Boolean.TRUE.equals(anulado.get("exito"))) {
+			throw new IncomeException("No se puede anular la liquidación " + idLiquidacion
+					+ " por su documento en cuentas por pagar: " + anulado.get("mensaje"));
+		}
+		resultado.put("documentoCxpAnulado", idLqcc);
+		if (anulado.get("asientoAnulado") != null) resultado.put("asientoAnulado", anulado.get("asientoAnulado"));
+		if (anulado.get("movimientosReversados") != null) resultado.put("movimientosProveedorReversados", anulado.get("movimientosReversados"));
+		if (anulado.get("documentosCxpAnulados") != null) resultado.put("documentosCxpAnulados", anulado.get("documentosCxpAnulados"));
 	}
 
 	// =========================================================================
