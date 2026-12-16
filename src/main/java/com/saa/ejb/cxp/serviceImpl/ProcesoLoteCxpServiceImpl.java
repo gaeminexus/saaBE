@@ -594,18 +594,18 @@ public class ProcesoLoteCxpServiceImpl implements ProcesoLoteCxpService {
         // agregadas sobre el mismo conjunto de filas, así que salen coherentes
         // entre sí y de un viaje. Sin tabla de lotes — §5.1.
         //
-        // Los cinco primeros contadores PARTICIONAN la carga: cada documento cae
-        // en uno y solo uno, y la suma da `totalCarga`. Por eso el reparto se hace por
+        // Los cinco primeros contadores PARTICIONAN la carga, salvo ANULADO(7) y
+        // NO_ACEPTADO(8), que no son trabajo pendiente y no caen en ninguno: cada
+        // otro documento cae en uno y solo uno. Por eso el reparto se hace por
         // estadoDocumento y no por combinaciones de estado y pathXml — así no
         // puede quedar ni un solapamiento ni un hueco. `fueraVentana` es la
         // excepción declarada: es un subconjunto de sinXml, no una categoría
         // aparte, y por eso va fuera de la partición.
         Object[] c = (Object[]) em.createQuery(
                 "select count(doc), "
-                // sinXml: todo lo que no llegó a estado 2, 3 ni 4 — estado 1, 6 o nulo
+                // sinXml: lo pendiente de XML — todo menos 2, 3, 4, 7 (anulado) y 8 (no aceptado)
                 + "  sum(case when doc.estadoDocumento is null "
-                + "            or (doc.estadoDocumento <> 2 and doc.estadoDocumento <> 3 "
-                + "                and doc.estadoDocumento <> 4) then 1 else 0 end), "
+                + "            or doc.estadoDocumento not in (2, 3, 4, 7, 8) then 1 else 0 end), "
                 // conXml: estado 2 limpio
                 + "  sum(case when doc.estadoDocumento = 2 and doc.observacion is null "
                 + "            then 1 else 0 end), "

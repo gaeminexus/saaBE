@@ -310,6 +310,20 @@ public interface ProcesoCargaDocumentosService {
             Long idUsuario) throws Throwable;
 
     /**
+     * Anula el documento de la bandeja y, en la misma transacción, el comprobante registrado detrás (factura,
+     * liquidación, NC o ND) si está vivo, con el servicio de anulación de su tipo. Acepta un documento que ya está en
+     * {@code ANULADO(7)} con el comprobante vivo; si ya está todo anulado, responde {@code sinCambios}.
+     *
+     * @param anularEnCascada reversar los movimientos relacionados del comprobante; sin él, si los hay, se rechaza
+     * @throws com.saa.basico.util.IncomeException movimientos sin reversar o pagos programados vigentes. Nada queda grabado.
+     */
+    Map<String, Object> marcarDocumentoAnulado(Long idDocumentoCxp, String motivo,
+            Long idUsuario, boolean anularEnCascada) throws Throwable;
+
+    /** SOLO LECTURA: los documentos en {@code ANULADO(7)} cuyo comprobante registrado sigue vivo. */
+    java.util.List<Map<String, Object>> listarAnuladosConComprobanteVivo() throws Throwable;
+
+    /**
      * Obtiene el resumen de una carga (CargaArchivoTxt) con sus líneas (DetalleCargaTxt).
      */
     Map<String, Object> obtenerResumenCarga(Long idCargaTxt) throws Throwable;

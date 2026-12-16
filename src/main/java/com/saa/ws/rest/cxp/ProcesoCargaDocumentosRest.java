@@ -688,7 +688,8 @@ public class ProcesoCargaDocumentosRest {
                     ? Long.valueOf(params.get("idUsuario").toString()) : null;
 
             Map<String, Object> resultado = procesoCargaDocumentosService
-                    .marcarDocumentoAnulado(idDocumentoCxp, motivo, idUsuario);
+                    .marcarDocumentoAnulado(idDocumentoCxp, motivo, idUsuario,
+                            Boolean.TRUE.equals(params.get("anularEnCascada")));
 
             return Response.status(Response.Status.OK)
                     .entity(resultado).type(MediaType.APPLICATION_JSON).build();
@@ -710,6 +711,22 @@ public class ProcesoCargaDocumentosRest {
     // =========================================================
     // Consultas
     // =========================================================
+    /** SOLO LECTURA: documentos ANULADO(7) con el comprobante todavía vivo, para ofrecer «Completar anulación». */
+    @GET
+    @Path("/anuladosConComprobanteVivo")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response anuladosConComprobanteVivo() {
+        System.out.println("=== REST anuladosConComprobanteVivo");
+        try {
+            return Response.ok(procesoCargaDocumentosService.listarAnuladosConComprobanteVivo())
+                    .type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(errorMap("Error al listar los anulados con comprobante vivo: " + e.getMessage()))
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
     @GET
     @Path("/resumen/{idCargaTxt}")
     @Produces(MediaType.APPLICATION_JSON)

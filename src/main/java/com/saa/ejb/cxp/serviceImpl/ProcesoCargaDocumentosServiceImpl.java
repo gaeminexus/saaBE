@@ -104,6 +104,11 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
 
     // Destinos DAO
     @EJB private FacturaCompraDaoService                  facturaCompraDaoService;
+    // Anulación completa desde la bandeja: cada comprobante se anula con el servicio de su tipo.
+    @EJB private com.saa.ejb.cxp.service.FacturaCompraService           facturaCompraService;
+    @EJB private com.saa.ejb.cxp.service.NotaCreditoCompraService       notaCreditoCompraService;
+    @EJB private com.saa.ejb.cxp.service.NotaDebitoCompraService        notaDebitoCompraService;
+    @EJB private com.saa.ejb.cxp.service.LiquidacionCompraCompraService liquidacionCompraCompraService;
     @EJB private DetalleFacturaCompraDaoService           detalleFacturaCompraDaoService;
     @EJB private FormaPagoFacturaCompraDaoService         formaPagoFacturaCompraDaoService;
     @EJB private PathFacturaCompraDaoService              pathFacturaCompraDaoService;
@@ -1299,7 +1304,9 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         // sin contrapartida contable, que es un descuadre que no avisa.
         validarSinPagosVigentes(doc, "anular la contabilidad");
 
-        anularAsientoDeDocumento(doc.getTipoTablaDestino(), doc.getIdDocumentoBD(), nombreUsuarioObligatorio(idUsuario));
+        anularAsientoDeDocumento(doc.getTipoTablaDestino(), doc.getIdDocumentoBD(), nombreUsuarioObligatorio(idUsuario),
+                motivo != null && !motivo.trim().isEmpty() ? motivo.trim()
+                        : "Anulación de la contabilidad del documento cargado " + idDocumentoCxp);
 
         doc.setEstadoDocumento(ESTADO_XML_CARGADO);
         doc.setObservacion("CONTABILIDAD ANULADA" + (motivo != null && !motivo.trim().isEmpty()
@@ -1310,8 +1317,11 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         resultado.put("exito", true);
         resultado.put("idDocumentoCxp", idDocumentoCxp);
         resultado.put("estadoDocumento", doc.getEstadoDocumento());
-        resultado.put("mensaje", "Contabilidad anulada. Corrija las cuentas del grupo de producto "
-                + "y luego use Recontabilizar para generar el asiento nuevo.");
+        resultado.put("mensaje", "FACTURA_COMPRA".equals(doc.getTipoTablaDestino())
+                ? "Contabilidad anulada. Corrija las cuentas del grupo de producto "
+                        + "y luego use Recontabilizar para generar el asiento nuevo."
+                : "Contabilidad anulada. Este tipo de documento no se puede recontabilizar: si el emisor lo anuló, "
+                        + "use Anular; si necesita un asiento nuevo, avise a sistemas.");
         return resultado;
     }
 
@@ -1482,8 +1492,14 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         return resultado;
     }
 
-    /** Solo se recontabiliza una factura de compra con la contabilidad anulada. */
+    /** Solo se recontabiliza una factura de compra con la contabilidad anulada, y nunca una factura anulada. */
     private void validarRecontabilizable(DocumentoCxp doc) {
+        // Antes que el estado del documento: al anular la factura su DCXP pasa a ANULADO(7), y el mensaje de estado
+        // mandaria a «usar primero Anular contabilidad».
+        if ("FACTURA_COMPRA".equals(doc.getTipoTablaDestino()) && doc.getIdDocumentoBD() != null) {
+            exigirFacturaNoAnulada(em.find(FacturaCompra.class, doc.getIdDocumentoBD()));
+        }
+
         if (doc.getEstadoDocumento() == null || doc.getEstadoDocumento() != ESTADO_XML_CARGADO)
             throw new com.saa.basico.util.IncomeException(
                     "Solo se puede recontabilizar un documento con la contabilidad anulada "
@@ -1494,6 +1510,16 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
             throw new com.saa.basico.util.IncomeException(
                     "La recontabilización sólo está implementada para facturas de compra. "
                     + "Tipo de este documento: " + doc.getTipoTablaDestino());
+    }
+
+    /** Una factura anulada (ESTADOEMISION 3 o ESTADO inactivo) no lleva asiento. */
+    private void exigirFacturaNoAnulada(FacturaCompra fc) {
+        if (fc != null && (Long.valueOf(3L).equals(fc.getEstadoEmision())
+                || Long.valueOf(Estado.INACTIVO).equals(fc.getEstado()))) {
+            throw new com.saa.basico.util.IncomeException("FACTURA_ANULADA: la factura de compra N° "
+                    + nvlStr(fc.getNumero(), String.valueOf(fc.getId()))
+                    + " está anulada: no se le puede generar un asiento.");
+        }
     }
 
     /** Lote #21: ningun camino de registro acepta un documento «No aceptado»: hay que revertir la marca primero. */
@@ -1591,43 +1617,80 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
     @Override
     public Map<String, Object> marcarDocumentoAnulado(Long idDocumentoCxp, String motivo,
             Long idUsuario) throws Throwable {
-        // U-3: lo primero, el usuario (idUsuario) existe; sin usuario válido no se hace nada.
-        nombreUsuarioObligatorio(idUsuario);
+        return marcarDocumentoAnulado(idDocumentoCxp, motivo, idUsuario, false);
+    }
 
-        System.out.println("=== marcarDocumentoAnulado idDocumentoCxp=" + idDocumentoCxp);
+    @Override
+    public Map<String, Object> marcarDocumentoAnulado(Long idDocumentoCxp, String motivo,
+            Long idUsuario, boolean anularEnCascada) throws Throwable {
+        // U-3: lo primero, el usuario (idUsuario) existe; sin usuario válido no se hace nada.
+        String usuario = nombreUsuarioObligatorio(idUsuario);
+
+        System.out.println("=== marcarDocumentoAnulado idDocumentoCxp=" + idDocumentoCxp
+                + " anularEnCascada=" + anularEnCascada);
 
         DocumentoCxp doc = documentoCxpDaoService.selectById(idDocumentoCxp,
                 NombreEntidadesCompra.DOCUMENTO_CXP);
         if (doc == null)
             throw new Exception("DocumentoCxp no encontrado: " + idDocumentoCxp);
 
-        if (doc.getEstadoDocumento() != null && doc.getEstadoDocumento() == EstadoDocumentoCxp.ANULADO)
-            throw new com.saa.basico.util.IncomeException("El documento ya está anulado.");
-
-        validarSinPagosVigentes(doc, "anular el documento");
-
         String tipoDoc = doc.getTipoTablaDestino();
         Long idDocBD = doc.getIdDocumentoBD();
+        boolean yaEstabaEnSiete = doc.getEstadoDocumento() != null
+                && doc.getEstadoDocumento() == EstadoDocumentoCxp.ANULADO;
+        // null = detrás no hay comprobante que anular: sin registrar, fila borrada, ya anulado o una retención.
+        ComprobanteVivo vivo = comprobanteVivo(tipoDoc, idDocBD);
 
-        // docs/logica-negocio/cxp/ANULAR-DOCUMENTO-DESDE-BANDEJA.md §3.1.1: un documento registrado con
-        // el asiento todavía vivo no se anula: quedaría un asiento sin documento. Primero la contabilidad.
-        if (tipoDoc != null && idDocBD != null) {
-            com.saa.model.cnt.Asiento asientoVivo = obtenerAsientoDeDocumento(tipoDoc, idDocBD);
-            if (asientoVivo != null && asientoVivo.getEstado() != null
-                    && asientoVivo.getEstado().intValue() != com.saa.rubros.EstadoAsiento.ANULADO
-                    && asientoVivo.getEstado().intValue() != com.saa.rubros.EstadoAsiento.REVERSADO) {
-                throw new com.saa.basico.util.IncomeException("El documento tiene la contabilidad activa (asiento "
-                        + nvlStr(asientoVivo.getNumeroAlterno(), String.valueOf(asientoVivo.getCodigo()))
-                        + "). Anule primero la contabilidad.");
-            }
+        Map<String, Object> resultado = new HashMap<>();
+        resultado.put("exito", true);
+        resultado.put("idDocumentoCxp", idDocumentoCxp);
+        resultado.put("sinCambios", false);
+
+        if (yaEstabaEnSiete && vivo == null) {
+            resultado.put("estadoDocumento", doc.getEstadoDocumento());
+            resultado.put("sinCambios", true);
+            resultado.put("mensaje", "El documento ya estaba anulado y no tiene ningún comprobante vivo.");
+            return resultado;
         }
 
-        // §3.1.2: la retención recibida ya registrada se inactiva (cabecera y detalles) para que el ATS
-        // no la declare, y se reversa su aplicación sobre la factura de venta si quedó activa. Todo en
-        // esta misma transacción: si algo falla, no se anula nada.
         String queSeInactivo = null;
-        if (idDocBD != null && ("RETENCION_COMPRA_V2".equals(tipoDoc) || "RETENCION_COMPRA".equals(tipoDoc))) {
-            queSeInactivo = inactivarRetencionRecibida(tipoDoc, idDocBD, doc, motivo, idUsuario);
+        if (vivo != null) {
+            // El servicio del tipo anula comprobante y asiento, con sus guardas de movimientos. Misma transacción:
+            // su IncomeException deshace todo.
+            Map<String, Object> anulado = anularComprobante(vivo, motivo, usuario, idUsuario, anularEnCascada);
+            if (!Boolean.TRUE.equals(anulado.get("exito"))) {
+                throw new com.saa.basico.util.IncomeException(String.valueOf(anulado.get("mensaje")));
+            }
+            if (anulado.get("movimientosReversados") != null) {
+                resultado.put("movimientosReversados", anulado.get("movimientosReversados"));
+            }
+            Map<String, Object> comprobante = new HashMap<>();
+            comprobante.put("tipo", tipoDoc);
+            comprobante.put("id", idDocBD);
+            comprobante.put("numero", vivo.numero);
+            resultado.put("comprobanteAnulado", comprobante);
+        } else {
+            validarSinPagosVigentes(doc, "anular el documento");
+
+            // docs/logica-negocio/cxp/ANULAR-DOCUMENTO-DESDE-BANDEJA.md §3.1.1: un documento registrado con
+            // el asiento todavía vivo no se anula: quedaría un asiento sin documento. Primero la contabilidad.
+            if (tipoDoc != null && idDocBD != null) {
+                com.saa.model.cnt.Asiento asientoVivo = obtenerAsientoDeDocumento(tipoDoc, idDocBD);
+                if (asientoVivo != null && asientoVivo.getEstado() != null
+                        && asientoVivo.getEstado().intValue() != com.saa.rubros.EstadoAsiento.ANULADO
+                        && asientoVivo.getEstado().intValue() != com.saa.rubros.EstadoAsiento.REVERSADO) {
+                    throw new com.saa.basico.util.IncomeException("El documento tiene la contabilidad activa (asiento "
+                            + nvlStr(asientoVivo.getNumeroAlterno(), String.valueOf(asientoVivo.getCodigo()))
+                            + "). Anule primero la contabilidad.");
+                }
+            }
+
+            // §3.1.2: la retención recibida ya registrada se inactiva (cabecera y detalles) para que el ATS
+            // no la declare, y se reversa su aplicación sobre la factura de venta si quedó activa. Todo en
+            // esta misma transacción: si algo falla, no se anula nada.
+            if (idDocBD != null && ("RETENCION_COMPRA_V2".equals(tipoDoc) || "RETENCION_COMPRA".equals(tipoDoc))) {
+                queSeInactivo = inactivarRetencionRecibida(tipoDoc, idDocBD, doc, motivo, idUsuario);
+            }
         }
 
         doc.setEstadoDocumento(EstadoDocumentoCxp.ANULADO);
@@ -1635,13 +1698,111 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 ? ": " + motivo.trim() : "") + ".");
         documentoCxpDaoService.save(doc, doc.getId());
 
-        Map<String, Object> resultado = new HashMap<>();
-        resultado.put("exito", true);
-        resultado.put("idDocumentoCxp", idDocumentoCxp);
         resultado.put("estadoDocumento", doc.getEstadoDocumento());
-        resultado.put("mensaje", "Documento anulado. Este estado es definitivo: no se puede reprocesar."
+        resultado.put("mensaje", "Documento anulado"
+                + (vivo != null ? ", junto con " + vivo.descripcion + " N° " + vivo.numero : "")
+                + ". Este estado es definitivo: no se puede reprocesar."
                 + (queSeInactivo != null ? " " + queSeInactivo : ""));
         return resultado;
+    }
+
+    /** Comprobante de compra registrado detrás de un DocumentoCxp y todavía sin anular. */
+    private static final class ComprobanteVivo {
+        String tipo;
+        Long id;
+        String numero;
+        String descripcion;
+    }
+
+    /**
+     * El comprobante (factura, liquidación, NC o ND) al que apunta un DocumentoCxp, si existe y está vivo. La fila puede
+     * no existir: revertir la borra y no limpia DCXPIDBD.
+     */
+    private ComprobanteVivo comprobanteVivo(String tipo, Long idDocBD) {
+        if (tipo == null || idDocBD == null) return null;
+        String numero;
+        String descripcion;
+        Long estado;
+        Long emision;
+        switch (tipo) {
+            case "FACTURA_COMPRA": {
+                FacturaCompra x = em.find(FacturaCompra.class, idDocBD);
+                if (x == null) return null;
+                numero = x.getNumero(); estado = x.getEstado(); emision = x.getEstadoEmision();
+                descripcion = "la factura de compra";
+                break;
+            }
+            case "LIQUIDACION_COMPRA_COMPRA": {
+                com.saa.model.cxp.LiquidacionCompraCompra x = em.find(com.saa.model.cxp.LiquidacionCompraCompra.class, idDocBD);
+                if (x == null) return null;
+                numero = x.getNumero(); estado = x.getEstado(); emision = x.getEstadoEmision();
+                descripcion = "la liquidación de compra";
+                break;
+            }
+            case "NOTA_CREDITO_COMPRA": {
+                com.saa.model.cxp.NotaCreditoCompra x = em.find(com.saa.model.cxp.NotaCreditoCompra.class, idDocBD);
+                if (x == null) return null;
+                numero = x.getNumero(); estado = x.getEstado(); emision = x.getEstadoEmision();
+                descripcion = "la nota de crédito de compra";
+                break;
+            }
+            case "NOTA_DEBITO_COMPRA": {
+                com.saa.model.cxp.NotaDebitoCompra x = em.find(com.saa.model.cxp.NotaDebitoCompra.class, idDocBD);
+                if (x == null) return null;
+                numero = x.getNumero(); estado = x.getEstado(); emision = x.getEstadoEmision();
+                descripcion = "la nota de débito de compra";
+                break;
+            }
+            default:
+                return null;
+        }
+        if (Long.valueOf(3L).equals(emision) || Long.valueOf(Estado.INACTIVO).equals(estado)) return null;
+        ComprobanteVivo vivo = new ComprobanteVivo();
+        vivo.tipo = tipo;
+        vivo.id = idDocBD;
+        vivo.numero = nvlStr(numero, String.valueOf(idDocBD));
+        vivo.descripcion = descripcion;
+        return vivo;
+    }
+
+    private Map<String, Object> anularComprobante(ComprobanteVivo vivo, String motivo, String usuario,
+            Long idUsuario, boolean anularEnCascada) throws Throwable {
+        switch (vivo.tipo) {
+            case "FACTURA_COMPRA":
+                return facturaCompraService.anularFacturaCompra(vivo.id, motivo, usuario, idUsuario, anularEnCascada);
+            case "LIQUIDACION_COMPRA_COMPRA":
+                return liquidacionCompraCompraService.anularLiquidacionCompra(vivo.id, motivo, usuario, idUsuario, anularEnCascada);
+            case "NOTA_CREDITO_COMPRA":
+                return notaCreditoCompraService.anularNotaCreditoCompra(vivo.id, motivo, usuario, idUsuario, anularEnCascada);
+            default:
+                return notaDebitoCompraService.anularNotaDebitoCompra(vivo.id, motivo, usuario, idUsuario, anularEnCascada);
+        }
+    }
+
+    @Override
+    public List<Map<String, Object>> listarAnuladosConComprobanteVivo() throws Throwable {
+        System.out.println("=== listarAnuladosConComprobanteVivo");
+        List<DocumentoCxp> anulados = em.createQuery(
+                "select d from DocumentoCxp d where d.estadoDocumento = :anulado and d.idDocumentoBD is not null "
+                + "and d.tipoTablaDestino in ('FACTURA_COMPRA', 'LIQUIDACION_COMPRA_COMPRA', 'NOTA_CREDITO_COMPRA', 'NOTA_DEBITO_COMPRA') "
+                + "order by d.id", DocumentoCxp.class)
+                .setParameter("anulado", Long.valueOf(EstadoDocumentoCxp.ANULADO))
+                .getResultList();
+        List<Map<String, Object>> lista = new ArrayList<>();
+        for (DocumentoCxp doc : anulados) {
+            ComprobanteVivo vivo = comprobanteVivo(doc.getTipoTablaDestino(), doc.getIdDocumentoBD());
+            if (vivo == null) continue;
+            Map<String, Object> fila = new java.util.LinkedHashMap<>();
+            fila.put("idDocumentoCxp", doc.getId());
+            fila.put("idEmpresa", doc.getEmpresa() != null ? doc.getEmpresa().getCodigo() : null);
+            fila.put("serieComprobante", doc.getSerieComprobante());
+            fila.put("tipoTablaDestino", doc.getTipoTablaDestino());
+            fila.put("idComprobante", doc.getIdDocumentoBD());
+            fila.put("numero", vivo.numero);
+            fila.put("observacion", doc.getObservacion());
+            lista.add(fila);
+        }
+        return lista;
     }
 
     /**
@@ -2531,7 +2692,8 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                                 "La factura de compra tiene " + aplic.size()
                                 + " pago(s) aplicados. Reverse primero esos pagos antes de marcarla como reembolso.");
                     // Si tiene asiento activo → anularlo
-                    anularAsientoDeDocumento("FACTURA_COMPRA", doc.getIdDocumentoBD(), nombreUsuarioObligatorio(idUsuario));
+                    anularAsientoDeDocumento("FACTURA_COMPRA", doc.getIdDocumentoBD(), nombreUsuarioObligatorio(idUsuario),
+                            "Cambio de marca de reembolso del documento cargado " + doc.getId());
                     fc.setEsReembolso(1L);
                     if (fc.getCodDocReembolso() == null) fc.setCodDocReembolso("41");
                     facturaCompraDaoService.save(fc, fc.getId());
@@ -2581,6 +2743,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         String usuario = nombreUsuarioObligatorio(idUsuario);
         FacturaCompra fc = em.find(FacturaCompra.class, idFacturaCompra);
         if (fc == null) throw new com.saa.basico.util.IncomeException("FacturaCompra no encontrada: " + idFacturaCompra);
+        exigirFacturaNoAnulada(fc);
 
         @SuppressWarnings("unchecked")
         java.util.List<ReembolsoFacturaCompra> reembolsos = em.createNamedQuery(
@@ -4246,7 +4409,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         }
 
         // ── Anular asiento contable vinculado ──────────────────────────────────
-        anularAsientoDeDocumento(tipo, idDocBD, usuario);
+        anularAsientoDeDocumento(tipo, idDocBD, usuario, "Reversión del documento cargado " + doc.getId());
 
         switch (tipo) {
             case "FACTURA_COMPRA":
@@ -4387,9 +4550,10 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
 
     /**
      * Anula el asiento contable vinculado al documento CXP cambiando su estado a ANULADO (2).
-     * Si el documento no tiene asiento vinculado, no hace nada.
+     * Si el documento no tiene asiento vinculado, o ese asiento ya está anulado o reversado, no hace nada.
+     * Deja quién, cuándo y por qué (ASNTUSAN, ASNTFCAN, ASNTMTAN).
      */
-    private void anularAsientoDeDocumento(String tipo, Long idDocBD, String usuario) throws Throwable {
+    private void anularAsientoDeDocumento(String tipo, Long idDocBD, String usuario, String motivo) throws Throwable {
         // U-5b: sin try/catch: si el asiento falla, falla el proceso entero (nada queda sin asiento).
         com.saa.model.cnt.Asiento asiento = null;
         switch (tipo) {
@@ -4424,9 +4588,16 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
                 break;
             }
         }
-        if (asiento != null) {
+        if (asiento != null && (Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(asiento.getEstado())
+                || Long.valueOf(com.saa.rubros.EstadoAsiento.REVERSADO).equals(asiento.getEstado()))) {
+            // En período cerrado anulaAsientoDeDocumento reversa: repetirlo generaría un segundo reverso.
+            System.out.println("ℹ Asiento " + asiento.getNumeroAlterno() + " ya estaba anulado o reversado, no se toca.");
+        } else if (asiento != null) {
             asiento.setEstado((long) com.saa.rubros.EstadoAsiento.ANULADO);
             asiento.setUsuarioAnulacion(usuario); // U-5b: la anulación queda a nombre de quien revierte (validado), sin relleno
+            asiento.setFechaAnulacion(LocalDateTime.now());
+            String motivoFinal = motivo.trim();
+            asiento.setMotivoAnulacion(motivoFinal.length() > 1000 ? motivoFinal.substring(0, 1000) : motivoFinal);
             asientoService.anulaAsientoDeDocumento(asiento); // C17: período cerrado -> reverso en período abierto
             System.out.println("✓ Asiento " + asiento.getNumeroAlterno() + " anulado por reversión del documento " + tipo + " id=" + idDocBD);
         } else {

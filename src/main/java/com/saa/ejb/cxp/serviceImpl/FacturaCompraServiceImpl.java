@@ -219,11 +219,18 @@ public class FacturaCompraServiceImpl implements FacturaCompraService {
 			System.out.println("✓ " + reversados + " movimiento(s) relacionado(s) reversados antes de anular la factura.");
 		}
 
+		// Después de la cascada (que anula o rechaza los pagos confirmados): un pago programado que siga vigente se
+		// podría ejecutar contra una factura anulada.
+		exigirSinPagosProgramadosVigentes(idFactura);
+
 		if (factura.getAsiento() != null && factura.getAsiento().getCodigo() != null) {
 			// U-5b: sin try/catch: si el asiento falla, falla el proceso entero (nada queda sin asiento).
 			com.saa.model.cnt.Asiento asiento = em.find(
 					com.saa.model.cnt.Asiento.class, factura.getAsiento().getCodigo());
-			if (asiento != null && !Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(asiento.getEstado())) {
+			// REVERSADO también se salta: «Anular contabilidad» en un período cerrado ya lo reversó (C17), y
+			// volver a anularlo generaría un segundo reverso.
+			if (asiento != null && !Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(asiento.getEstado())
+					&& !Long.valueOf(com.saa.rubros.EstadoAsiento.REVERSADO).equals(asiento.getEstado())) {
 				asiento.setEstado(Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO));
 				asiento.setMotivoAnulacion(motivoFinal);
 				asiento.setFechaAnulacion(ahora);
@@ -241,6 +248,7 @@ public class FacturaCompraServiceImpl implements FacturaCompraService {
 		factura.setFechaAnulacion(ahora);
 		factura.setUsuarioAnulacion(usuarioAnulacion);
 		facturaCompraDaoService.save(factura, factura.getId());
+		java.util.List<Long> documentosAnulados = anularDocumentosDeLaBandeja(idFactura, motivoFinal);
 		em.flush();
 
 		System.out.println("✓ Factura de compra anulada: " + idFactura
@@ -248,12 +256,72 @@ public class FacturaCompraServiceImpl implements FacturaCompraService {
 
 		resultado.put("exito", true);
 		resultado.put("mensaje", "Factura de compra N° " + (factura.getNumero() != null ? factura.getNumero()
-				: String.valueOf(idFactura)) + " anulada correctamente.");
+				: String.valueOf(idFactura)) + " anulada correctamente." + textoDocumentosAnulados(documentosAnulados));
+		if (!documentosAnulados.isEmpty()) {
+			resultado.put("documentosCxpAnulados", documentosAnulados);
+		}
 		resultado.put("idFactura", idFactura);
 		resultado.put("motivoAnulacion", motivoFinal);
 		resultado.put("fechaAnulacion", ahora.toString());
 		resultado.put("usuarioAnulacion", usuarioAnulacion);
 		return resultado;
+	}
+
+	private void exigirSinPagosProgramadosVigentes(Long idFactura) {
+		java.util.List<PagoProgramado> pagos = em.createQuery(
+				"select p from PagoProgramado p where p.facturaCompra.id = :id "
+				+ "and (p.estado is null or p.estado not in (:anulado, :rechazado))", PagoProgramado.class)
+				.setParameter("id", idFactura)
+				.setParameter("anulado", Long.valueOf(com.saa.rubros.EstadoPagoProgramado.ANULADO))
+				.setParameter("rechazado", Long.valueOf(com.saa.rubros.EstadoPagoProgramado.RECHAZADO))
+				.getResultList();
+		if (pagos.isEmpty()) return;
+		StringBuilder ids = new StringBuilder();
+		for (PagoProgramado p : pagos) {
+			if (ids.length() > 0) ids.append(", ");
+			ids.append(p.getId()).append(" (estado ").append(p.getEstado()).append(")");
+		}
+		throw new IncomeException("No se puede anular la factura de compra " + idFactura + ": tiene " + pagos.size()
+				+ " pago(s) programado(s) vigente(s) [" + ids + "]. Anúlelos primero desde la bandeja de pagos.");
+	}
+
+	/**
+	 * Los documentos de la bandeja (PGS.DCXP) registrados como esta factura pasan a ANULADO(7), terminal. Sin esto, uno
+	 * con la contabilidad anulada seguiría «pendiente de recontabilizar». Misma transacción que la anulación.
+	 *
+	 * @return ids de los documentos que se anularon ahora
+	 */
+	private java.util.List<Long> anularDocumentosDeLaBandeja(Long idFactura, String motivo) {
+		java.util.List<Long> anulados = new ArrayList<>();
+		java.util.List<com.saa.model.cxp.DocumentoCxp> documentos = em.createQuery(
+				"select d from DocumentoCxp d where d.tipoTablaDestino = :tipo and d.idDocumentoBD = :id",
+				com.saa.model.cxp.DocumentoCxp.class)
+				.setParameter("tipo", "FACTURA_COMPRA")
+				.setParameter("id", idFactura)
+				.getResultList();
+		for (com.saa.model.cxp.DocumentoCxp doc : documentos) {
+			Long estado = doc.getEstadoDocumento();
+			if (estado != null && (estado == com.saa.rubros.EstadoDocumentoCxp.ANULADO
+					|| estado == com.saa.rubros.EstadoDocumentoCxp.REVERTIDO)) {
+				continue;
+			}
+			doc.setEstadoDocumento(com.saa.rubros.EstadoDocumentoCxp.ANULADO);
+			doc.setObservacion(com.saa.ejb.rpr.util.TextoBytes.truncarBytes(
+					"ANULADO: la factura de compra fue anulada. Motivo: " + motivo, 1990));
+			anulados.add(doc.getId());
+		}
+		return anulados;
+	}
+
+	private String textoDocumentosAnulados(java.util.List<Long> ids) {
+		if (ids.isEmpty()) return "";
+		if (ids.size() == 1) return " El documento " + ids.get(0) + " de la bandeja quedó anulado.";
+		StringBuilder texto = new StringBuilder();
+		for (Long id : ids) {
+			if (texto.length() > 0) texto.append(", ");
+			texto.append(id);
+		}
+		return " Los documentos " + texto + " de la bandeja quedaron anulados.";
 	}
 
 	// =====================================================================

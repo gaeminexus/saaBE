@@ -160,3 +160,49 @@ documento **no tuvo movimiento**. Se le agrega la guarda que le falta:
    que validar que ya esté anulado y avisar si no lo está.
 3. **Caso A: ¿el `DocumentoCxp` anulado debe poder volver a procesarse**, o queda cerrado para
    siempre? Cambia si `ANULADO(7)` es terminal.
+
+---
+
+## 6. Anulación completa (implementado 2026-12-16)
+
+Origen: una factura que el proveedor anuló se procesó con «Anular contabilidad». Quedó el asiento anulado, el
+documento en 2 «pendiente de recontabilizar» y **la factura viva, saliendo por pagar**. Esta sección describe lo que
+hace el código; las secciones 1 a 5 son el diseño original del 2026-08-31.
+
+### 6.1 Qué hace cada botón
+
+| Acción | Endpoint | Comprobante | Asiento | DCXP |
+|---|---|---|---|---|
+| Anular contabilidad | `POST /carga-documentos/anularContabilidad/{dcxp}` | **sigue vivo y por pagar** | anulado, con fecha y motivo | 2 |
+| Recontabilizar | `POST /carga-documentos/recontabilizar/{dcxp}` | vivo (solo facturas) | nuevo | 3 |
+| Anular (Consulta) | `POST /fctc/anular/{id}` | anulado | anulado | 7, todos los que apuntan a la factura salvo los 6 |
+| Anular documento (bandeja) | `POST /carga-documentos/anularDocumento/{dcxp}` | anulado, con el servicio de su tipo | anulado | 7 |
+
+### 6.2 Reglas
+
+- **Una factura anulada** (`ESTADOEMISION = 3` o `ESTADO = 0`) **no recibe asiento**: `recontabilizar`,
+  `recontabilizarComo` (409) y `contabilizarReembolso` (422) responden `FACTURA_ANULADA: ...`.
+- **Guardas para anular una factura**, iguales por los dos endpoints porque están en `anularFacturaCompra`: aplicaciones
+  vigentes (se reversan solo con `anularEnCascada = true`) y pagos programados que no estén anulados ni rechazados
+  (se anulan antes desde la bandeja de pagos).
+- **`/anularDocumento` es idempotente.** Acepta un DCXP en 7 con el comprobante vivo y completa la anulación; si ya está
+  todo anulado responde 200 con `sinCambios: true`.
+- **`DCXPIDBD` puede apuntar a una fila borrada** (revertir borra el comprobante y no limpia el id). Si la fila no
+  existe, no hay comprobante.
+- **El asiento anulado queda con `ASNTUSAN`, `ASNTFCAN` y `ASNTMTAN`.** Un asiento que ya está ANULADO o REVERSADO no se
+  vuelve a tocar: en período cerrado anular es reversar, y repetirlo generaría un segundo reverso.
+- **NC, ND, liquidaciones y retenciones no se recontabilizan.** «Anular contabilidad» se lo dice en el mensaje.
+- **Retenciones:** `/anularDocumento` mantiene su camino propio (exige la contabilidad anulada antes e inactiva la
+  retención).
+
+### 6.3 Casos anteriores
+
+`GET /carga-documentos/anuladosConComprobanteVivo` lista los DCXP en 7 cuyo comprobante sigue vivo (los dejaba así el
+botón «Anular documento» antes de este cambio). Se completan con el mismo `POST /anularDocumento/{dcxp}`. Un DCXP en 2
+con la factura viva es un estado normal y no sale ahí.
+
+### 6.4 Contadores de la carga TXT
+
+`sinXml` no cuenta `ANULADO(7)` ni `NO_ACEPTADO(8)`.
+
+Prueba: `sh tools/pruebas/correr-pruebas-anularfacturacompra.sh`.
