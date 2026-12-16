@@ -1412,3 +1412,13 @@ siguiente cierre provisiona el interés pendiente de **todas** las cuotas vencid
 cerrados); el ④ solo devenga el rango del mes. El cobro reversa provisión solo hasta el saldo provisionado de cada cuota.
 
 **Pruebas:** `sh tools/pruebas/correr-pruebas-estadopormora.sh`.
+
+## 14. Fechas de un cobro tardío: cartera con la de pago, asientos con la de afectación (2026-12-16)
+
+- **Cartera** (cuotas, `PGPRFCHA`, mora a la fecha, clasificación por banda, control C31c de terminación): **fecha de pago** (`CBCRFCHA`).
+- **Todo asiento** que dispare el cobro: **fecha de afectación** (`CBCRFCAF`). No se valida ni se asienta nada en el período de la fecha de pago, que puede estar cerrado.
+- La fecha de afectación llega al motor por `SolicitudPagoCuota.fechaAfectacion` → `ContextoPago.fechaAfectacion` (PAGO_CUOTA, PAGO_MULTIPLE y las líneas de préstamo de COBRO_MIXTO). La regla está en `ReglaFechaContableCobro`.
+- Asientos que dependen de eso: baja de garantía en cuentas de orden cuando el pago cancela el préstamo (`MotorPagoPrestamoServiceImpl.aplicarPago`), reverso de devengo y provisión de la mora no cobrada (`reversarMoraNoCobrada`) y re-bandeo del abono a capital con tabla regenerada (`ContabilidadPrestamoServiceImpl.contabilizarAbonoCapital`).
+- `GarantiaOrdenPrestamoService.sincronizar` recibe por separado la fecha del asiento (afectación) y el día del control cronológico C31c (pago).
+- Sin fecha de afectación (operaciones que no nacen de un cobro) todo sigue fechándose con la fecha de la operación.
+- Prueba: `sh tools/pruebas/correr-pruebas-fechacontablecobro.sh`.

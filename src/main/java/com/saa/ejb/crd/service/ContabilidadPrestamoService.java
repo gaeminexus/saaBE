@@ -58,10 +58,12 @@ public interface ContabilidadPrestamoService {
      * @param idEmpresa Empresa contable — SIEMPRE derivada del lado del servidor (la cuenta
      *                  bancaria del cobro, vía {@code derivarEmpresaCobro}), nunca la que
      *                  mandaría un cliente (contrato API-EMPRESA-CONTABLE-CRD.md §2).
+     * @param fechaAfectacion Fecha del asiento (la de afectación del cobro). Las bandas se siguen
+     *                  clasificando a la fecha del evento (la de pago). Null: se fecha con la del evento.
      * @return Código del asiento creado, o null si la contabilidad no está activa o si el
      *         abono no generó ninguna diferencia de banda que reclasificar.
      */
-    Long contabilizarAbonoCapital(EventoPrestamo evento, Long idEmpresa) throws Throwable;
+    Long contabilizarAbonoCapital(EventoPrestamo evento, Long idEmpresa, java.time.LocalDate fechaAfectacion) throws Throwable;
 
     /**
      * Abono a capital 100% con aportes, llamada DIRECTA (sin cobro CBCR) — AA5/AA6, 2026-10-12.

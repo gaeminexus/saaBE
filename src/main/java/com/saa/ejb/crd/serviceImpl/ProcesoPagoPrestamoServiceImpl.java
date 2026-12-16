@@ -252,6 +252,9 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
         ContextoPago ctx = crearContexto(TIPO_PAGO_MANUAL, solicitud.getUsuario(),
             solicitud.getObservacion(), fechaPagoHora, evento.getCodigo(),
             solicitud.getRutaDocumentoRespaldo(), solicitud.getIdEmpresa());
+        // Cobro tardío: los asientos que dispara el motor (baja de garantía, reverso de mora no cobrada) van con la
+        // fecha de afectación; las cuotas y los PGPR, con fechaPagoHora.
+        ctx.setFechaAfectacion(solicitud.getFechaAfectacion());
 
         ResultadoAplicacionPago resultado = motorPagoPrestamoService.aplicarPago(
             prestamo.getCodigo(), valor, ctx);

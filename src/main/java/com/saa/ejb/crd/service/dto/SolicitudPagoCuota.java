@@ -29,7 +29,21 @@ public class SolicitudPagoCuota {
      */
     private Long idEmpresa;
 
+    /**
+     * Fecha de afectación contable del cobro (CBCRFCAF). La pone CobroCreditoServiceImpl.procesarCobro: con ella se
+     * fechan los asientos que dispara el pago; {@link #fechaPago} sigue siendo la de cartera. Null fuera de un cobro.
+     */
+    private LocalDate fechaAfectacion;
+
     public SolicitudPagoCuota() {
+    }
+
+    public LocalDate getFechaAfectacion() {
+        return fechaAfectacion;
+    }
+
+    public void setFechaAfectacion(LocalDate fechaAfectacion) {
+        this.fechaAfectacion = fechaAfectacion;
     }
 
     public Long getIdPrestamo() {

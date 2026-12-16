@@ -19,6 +19,7 @@ import com.saa.ejb.crd.dao.PrestamoDaoService;
 import com.saa.ejb.crd.service.ClasificadorBandaService;
 import com.saa.ejb.crd.service.ConfiguracionContabilidadService;
 import com.saa.ejb.crd.service.ContabilidadPrestamoService;
+import com.saa.ejb.crd.service.ReglaFechaContableCobro;
 import com.saa.ejb.crd.service.ContabilizacionIndividualCreditoService;
 import com.saa.ejb.crd.service.dto.BandaProductoDetalle;
 import com.saa.ejb.crd.service.dto.ContextoPago;
@@ -620,7 +621,7 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
     }
 
     @Override
-    public Long contabilizarAbonoCapital(EventoPrestamo evento, Long idEmpresa) throws Throwable {
+    public Long contabilizarAbonoCapital(EventoPrestamo evento, Long idEmpresa, LocalDate fechaAfectacion) throws Throwable {
         System.out.println("ContabilidadPrestamoService.contabilizarAbonoCapital - Evento: "
                 + (evento != null ? evento.getCodigo() : null));
 
@@ -637,6 +638,8 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
                     + ": falta idEmpresa.");
         }
         LocalDate fechaCorte = evento.getFecha() != null ? evento.getFecha().toLocalDate() : LocalDate.now();
+        // Cobro tardío: la banda se clasifica a la fecha de pago (fechaCorte); el asiento va con la de afectación.
+        LocalDate fechaAsiento = ReglaFechaContableCobro.delAsiento(fechaAfectacion, fechaCorte);
         String prefijo = "Re-bandeo abono a capital - evento " + evento.getCodigo();
 
         List<com.saa.ejb.crd.service.dto.ResultadoReversoDevengo> reversosDevengo = new ArrayList<>();
@@ -649,11 +652,11 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
             return null;
         }
 
-        Asiento asiento = asientoContableService.generarAsiento(idEmpresa, TipoAsientos.CREDITOS, fechaCorte,
+        Asiento asiento = asientoContableService.generarAsiento(idEmpresa, TipoAsientos.CREDITOS, fechaAsiento,
                 prefijo, evento.getUsuario(), lineas, Long.valueOf(ModuloSistema.CUENTAS_POR_COBRAR));
 
         for (com.saa.ejb.crd.service.dto.ResultadoReversoDevengo reversoDevengo : reversosDevengo) {
-            devengoCompletoService.registrarReverso(reversoDevengo, asiento.getCodigo(), fechaCorte, evento.getUsuario());
+            devengoCompletoService.registrarReverso(reversoDevengo, asiento.getCodigo(), fechaAsiento, evento.getUsuario());
         }
         System.out.println("  ✅ contabilizarAbonoCapital OK (re-bandeo) - Asiento: " + asiento.getCodigo()
                 + " - Evento: " + evento.getCodigo());

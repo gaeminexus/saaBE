@@ -565,7 +565,8 @@ public class AbonoCapitalPrestamoServiceImpl implements AbonoCapitalPrestamoServ
                 movimientosAporte, solicitud.getIdEmpresa(),
                 solicitud.getFechaAfectacion() != null ? solicitud.getFechaAfectacion() : fecha);
         } else {
-            numeroAsiento = contabilidadPrestamoService.contabilizarAbonoCapital(evento, solicitud.getIdEmpresa());
+            numeroAsiento = contabilidadPrestamoService.contabilizarAbonoCapital(evento, solicitud.getIdEmpresa(),
+                solicitud.getFechaAfectacion());
         }
         if (numeroAsiento != null) {
             evento.setNumeroAsiento(numeroAsiento);

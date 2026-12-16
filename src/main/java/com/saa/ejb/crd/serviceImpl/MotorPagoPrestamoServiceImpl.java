@@ -19,6 +19,7 @@ import com.saa.ejb.crd.service.PagoPrestamoService;
 import com.saa.ejb.crd.service.PrelacionCuotas;
 import com.saa.ejb.crd.service.ProcesoMoraPrestamoService;
 import com.saa.ejb.crd.service.CuotaDesdePagos;
+import com.saa.ejb.crd.service.ReglaFechaContableCobro;
 import com.saa.ejb.crd.service.SaldoOtrosRespaldo;
 import com.saa.ejb.crd.service.dto.ContextoPago;
 import com.saa.ejb.crd.service.dto.DetalleAplicacionCuota;
@@ -409,11 +410,13 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
             // C31c: con el estado anterior y el control cronológico (la fecha de los PGPR de esta operación es
             // ctx.fechaPago, o ahora si no viene — la misma regla de aplicarPagoACuota).
             java.time.LocalDate fechaBaja = ctx == null ? null
-                : ctx.getFechaAfectacion() != null ? ctx.getFechaAfectacion()
-                : ctx.getFechaPago() != null ? ctx.getFechaPago().toLocalDate() : null;
+                : ReglaFechaContableCobro.delAsiento(ctx.getFechaAfectacion(), ctx.getFechaPago());
+            // El control cronológico de C31c es de cartera: sigue mirando desde la fecha de pago.
+            java.time.LocalDate diaControl = ctx == null ? null
+                : ReglaFechaContableCobro.diaDeControlDeTerminacion(ctx.getFechaAfectacion(), ctx.getFechaPago());
             LocalDateTime fechaPagos = ctx != null && ctx.getFechaPago() != null ? ctx.getFechaPago() : LocalDateTime.now();
             garantiaOrdenPrestamoService.sincronizar(prestamo, estadoAnteriorC31, ctx != null ? ctx.getIdEmpresa() : null,
-                fechaBaja, fechaPagos, ctx != null ? ctx.getUsuario() : null,
+                fechaBaja, diaControl, fechaPagos, ctx != null ? ctx.getUsuario() : null,
                 "cancelado por pago" + (ctx != null && ctx.getTipoPago() != null ? " " + ctx.getTipoPago() : ""));
         }
         resultado.setPrestamoCancelado(cancelado);
@@ -750,8 +753,8 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
             throw new IncomeException("C43: no se pudo determinar la empresa para reversar la mora no cobrada de la"
                 + " cuota " + cuota.getCodigo() + " del préstamo " + idPrestamo + " (el contexto del pago no la trae).");
         }
-        java.time.LocalDate fecha = ctx != null && ctx.getFechaAfectacion() != null ? ctx.getFechaAfectacion()
-            : fechaPago.toLocalDate();
+        java.time.LocalDate fecha = ReglaFechaContableCobro.delAsiento(ctx != null ? ctx.getFechaAfectacion() : null,
+            fechaPago);
         double moraQueda = redondear(nullSafe(cuota.getMoraPagado()));
         List<Object[]> detalleMora = new ArrayList<Object[]>();
         detalleMora.add(new Object[]{ cuota.getCodigo(), Double.valueOf(redondear(moraQueda + moraApartada)),

@@ -85,3 +85,7 @@ Cuando hay depósito, va por CBCR y ya tiene las dos fechas (§2). Cuando es **1
 - El **reverso de la provisión** en Petro, cruce de valores, jubilados, precancelación y condonación: sale en el
   asiento de cada uno. No hay cambio de contrato en esos procesos.
 - El **cobro tardío** (§6.2 del diseño y R1): dentro de `procesar`.
+
+## 6. Al procesar un cobro tardío (2026-12-16)
+
+`POST /rest/cbcr/{id}/procesar` con fecha de pago en un período cerrado y fecha de afectación en uno abierto **procesa**: la cartera se aplica con la fecha de pago y todos los asientos (incluidos la baja de garantía si el cobro cancela el préstamo, el reverso de mora no cobrada y el re-bandeo de un abono a capital) se fechan con la de afectación. No cambia ningún request ni respuesta. Detalle: `ESPECIFICACION-SERVICIOS-PAGO-PRESTAMOS.md` §14.

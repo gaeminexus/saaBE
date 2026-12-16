@@ -116,6 +116,12 @@ public class GarantiaOrdenPrestamoServiceImpl implements GarantiaOrdenPrestamoSe
     @Override
     public Long sincronizar(Prestamo prestamo, Long estadoAnterior, Long idEmpresa, LocalDate fecha,
             LocalDateTime pagosHasta, String usuario, String causa) throws Throwable {
+        return sincronizar(prestamo, estadoAnterior, idEmpresa, fecha, fecha, pagosHasta, usuario, causa);
+    }
+
+    @Override
+    public Long sincronizar(Prestamo prestamo, Long estadoAnterior, Long idEmpresa, LocalDate fecha,
+            LocalDate diaControl, LocalDateTime pagosHasta, String usuario, String causa) throws Throwable {
         if (prestamo == null || prestamo.getCodigo() == null || prestamo.getIdEstado() == null) {
             return null;
         }
@@ -130,7 +136,7 @@ public class GarantiaOrdenPrestamoServiceImpl implements GarantiaOrdenPrestamoSe
                     + ": estado antes de la operación " + estadoAnterior + " (no estaba vivo)");
                 return null;
             }
-            if (pagosHasta != null && terminaPorPagosPosteriores(prestamo, fecha, pagosHasta)) {
+            if (pagosHasta != null && terminaPorPagosPosteriores(prestamo, diaControl, pagosHasta)) {
                 return null;
             }
         } else if (!vivo) {

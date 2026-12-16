@@ -2105,6 +2105,8 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         solicitud.setUsuario(usuario);
         solicitud.setObservacion(observacionLinea(cobro, linea));
         solicitud.setFechaPago(cobro.getFecha());
+        // La cartera se aplica con la fecha de pago; los asientos que dispare el motor, con la de afectación.
+        solicitud.setFechaAfectacion(cobro.getFechaAfectacion());
         solicitud.setRutaDocumentoRespaldo(cobro.getRutaRespaldo());
         // idEmpresa lo pone CBCR con la empresa derivada de la cuenta bancaria del cobro,
         // NUNCA la que vino del cliente (contrato API-EMPRESA-CONTABLE-CRD.md §2).

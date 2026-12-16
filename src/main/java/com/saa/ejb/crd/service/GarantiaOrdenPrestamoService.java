@@ -61,6 +61,16 @@ public interface GarantiaOrdenPrestamoService {
             LocalDateTime pagosHasta, String usuario, String causa) throws Throwable;
 
     /**
+     * Igual que {@link #sincronizar(Prestamo, Long, Long, LocalDate, LocalDateTime, String, String)}, con la fecha
+     * del asiento separada del día del control cronológico. En un cobro tardío {@code fecha} es la de afectación
+     * (período abierto) y {@code diaControl} la de pago (puede estar en un período cerrado).
+     *
+     * @param diaControl día de la operación para el control cronológico; no fecha ningún asiento
+     */
+    Long sincronizar(Prestamo prestamo, Long estadoAnterior, Long idEmpresa, LocalDate fecha, LocalDate diaControl,
+            LocalDateTime pagosHasta, String usuario, String causa) throws Throwable;
+
+    /**
      * C31c: sincronización explícita, a pedido, de un préstamo a una fecha ({@code POST /prst/sincronizarGarantia}).
      * Sirve para dar de baja los préstamos terminados que no la tienen (terminados antes de C31, los de
      * junio 2025, los que la vía automática dejó sin baja por el control cronológico) sin depender de una
