@@ -521,6 +521,11 @@ public class RetencionServiceImpl implements RetencionService {
 	@Override
 	public String autorizarRetencion(Long idFacturador, Long ambiente, Long conectaSRI, String clave,
 			Long codigoRetencion, String xml, String destinatario, String pathLogo) throws Throwable {
+		com.saa.model.cxc.Retencion aAutorizar = codigoRetencion != null ? em.find(com.saa.model.cxc.Retencion.class, codigoRetencion) : null;
+		if (aAutorizar != null) {
+			com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(aAutorizar.getEstado(), aAutorizar.getEstadoEmision(), "la retención");
+		}
+
 		System.out.println("Ingresa al metodo autorizarRetencion con clave: " + clave);
 		String respuesta = "";
 		String baseUploadDir = getBaseUploadDirectory();
@@ -1141,6 +1146,7 @@ public class RetencionServiceImpl implements RetencionService {
 		if (retencion == null) {
 			throw new IncomeException("Retención con ID " + idRetencion + " no encontrada.");
 		}
+		com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(retencion.getEstado(), retencion.getEstadoEmision(), "la retención");
 		if (Long.valueOf(5L).equals(retencion.getEstado())) {
 			System.out.println("ℹ Retención ya estaba en estado 5 (autorizada).");
 			return false;
@@ -1561,6 +1567,12 @@ public class RetencionServiceImpl implements RetencionService {
 		Retencion retencion = retencionDaoService.selectById(idRetencion, NombreEntidadesCobro.RETENCION);
 		if (retencion == null) {
 			resultado.put("mensaje", "Retención con ID " + idRetencion + " no encontrada.");
+			return resultado;
+		}
+		if (com.saa.ejb.cxc.util.ComprobanteAnulado.es(retencion.getEstado(), retencion.getEstadoEmision())) {
+			resultado.put("estado", "ANULADA");
+			resultado.put("estadoActual", retencion.getEstado());
+			resultado.put("mensaje", com.saa.ejb.cxc.util.ComprobanteAnulado.mensaje("la retención"));
 			return resultado;
 		}
 		if (retencion.getClave() == null || retencion.getClave().isEmpty()) {

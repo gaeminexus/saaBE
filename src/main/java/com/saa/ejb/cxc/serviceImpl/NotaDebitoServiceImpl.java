@@ -585,6 +585,11 @@ public class NotaDebitoServiceImpl implements NotaDebitoService {
 	@Override
 	public String autorizarNotaDebito(Long idFacturador, Long ambiente, Long conectaSRI, String clave,
 			Long codigoNotaDebito, String xml, String destinatario, String pathLogo) throws Throwable {
+		com.saa.model.cxc.NotaDebito aAutorizar = codigoNotaDebito != null ? em.find(com.saa.model.cxc.NotaDebito.class, codigoNotaDebito) : null;
+		if (aAutorizar != null) {
+			com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(aAutorizar.getEstado(), aAutorizar.getEstadoEmision(), "la nota de débito");
+		}
+
 		System.out.println("=== autorizarNotaDebito | clave: " + clave + " | facturador: " + idFacturador
 				+ " | ambiente: " + ambiente + " | conectaSRI: " + conectaSRI + " ===");
 		
@@ -1381,6 +1386,7 @@ public class NotaDebitoServiceImpl implements NotaDebitoService {
 		if (nd == null) {
 			throw new IncomeException("Nota de Débito con ID " + idNotaDebito + " no encontrada.");
 		}
+		com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(nd.getEstado(), nd.getEstadoEmision(), "la nota de débito");
 		if (Long.valueOf(5L).equals(nd.getEstado())) {
 			System.out.println("ℹ Nota de débito ya estaba en estado 5.");
 			return false;
@@ -2188,6 +2194,12 @@ public class NotaDebitoServiceImpl implements NotaDebitoService {
 		NotaDebito nd = notaDebitoDaoService.selectById(idNotaDebito, NombreEntidadesCobro.NOTA_DEBITO);
 		if (nd == null) {
 			resultado.put("mensaje", "Nota de débito con ID " + idNotaDebito + " no encontrada.");
+			return resultado;
+		}
+		if (com.saa.ejb.cxc.util.ComprobanteAnulado.es(nd.getEstado(), nd.getEstadoEmision())) {
+			resultado.put("estado", "ANULADA");
+			resultado.put("estadoActual", nd.getEstado());
+			resultado.put("mensaje", com.saa.ejb.cxc.util.ComprobanteAnulado.mensaje("la nota de débito"));
 			return resultado;
 		}
 		if (nd.getClave() == null || nd.getClave().isEmpty()) {

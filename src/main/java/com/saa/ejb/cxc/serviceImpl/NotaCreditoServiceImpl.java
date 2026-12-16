@@ -583,6 +583,11 @@ public class NotaCreditoServiceImpl implements NotaCreditoService {
 	@Override
 	public String autorizarNotaCredito(Long idFacturador, Long ambiente, Long conectaSRI, String clave,
 			Long codigoNotaCredito, String xml, String destinatario, String pathLogo) throws Throwable {
+		com.saa.model.cxc.NotaCredito aAutorizar = codigoNotaCredito != null ? em.find(com.saa.model.cxc.NotaCredito.class, codigoNotaCredito) : null;
+		if (aAutorizar != null) {
+			com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(aAutorizar.getEstado(), aAutorizar.getEstadoEmision(), "la nota de crédito");
+		}
+
 		System.out.println("=== autorizarNotaCredito | clave: " + clave + " | facturador: " + idFacturador
 				+ " | ambiente: " + ambiente + " | conectaSRI: " + conectaSRI + " ===");
 		
@@ -1383,6 +1388,7 @@ public class NotaCreditoServiceImpl implements NotaCreditoService {
 		if (nc == null) {
 			throw new IncomeException("Nota de Crédito con ID " + idNotaCredito + " no encontrada.");
 		}
+		com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(nc.getEstado(), nc.getEstadoEmision(), "la nota de crédito");
 		if (Long.valueOf(5L).equals(nc.getEstado())) {
 			System.out.println("ℹ Nota de crédito ya estaba en estado 5.");
 			return false;
@@ -2168,6 +2174,12 @@ public class NotaCreditoServiceImpl implements NotaCreditoService {
 		NotaCredito nc = notaCreditoDaoService.selectById(idNotaCredito, NombreEntidadesCobro.NOTA_CREDITO);
 		if (nc == null) {
 			resultado.put("mensaje", "Nota de crédito con ID " + idNotaCredito + " no encontrada.");
+			return resultado;
+		}
+		if (com.saa.ejb.cxc.util.ComprobanteAnulado.es(nc.getEstado(), nc.getEstadoEmision())) {
+			resultado.put("estado", "ANULADA");
+			resultado.put("estadoActual", nc.getEstado());
+			resultado.put("mensaje", com.saa.ejb.cxc.util.ComprobanteAnulado.mensaje("la nota de crédito"));
 			return resultado;
 		}
 		if (nc.getClave() == null || nc.getClave().isEmpty()) {

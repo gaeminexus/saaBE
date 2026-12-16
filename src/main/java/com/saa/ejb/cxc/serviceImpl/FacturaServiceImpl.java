@@ -807,6 +807,7 @@ public class FacturaServiceImpl implements FacturaService {
 		if (factura == null) {
 			throw new IncomeException("Factura con ID " + idFactura + " no encontrada.");
 		}
+		com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(factura.getEstado(), factura.getEstadoEmision(), "la factura");
 		if (Long.valueOf(5L).equals(factura.getEstado())) {
 			System.out.println("ℹ Factura ya estaba en estado 5 (emitida). Solo se verificó la autorización.");
 			return false;
@@ -1495,6 +1496,11 @@ public class FacturaServiceImpl implements FacturaService {
 	@Override
 	public String autorizarFactura(Long idFacturador, Long ambiente, Long conectaSRI, String clave,
 			Long codigoFactura, Double subsidio, String xml, String destinatario, String pathLogo) throws Throwable {
+		com.saa.model.cxc.Factura aAutorizar = codigoFactura != null ? em.find(com.saa.model.cxc.Factura.class, codigoFactura) : null;
+		if (aAutorizar != null) {
+			com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(aAutorizar.getEstado(), aAutorizar.getEstadoEmision(), "la factura");
+		}
+
 		System.out.println("Ingresa al metodo autorizarFactura con clave: " + clave);
 		
 		String respuesta = "";
@@ -2401,6 +2407,12 @@ public class FacturaServiceImpl implements FacturaService {
 		}
 
 		// 2. Validar que tenga clave de acceso
+		if (com.saa.ejb.cxc.util.ComprobanteAnulado.es(factura.getEstado(), factura.getEstadoEmision())) {
+			resultado.put("estado", "ANULADA");
+			resultado.put("mensaje", com.saa.ejb.cxc.util.ComprobanteAnulado.mensaje("la factura"));
+			return resultado;
+		}
+
 		String clave = factura.getClave();
 		if (clave == null || clave.trim().isEmpty()) {
 			resultado.put("mensaje", "La factura no tiene clave de acceso. No se puede reintentar la autorización.");
@@ -2765,6 +2777,12 @@ public class FacturaServiceImpl implements FacturaService {
 		Factura factura = facturaDaoService.selectById(idFactura, NombreEntidadesCobro.FACTURA);
 		if (factura == null) {
 			resultado.put("mensaje", "Factura con ID " + idFactura + " no encontrada.");
+			return resultado;
+		}
+		if (com.saa.ejb.cxc.util.ComprobanteAnulado.es(factura.getEstado(), factura.getEstadoEmision())) {
+			resultado.put("estado", "ANULADA");
+			resultado.put("estadoActual", factura.getEstado());
+			resultado.put("mensaje", com.saa.ejb.cxc.util.ComprobanteAnulado.mensaje("la factura"));
 			return resultado;
 		}
 		if (factura.getClave() == null || factura.getClave().isEmpty()) {

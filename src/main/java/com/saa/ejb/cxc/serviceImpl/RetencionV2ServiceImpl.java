@@ -899,6 +899,7 @@ public class RetencionV2ServiceImpl implements RetencionV2Service {
 		if (retencion == null) {
 			throw new IncomeException("Retención V2 con ID " + idRetencion + " no encontrada.");
 		}
+		com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(retencion.getEstado(), retencion.getEstadoEmision(), "la retención");
 		if (Long.valueOf(5L).equals(retencion.getEstado())) {
 			System.out.println("ℹ Retención V2 ya estaba en estado 5 (autorizada).");
 			return false;
@@ -1009,6 +1010,11 @@ public class RetencionV2ServiceImpl implements RetencionV2Service {
 	@TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
 	public java.util.Map<String, Object> autorizarRetencionV2(Long idFacturador, Long ambiente, Long conectaSRI, String clave,
 			Long codigoRetencion, String xml, String destinatario, String pathLogo) throws Throwable {
+		com.saa.model.cxc.RetencionV2 aAutorizar = codigoRetencion != null ? em.find(com.saa.model.cxc.RetencionV2.class, codigoRetencion) : null;
+		if (aAutorizar != null) {
+			com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(aAutorizar.getEstado(), aAutorizar.getEstadoEmision(), "la retención");
+		}
+
 		System.out.println("Ingresa al metodo autorizarRetencionV2 con clave: " + clave);
 		
 		String respuesta = "";
@@ -2312,6 +2318,12 @@ public java.util.Map<String, Object> consultarYActualizarEstadoRetencionV2(Long 
 	RetencionV2 retencion = retencionV2DaoService.selectById(idRetencion, NombreEntidadesCobro.RETENCION_V2);
 	if (retencion == null) {
 		resultado.put("mensaje", "Retención V2 con ID " + idRetencion + " no encontrada.");
+		return resultado;
+	}
+	if (com.saa.ejb.cxc.util.ComprobanteAnulado.es(retencion.getEstado(), retencion.getEstadoEmision())) {
+		resultado.put("estado", "ANULADA");
+		resultado.put("estadoActual", retencion.getEstado());
+		resultado.put("mensaje", com.saa.ejb.cxc.util.ComprobanteAnulado.mensaje("la retención"));
 		return resultado;
 	}
 	if (retencion.getClave() == null || retencion.getClave().isEmpty()) {

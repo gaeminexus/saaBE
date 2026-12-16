@@ -1363,6 +1363,11 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 	@Override
 	public String autorizarLiquidacion(Long idFacturador, Long ambiente, Long conectaSRI, String clave,
 			Long codigoLiquidacion, String xml, String destinatario, String pathLogo) throws Throwable {
+		com.saa.model.cxc.LiquidacionCompra aAutorizar = codigoLiquidacion != null ? em.find(com.saa.model.cxc.LiquidacionCompra.class, codigoLiquidacion) : null;
+		if (aAutorizar != null) {
+			com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(aAutorizar.getEstado(), aAutorizar.getEstadoEmision(), "la liquidación de compra");
+		}
+
 		System.out.println("Ingresa al metodo autorizarLiquidacion con clave: " + clave);
 		
 		String respuesta = "";
@@ -1899,6 +1904,7 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 		if (liquidacion == null) {
 			throw new IncomeException("Liquidación de Compra con ID " + idLiquidacion + " no encontrada.");
 		}
+		com.saa.ejb.cxc.util.ComprobanteAnulado.exigirNoAnulado(liquidacion.getEstado(), liquidacion.getEstadoEmision(), "la liquidación de compra");
 		if (Long.valueOf(5L).equals(liquidacion.getEstado())) {
 			System.out.println("ℹ Liquidación ya estaba en estado 5 (autorizada). Solo se verificó la autorización.");
 			return false;
@@ -1952,6 +1958,12 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 				liquidacionCompraDaoService.selectById(idLiquidacion, NombreEntidadesCobro.LIQUIDACION_COMPRA);
 		if (liquidacion == null) {
 			resultado.put("mensaje", "No se encontró la liquidación con ID: " + idLiquidacion);
+			return resultado;
+		}
+
+		if (com.saa.ejb.cxc.util.ComprobanteAnulado.es(liquidacion.getEstado(), liquidacion.getEstadoEmision())) {
+			resultado.put("estado", "ANULADA");
+			resultado.put("mensaje", com.saa.ejb.cxc.util.ComprobanteAnulado.mensaje("la liquidación de compra"));
 			return resultado;
 		}
 
@@ -2347,6 +2359,12 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 				liquidacionCompraDaoService.selectById(idLiquidacion, NombreEntidadesCobro.LIQUIDACION_COMPRA);
 		if (liquidacion == null) {
 			resultado.put("mensaje", "Liquidación con ID " + idLiquidacion + " no encontrada.");
+			return resultado;
+		}
+		if (com.saa.ejb.cxc.util.ComprobanteAnulado.es(liquidacion.getEstado(), liquidacion.getEstadoEmision())) {
+			resultado.put("estado", "ANULADA");
+			resultado.put("estadoActual", liquidacion.getEstado());
+			resultado.put("mensaje", com.saa.ejb.cxc.util.ComprobanteAnulado.mensaje("la liquidación de compra"));
 			return resultado;
 		}
 		if (liquidacion.getClave() == null || liquidacion.getClave().isEmpty()) {
