@@ -443,7 +443,7 @@ public class AsientoServiceImpl implements AsientoService {
 		} catch (Throwable e) {
 			nombre = null;
 		}
-		if (nombre == null || nombre.trim().isEmpty()) {
+		if (nombre == null || nombre.trim().isEmpty() || "null".equalsIgnoreCase(nombre.trim())) {
 			nombre = proceso == ProcesosAsiento.REVERSAR ? "REVERSAR" : "ANULAR";
 		}
 		return nombre;

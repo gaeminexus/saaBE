@@ -370,7 +370,9 @@ public class CobroCreditoRest {
                     .entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
                     .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
-            Integer hd = com.saa.rubros.CrdDestinoExcedente.estadoHttp(e.getMessage(), true);
+            Integer hd = e instanceof com.saa.ejb.cxp.service.ConflictoNegocioException
+                    ? Integer.valueOf(Response.Status.CONFLICT.getStatusCode())
+                    : com.saa.rubros.CrdDestinoExcedente.estadoHttp(e.getMessage(), true);
             return Response.status(hd != null ? hd.intValue() : Response.Status.INTERNAL_SERVER_ERROR.getStatusCode())
                     .entity("Error al procesar el cobro " + id + ": " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON).build();

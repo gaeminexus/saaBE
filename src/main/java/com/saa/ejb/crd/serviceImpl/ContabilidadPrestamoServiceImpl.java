@@ -1334,11 +1334,20 @@ public class ContabilidadPrestamoServiceImpl implements ContabilidadPrestamoServ
                     + " puede reversar su asiento sin saber quién lo anula.");
         }
         String usuario = eventoAnulado.getUsuarioAnulacion();
-        asientoService.anulaAsiento(eventoAnulado.getNumeroAsiento(), usuario,
-                "Reverso de la operación " + eventoAnulado.getCodigo() + " ("
-                        + eventoAnulado.getTipoOperacion() + ")"
-                        + (eventoAnulado.getMotivoAnulacion() != null
-                                ? ": " + eventoAnulado.getMotivoAnulacion() : ""));
+        // Si ya lo anularon o reversaron desde contabilidad no se vuelve a anular; el resto del reverso sigue.
+        Asiento asientoDelEvento = asientoService.selectById(eventoAnulado.getNumeroAsiento());
+        Long estadoDelAsiento = asientoDelEvento != null ? asientoDelEvento.getEstado() : null;
+        if (Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(estadoDelAsiento)
+                || Long.valueOf(com.saa.rubros.EstadoAsiento.REVERSADO).equals(estadoDelAsiento)) {
+            System.out.println("  El asiento " + eventoAnulado.getNumeroAsiento() + " del evento " + eventoAnulado.getCodigo()
+                    + " ya está en estado " + estadoDelAsiento + "; no se vuelve a anular.");
+        } else {
+            asientoService.anulaAsiento(eventoAnulado.getNumeroAsiento(), usuario,
+                    "Reverso de la operación " + eventoAnulado.getCodigo() + " ("
+                            + eventoAnulado.getTipoOperacion() + ")"
+                            + (eventoAnulado.getMotivoAnulacion() != null
+                                    ? ": " + eventoAnulado.getMotivoAnulacion() : ""));
+        }
         // Lote 15 (D-195): el reverso de mora que este evento registró en el libro se anula con él.
         reversoMoraCancelacionService.anularPorEvento(eventoAnulado.getCodigo());
         devengoCompletoService.anularPorEvento(eventoAnulado.getCodigo());

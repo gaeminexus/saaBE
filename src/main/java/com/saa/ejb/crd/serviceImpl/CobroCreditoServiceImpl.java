@@ -473,7 +473,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         boolean rehacerAsiento = cambioMonto || cambioCuenta || cambioFechaAfectacion;
 
         if (rehacerAsiento && cobro.getAsientoTransitorio() != null) {
-            asientoService.anulaAsiento(cobro.getAsientoTransitorio().getCodigo(), usuario,
+            anularAsientoDelCobro(cobro.getAsientoTransitorio(), idCobro, usuario,
                     "Corrección del cobro " + idCobro + ": se " + (cambioMonto && cambioCuenta
                             ? "corrigió el monto y la cuenta bancaria" : cambioMonto
                                     ? "corrigió el monto" : "corrigió la cuenta bancaria")
@@ -618,15 +618,15 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         // pensarlo — no hay ninguna dependencia funcional entre los tres que exija este
         // orden hoy.
         if (cobro.getAsientoDefinitivo() != null) {
-            asientoService.anulaAsiento(cobro.getAsientoDefinitivo().getCodigo(), usuario,
+            anularAsientoDelCobro(cobro.getAsientoDefinitivo(), idCobro, usuario,
                     "Anulación del cobro " + idCobro + ": " + motivo.trim());
         }
         if (cobro.getAsientoReparto() != null) {
-            asientoService.anulaAsiento(cobro.getAsientoReparto().getCodigo(), usuario,
+            anularAsientoDelCobro(cobro.getAsientoReparto(), idCobro, usuario,
                     "Anulación del cobro " + idCobro + ": " + motivo.trim());
         }
         if (cobro.getAsientoTransitorio() != null) {
-            asientoService.anulaAsiento(cobro.getAsientoTransitorio().getCodigo(), usuario,
+            anularAsientoDelCobro(cobro.getAsientoTransitorio(), idCobro, usuario,
                     "Anulación del cobro " + idCobro + ": " + motivo.trim());
         }
 
@@ -816,11 +816,11 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         // muerto y no importa), acá el cobro vuelve a vivir y procesarCobro va a generar
         // asientos NUEVOS si se reprocesa.
         if (cobro.getAsientoDefinitivo() != null) {
-            asientoService.anulaAsiento(cobro.getAsientoDefinitivo().getCodigo(), usuario, motivoLinea);
+            anularAsientoDelCobro(cobro.getAsientoDefinitivo(), idCobro, usuario, motivoLinea);
             cobro.setAsientoDefinitivo(null);
         }
         if (cobro.getAsientoReparto() != null) {
-            asientoService.anulaAsiento(cobro.getAsientoReparto().getCodigo(), usuario, motivoLinea);
+            anularAsientoDelCobro(cobro.getAsientoReparto(), idCobro, usuario, motivoLinea);
             cobro.setAsientoReparto(null);
         }
 
@@ -832,7 +832,7 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
         // falla fuerte (AsientoService#saveSingle ya valida el período) y toda la transacción
         // se revierte.
         if (cobro.getAsientoTransitorio() != null) {
-            asientoService.anulaAsiento(cobro.getAsientoTransitorio().getCodigo(), usuario,
+            anularAsientoDelCobro(cobro.getAsientoTransitorio(), idCobro, usuario,
                     "Reverso del cobro " + idCobro + ": " + motivoTrim + ". El asiento se rehace.");
             cobro.setAsientoTransitorio(null);
         }
@@ -1423,6 +1423,14 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
             throw new IncomeException("El cobro " + idCobro + " está en estado "
                     + textoEstado(cobro.getEstado()) + "; solo se puede procesar un cobro en"
                     + " estado APROBADO");
+        }
+        if (cobro.getAsientoTransitorio() != null) {
+            Asiento transitorio = asientoService.selectById(cobro.getAsientoTransitorio().getCodigo());
+            String sinEfecto = transitorio != null ? estadoSinEfecto(transitorio) : null;
+            if (sinEfecto != null) {
+                throw new com.saa.ejb.cxp.service.ConflictoNegocioException("el asiento transitorio "
+                        + transitorio.getCodigo() + " está " + sinEfecto + "; anule el cobro " + idCobro);
+            }
         }
         // C17: validación temprana, antes de la primera escritura: el mes de la fecha de afectación
         // tiene que estar abierto para cartera y para contabilidad.
@@ -2129,6 +2137,32 @@ public class CobroCreditoServiceImpl implements CobroCreditoService {
                 NombreEntidadesCredito.EVENTO_PRESTAMO);
         linea.setEventoPrestamo(evento);
         detalleCobroCreditoDaoService.save(linea, linea.getCodigo());
+    }
+
+    /**
+     * Anula un asiento del cobro, salvo que ya esté ANULADO o REVERSADO (se anuló desde contabilidad): ahí no hay nada
+     * que deshacer y {@code anulaAsiento} rechazaría, dejando el cobro sin salida.
+     */
+    private void anularAsientoDelCobro(Asiento asiento, Long idCobro, String usuario, String motivo) throws Throwable {
+        Asiento actual = asientoService.selectById(asiento.getCodigo());
+        String sinEfecto = actual != null ? estadoSinEfecto(actual) : null;
+        if (sinEfecto != null) {
+            System.out.println("  Cobro " + idCobro + ": el asiento " + asiento.getCodigo() + " ya está " + sinEfecto
+                    + "; no se vuelve a anular.");
+            return;
+        }
+        asientoService.anulaAsiento(asiento.getCodigo(), usuario, motivo);
+    }
+
+    /** "anulado", "reversado" o null si el asiento sigue vivo. */
+    private String estadoSinEfecto(Asiento asiento) {
+        if (Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(asiento.getEstado())) {
+            return "anulado";
+        }
+        if (Long.valueOf(com.saa.rubros.EstadoAsiento.REVERSADO).equals(asiento.getEstado())) {
+            return "reversado";
+        }
+        return null;
     }
 
     private CobroCredito buscarCobro(Long idCobro) throws Throwable {
