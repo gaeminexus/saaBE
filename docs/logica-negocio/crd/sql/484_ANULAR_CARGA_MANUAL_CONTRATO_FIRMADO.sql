@@ -15,35 +15,46 @@
 --     idempotente (si ya está ACTIVO no cambia nada; el historial de sueldo solo se crea si falta).
 --   * No toca trámites de Security Data (solo FRCNPRVD = 'MANUAL').
 --
--- Uso en DBeaver: reemplazar 0 por el CÓDIGO DEL CONTRATO (CNTRCDGO) en los PASOS 1, 2 y 3.
--- Correr paso por paso. El paso 2 hace COMMIT solo si encuentra exactamente un trámite.
+-- Se identifica por la CÉDULA del partícipe (CRD.ENTD.ENTDNMID). Reemplazar CEDULA_AQUI por la cédula
+-- en los PASOS 1, 2 y 3.
+-- Correr paso por paso. El paso 2 hace COMMIT solo si encuentra exactamente un trámite MANUAL firmado.
 --
 -- Reverso (solo si se anuló el trámite equivocado y TODAVÍA no se cargó el nuevo):
 --   UPDATE CRD.FRCN SET FRCNESTD = 3, FRCNFCAN = NULL, FRCNUSAN = NULL, FRCNMTAN = NULL
---    WHERE FRCNCDGO = <código anotado en el paso 1>;
+--    WHERE FRCNCDGO = <código que imprime el paso 2>;
 --   COMMIT;
 -- =====================================================================================================
 
--- PASO 1: trámites de firma del contrato. Anotar el FRCNCDGO del MANUAL en estado 3.
-SELECT f.FRCNCDGO, f.CNTRCDGO, f.FRCNPRVD, f.FRCNESTD, f.FRCNFCFR, f.FRCNFCRG, f.FRCNUSRG,
-       f.FRCNADFR, f.FRCNFCAN, f.FRCNUSAN, f.FRCNMTAN
-  FROM CRD.FRCN f
- WHERE f.CNTRCDGO = 0
- ORDER BY f.FRCNCDGO;
+-- PASO 1: partícipe, sus contratos y sus trámites de firma. Debe salir UN trámite MANUAL en estado 3.
+SELECT e.ENTDCDGO, e.ENTDNMID, c.CNTRCDGO, c.CNTRESTD, c.CNTRFCIN, c.CNTRFCTR,
+       f.FRCNCDGO, f.FRCNPRVD, f.FRCNESTD, f.FRCNFCFR, f.FRCNFCRG, f.FRCNUSRG, f.FRCNADFR,
+       f.FRCNFCAN, f.FRCNUSAN, f.FRCNMTAN
+  FROM CRD.ENTD e
+  JOIN CRD.CNTR c      ON c.ENTDCDGO = e.ENTDCDGO
+  LEFT JOIN CRD.FRCN f ON f.CNTRCDGO = c.CNTRCDGO
+ WHERE TRIM(e.ENTDNMID) = 'CEDULA_AQUI'
+ ORDER BY c.CNTRCDGO, f.FRCNCDGO;
 
--- PASO 2: anular el trámite MANUAL firmado de ese contrato.
+-- PASO 2: anular el trámite MANUAL firmado de ese partícipe.
 DECLARE
-  v_contrato NUMBER := 0;   -- <<< CNTRCDGO
+  v_cedula   VARCHAR2(50)  := 'CEDULA_AQUI';
   v_motivo   VARCHAR2(500) := 'Carga manual con PDF equivocado; se anula para volver a cargar el contrato firmado correcto';
   v_cuantos  NUMBER;
+  v_firma    NUMBER;
+  v_contrato NUMBER;
 BEGIN
-  SELECT COUNT(*) INTO v_cuantos
-    FROM CRD.FRCN
-   WHERE CNTRCDGO = v_contrato AND FRCNPRVD = 'MANUAL' AND FRCNESTD = 3;
+  SELECT COUNT(*), MAX(f.FRCNCDGO), MAX(f.CNTRCDGO)
+    INTO v_cuantos, v_firma, v_contrato
+    FROM CRD.FRCN f
+    JOIN CRD.CNTR c ON c.CNTRCDGO = f.CNTRCDGO
+    JOIN CRD.ENTD e ON e.ENTDCDGO = c.ENTDCDGO
+   WHERE TRIM(e.ENTDNMID) = v_cedula
+     AND f.FRCNPRVD = 'MANUAL'
+     AND f.FRCNESTD = 3;
 
   IF v_cuantos <> 1 THEN
-    RAISE_APPLICATION_ERROR(-20001, 'Se esperaba exactamente 1 trámite MANUAL firmado para el contrato '
-      || v_contrato || ' y hay ' || v_cuantos || '. No se cambió nada.');
+    RAISE_APPLICATION_ERROR(-20001, 'Se esperaba exactamente 1 trámite MANUAL firmado para la cédula '
+      || v_cedula || ' y hay ' || v_cuantos || '. No se cambió nada.');
   END IF;
 
   UPDATE CRD.FRCN
@@ -51,10 +62,11 @@ BEGIN
          FRCNFCAN = SYSTIMESTAMP,
          FRCNUSAN = 'SCRIPT_484',
          FRCNMTAN = v_motivo
-   WHERE CNTRCDGO = v_contrato AND FRCNPRVD = 'MANUAL' AND FRCNESTD = 3;
+   WHERE FRCNCDGO = v_firma
+     AND FRCNESTD = 3;
 
   COMMIT;
-  DBMS_OUTPUT.PUT_LINE('Trámite anulado. Ya se puede volver a cargar el firmado del contrato ' || v_contrato);
+  DBMS_OUTPUT.PUT_LINE('Trámite ' || v_firma || ' anulado. Ya se puede volver a cargar el firmado del contrato ' || v_contrato);
 EXCEPTION
   WHEN OTHERS THEN
     ROLLBACK;
@@ -63,7 +75,9 @@ END;
 /
 
 -- PASO 3: control. El trámite debe salir en estado 6 y no debe quedar ninguno en 1, 2 ni 3.
-SELECT f.FRCNCDGO, f.FRCNPRVD, f.FRCNESTD, f.FRCNFCAN, f.FRCNUSAN, f.FRCNMTAN
-  FROM CRD.FRCN f
- WHERE f.CNTRCDGO = 0
- ORDER BY f.FRCNCDGO;
+SELECT c.CNTRCDGO, f.FRCNCDGO, f.FRCNPRVD, f.FRCNESTD, f.FRCNFCAN, f.FRCNUSAN, f.FRCNMTAN
+  FROM CRD.ENTD e
+  JOIN CRD.CNTR c ON c.ENTDCDGO = e.ENTDCDGO
+  JOIN CRD.FRCN f ON f.CNTRCDGO = c.CNTRCDGO
+ WHERE TRIM(e.ENTDNMID) = 'CEDULA_AQUI'
+ ORDER BY c.CNTRCDGO, f.FRCNCDGO;
