@@ -557,8 +557,7 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         // Se aplica a la cuota sin la mora; si con eso la cuota queda cubierta, la mora se retira de la cuota y se
         // reversan su devengo y su provisión. Si no la cubre, la mora sigue en la cuota (se cobró después, retroactiva).
         LocalDateTime fechaPagoMora = ctx != null && ctx.getFechaPago() != null ? ctx.getFechaPago() : LocalDateTime.now();
-        double moraApartada = com.saa.ejb.crd.service.ModoCorteCartera.moraNoCobrable(fechaPagoMora)
-            ? redondear(saldos.getSaldoMora()) : 0.0;
+        double moraApartada = moraApartada(saldos, fechaPagoMora);
         double pendienteCobrable = redondear(saldos.getTotalPendiente() - moraApartada);
         if (moraApartada > MEDIO_CENTAVO && pendienteCobrable <= TOLERANCIA_CUOTA) {
             // Solo le quedaba la mora: queda pagada sin absorber valor.
@@ -717,6 +716,41 @@ public class MotorPagoPrestamoServiceImpl implements MotorPagoPrestamoService {
         }
 
         return detalle;
+    }
+
+    /** C43 (D-156): la parte del saldo de mora que un pago de esa fecha no cobra (0 si la cobra). */
+    private double moraApartada(SaldosCuota saldos, LocalDateTime fechaPagoMora) {
+        return com.saa.ejb.crd.service.ModoCorteCartera.moraNoCobrable(fechaPagoMora)
+            ? redondear(saldos.getSaldoMora()) : 0.0;
+    }
+
+    @Override
+    public SaldosCuota saldosQueCobraria(DetallePrestamo cuota, List<PagoPrestamo> vigentes, LocalDateTime fechaPago)
+            throws Throwable {
+        LocalDateTime corte = fechaPago.toLocalDate().atTime(java.time.LocalTime.MAX);
+        SaldosCuota saldos = saldosAplicables(cuota, corte, vigentes,
+            calcularSaldosCuota(cuota, PrelacionCuotas.alCorte(vigentes, corte)));
+
+        SaldosCuota cobro = new SaldosCuota();
+        if (saldos.getTotalPendiente() <= TOLERANCIA_CUOTA) {
+            return cobro;
+        }
+        double apartada = moraApartada(saldos, fechaPago);
+        double pendienteCobrable = redondear(saldos.getTotalPendiente() - apartada);
+        if (apartada > MEDIO_CENTAVO && pendienteCobrable <= TOLERANCIA_CUOTA) {
+            return cobro;
+        }
+        cobro.setSaldoSeguroIncendio(saldos.getSaldoSeguroIncendio());
+        cobro.setSaldoDesgravamen(saldos.getSaldoDesgravamen());
+        cobro.setSaldoMora(apartada > MEDIO_CENTAVO ? 0.0 : saldos.getSaldoMora());
+        cobro.setSaldoInteresVencido(saldos.getSaldoInteresVencido());
+        cobro.setSaldoInteres(saldos.getSaldoInteres());
+        cobro.setSaldoCapital(saldos.getSaldoCapital());
+        // Lo aplicado nunca pasa del total pendiente ni de lo que absorben los componentes.
+        double componentes = redondear(cobro.getSaldoSeguroIncendio() + cobro.getSaldoDesgravamen() + cobro.getSaldoMora()
+            + cobro.getSaldoInteresVencido() + cobro.getSaldoInteres() + cobro.getSaldoCapital());
+        cobro.setTotalPendiente(Math.max(0, Math.min(pendienteCobrable, componentes)));
+        return cobro;
     }
 
     /**

@@ -68,6 +68,18 @@ public interface MotorPagoPrestamoService {
     SaldosCuota calcularSaldosRealesCuota(DetallePrestamo cuota) throws Throwable;
 
     /**
+     * Lo que un pago con esa fecha le aplicaría a la cuota si le alcanzara para toda: saldos por componente al corte,
+     * sin la mora no cobrable (C43) y con {@code totalPendiente} = valor aplicable. SOLO LECTURA: no autocorrige estados
+     * ni graba.
+     *
+     * @param cuota     cuota, con la mora y el total que tendría a la fecha de pago
+     * @param vigentes  PGPR vigentes de la cuota, de cualquier fecha
+     * @param fechaPago fecha de pago
+     */
+    SaldosCuota saldosQueCobraria(DetallePrestamo cuota, java.util.List<com.saa.model.crd.PagoPrestamo> vigentes,
+            java.time.LocalDateTime fechaPago) throws Throwable;
+
+    /**
      * Mismo cálculo que {@link #calcularSaldosRealesCuota(DetallePrestamo)} — saldos por
      * componente reconstruidos desde los PagoPrestamo VIGENTES de la cuota — pero **puro**: no
      * autocorrige el estado ni persiste nada, aunque la cuota esté liquidada según PGPR.

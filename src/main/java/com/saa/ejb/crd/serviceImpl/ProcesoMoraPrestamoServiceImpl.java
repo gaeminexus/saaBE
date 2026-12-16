@@ -865,44 +865,13 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
         double moraEliminada = 0.0;
         if (todas != null) {
             for (DetallePrestamo cuota : todas) {
-                Long estadoActual = cuota.getEstado();
-                if (estadoActual != null
-                        && (estadoActual == EstadoCuotaPrestamo.PAGADA
-                         || estadoActual == EstadoCuotaPrestamo.CANCELADA_ANTICIPADA)) {
-                    continue;
-                }
-                if (cuota.getFechaVencimiento() == null) {
-                    continue;
-                }
-
-                // Regla del usuario (2026-10-05, caso real 67023/88): si la cuota YA tiene un
-                // PGPR vigente de OTRO evento con fecha POSTERIOR a este cobro tardío (pagos
-                // fuera de orden cronológico), no se toca — se queda con la mora tal como se
-                // pagó. Recalcularla acá la bajaría por debajo de lo que ese pago posterior ya
-                // cobró, y el tipo 3/tipo 6 reversarían de más. No hay bloqueo ni aviso: la
-                // cuota simplemente no entra al detalle devuelto.
-                if (com.saa.ejb.crd.service.RecalculoMoraAFecha.tienePagoPosterior(pagosPorCuota.get(cuota.getCodigo()), fechaPago)) {
-                    continue;
-                }
-
-                LocalDate vencimiento = cuota.getFechaVencimiento().toLocalDate();
-                boolean vencida = vencimiento.isBefore(fechaPago);
-                double moraCalculada = vencida ? calcularMoraCuota(cuota, tasaDiaria, fechaPago) : 0.0;
-                long diasVencida = vencida ? ChronoUnit.DAYS.between(vencimiento, fechaPago) : 0L;
-
-                // Mismo patrón idempotente que calcularMoraPrestamo: el total se recompone quitando la mora anterior y sumando la nueva.
-                com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada actual = new com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada();
-                actual.mora = cuota.getMora();
-                actual.moraCalculada = cuota.getMoraCalculada();
-                actual.diasMora = cuota.getDiasMora();
-                actual.total = cuota.getTotal();
-                actual.totalConSeguro = cuota.getTotalConSeguro();
-                actual.saldoMora = cuota.getSaldoMora();
-                actual.moraPagado = cuota.getMoraPagado();
-                actual.estado = cuota.getEstado();
-                actual.idEstado = cuota.getIdEstado();
+                // La decisión por cuota (y qué cuotas no se tocan) está en evaluarCuotaALaFechaDePago, que también usa la
+                // consulta de pendiente a una fecha. null = la cuota no entra al recálculo ni al detalle.
                 com.saa.ejb.crd.service.RecalculoMoraAFecha.Salida nueva =
-                    com.saa.ejb.crd.service.RecalculoMoraAFecha.evaluar(actual, vencida, moraCalculada, diasVencida);
+                    evaluarCuotaALaFechaDePago(cuota, tasaDiaria, pagosPorCuota.get(cuota.getCodigo()), fechaPago);
+                if (nueva == null) {
+                    continue;
+                }
 
                 revisadas++;
                 if (nueva.cambia) {
@@ -934,6 +903,54 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
         System.out.println("  [H42] Préstamo " + idPrestamo + " a la fecha de pago " + fechaPago + ": revisadas " + revisadas
             + ", cambiadas " + cambiadas + ", mora eliminada $" + redondear(moraEliminada));
         return detalle;
+    }
+
+    @Override
+    public com.saa.ejb.crd.service.RecalculoMoraAFecha.Salida moraCuotaALaFechaDePago(Prestamo prestamo,
+            DetallePrestamo cuota, List<PagoPrestamo> pagosVigentes, LocalDate fechaPago) {
+        return evaluarCuotaALaFechaDePago(cuota, tasaDiariaDelPrestamo(prestamo, false), pagosVigentes, fechaPago);
+    }
+
+    /**
+     * Qué mora y qué total le quedan a UNA cuota con un cobro de fecha {@code fechaPago}. No escribe ni modifica la
+     * cuota. {@code null} si el recálculo no la toca (pagada, cancelada, sin vencimiento o con un pago posterior).
+     */
+    private com.saa.ejb.crd.service.RecalculoMoraAFecha.Salida evaluarCuotaALaFechaDePago(DetallePrestamo cuota,
+            double tasaDiaria, List<PagoPrestamo> pagosVigentes, LocalDate fechaPago) {
+        Long estadoActual = cuota.getEstado();
+        if (estadoActual != null
+                && (estadoActual == EstadoCuotaPrestamo.PAGADA
+                 || estadoActual == EstadoCuotaPrestamo.CANCELADA_ANTICIPADA)) {
+            return null;
+        }
+        if (cuota.getFechaVencimiento() == null) {
+            return null;
+        }
+        // Regla del usuario (2026-10-05, caso real 67023/88): si la cuota YA tiene un PGPR vigente de OTRO evento con
+        // fecha POSTERIOR a este cobro tardío (pagos fuera de orden cronológico), no se toca — se queda con la mora tal
+        // como se pagó. Recalcularla la bajaría por debajo de lo que ese pago posterior ya cobró, y el tipo 3/tipo 6
+        // reversarían de más. No hay bloqueo ni aviso: la cuota simplemente no entra al detalle.
+        if (com.saa.ejb.crd.service.RecalculoMoraAFecha.tienePagoPosterior(pagosVigentes, fechaPago)) {
+            return null;
+        }
+
+        LocalDate vencimiento = cuota.getFechaVencimiento().toLocalDate();
+        boolean vencida = vencimiento.isBefore(fechaPago);
+        double moraCalculada = vencida ? calcularMoraCuota(cuota, tasaDiaria, fechaPago) : 0.0;
+        long diasVencida = vencida ? ChronoUnit.DAYS.between(vencimiento, fechaPago) : 0L;
+
+        // Mismo patrón idempotente que calcularMoraPrestamo: el total se recompone quitando la mora anterior y sumando la nueva.
+        com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada actual = new com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada();
+        actual.mora = cuota.getMora();
+        actual.moraCalculada = cuota.getMoraCalculada();
+        actual.diasMora = cuota.getDiasMora();
+        actual.total = cuota.getTotal();
+        actual.totalConSeguro = cuota.getTotalConSeguro();
+        actual.saldoMora = cuota.getSaldoMora();
+        actual.moraPagado = cuota.getMoraPagado();
+        actual.estado = cuota.getEstado();
+        actual.idEstado = cuota.getIdEstado();
+        return com.saa.ejb.crd.service.RecalculoMoraAFecha.evaluar(actual, vencida, moraCalculada, diasVencida);
     }
 
     // ========================================================================

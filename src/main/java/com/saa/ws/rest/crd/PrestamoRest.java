@@ -120,6 +120,9 @@ public class PrestamoRest {
     private ProcesoMoraPrestamoService procesoMoraPrestamoService;
 
     @EJB
+    private com.saa.ejb.crd.service.PendientePrestamoService pendientePrestamoService;
+
+    @EJB
     private SimulacionPrestamoService simulacionPrestamoService;
 
     @EJB
@@ -870,6 +873,36 @@ public class PrestamoRest {
             return Response.ok(vistaPreviaCascadaService.abonoConPosteriores(idPrestamo, f, idEmpresa)).type(MediaType.APPLICATION_JSON).build();
         } catch (Throwable e) {
             return respuestaErrorNegocio(e);
+        }
+    }
+
+    /**
+     * GET /prst/pendienteALaFecha/{idPrestamo}?fecha=yyyy-MM-dd (sin fecha, hoy). SOLO LECTURA: lo que un cobro con esa fecha de pago le aplicaria a cada cuota, con la mora recalculada a la fecha.
+     */
+    @GET
+    @Path("/pendienteALaFecha/{idPrestamo}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response pendienteALaFecha(@PathParam("idPrestamo") Long idPrestamo, @QueryParam("fecha") String fecha) {
+        System.out.println("PENDIENTE A LA FECHA - prestamo: " + idPrestamo + " - fecha: " + fecha);
+        java.time.LocalDate f = null;
+        if (fecha != null && !fecha.trim().isEmpty()) {
+            try {
+                f = java.time.LocalDate.parse(fecha.trim());
+            } catch (java.time.format.DateTimeParseException e) {
+                return Response.status(Response.Status.BAD_REQUEST).entity("Fecha invalida: se espera yyyy-MM-dd")
+                        .type(MediaType.TEXT_PLAIN).build();
+            }
+        }
+        try {
+            com.saa.ejb.crd.service.dto.PendientePrestamoALaFecha resultado = pendientePrestamoService.pendienteALaFecha(idPrestamo, f);
+            if (resultado == null) {
+                return Response.status(Response.Status.NOT_FOUND).entity("No existe el prestamo " + idPrestamo)
+                        .type(MediaType.TEXT_PLAIN).build();
+            }
+            return Response.ok(resultado).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al calcular el pendiente del prestamo: " + e.getMessage()).type(MediaType.TEXT_PLAIN).build();
         }
     }
 

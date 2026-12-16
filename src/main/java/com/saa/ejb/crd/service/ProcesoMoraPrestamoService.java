@@ -270,4 +270,16 @@ public interface ProcesoMoraPrestamoService {
      * @throws Throwable Si ocurre un error
      */
     List<Object[]> recalcularMoraALaFechaDePagoDetalle(Long idPrestamo, LocalDate fechaPago) throws Throwable;
+
+    /**
+     * La misma decisión por cuota de {@link #recalcularMoraALaFechaDePagoDetalle}, SIN grabar ni modificar la cuota.
+     *
+     * @param prestamo      préstamo de la cuota (de él sale la tasa)
+     * @param cuota         cuota a evaluar; no se modifica
+     * @param pagosVigentes PGPR vigentes de esa cuota, de cualquier fecha
+     * @param fechaPago     fecha de pago del cobro
+     * @return mora y total con los que quedaría la cuota, o {@code null} si el recálculo no la toca
+     */
+    RecalculoMoraAFecha.Salida moraCuotaALaFechaDePago(com.saa.model.crd.Prestamo prestamo, DetallePrestamo cuota,
+            List<com.saa.model.crd.PagoPrestamo> pagosVigentes, LocalDate fechaPago);
 }
