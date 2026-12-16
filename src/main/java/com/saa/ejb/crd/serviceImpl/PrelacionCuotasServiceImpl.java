@@ -597,10 +597,10 @@ public class PrelacionCuotasServiceImpl implements PrelacionCuotasService {
         }
     }
 
-    /** Código del primer asiento vigente (activo o mayorizado) de la empresa cuya observación cumple el patrón; nulo si no hay. */
+    /** Código del primer asiento ACTIVO (1) de la empresa cuya observación cumple el patrón; nulo si no hay. Uno REVERSADO (3) ya no tiene efecto y la corrida lo vuelve a generar. */
     private Long asientoPorObservacion(Long idEmpresa, String patron) {
         List<?> l = em.createNativeQuery(
-            " SELECT MIN(a.ASNTCDGO) FROM CNT.ASNT a WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD IN (1, 3) AND a.ASNTOBSR LIKE :patron")
+            " SELECT MIN(a.ASNTCDGO) FROM CNT.ASNT a WHERE a.PJRQCDGO = :empresa AND a.ASNTESTD = 1 AND a.ASNTOBSR LIKE :patron")
             .setParameter("empresa", idEmpresa).setParameter("patron", patron).getResultList();
         return l.isEmpty() || l.get(0) == null ? null : Long.valueOf(((Number) l.get(0)).longValue());
     }
