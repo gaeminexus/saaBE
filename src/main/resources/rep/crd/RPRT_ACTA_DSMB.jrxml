@@ -48,11 +48,11 @@
 		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000052" style="Total" x="0" y="4" width="513" height="16" fontSize="8.0" hTextAlign="Right"><expression><![CDATA["TOTAL: " + ($P{TOTAL_PRESTAMOS} != null ? $P{TOTAL_PRESTAMOS} : 0L) + (($P{TOTAL_PRESTAMOS} != null && $P{TOTAL_PRESTAMOS}.longValue() == 1L) ? " préstamo" : " préstamos") + " - neto a desembolsar"]]></expression></element>
 		<element kind="textField" uuid="d5000000-0000-0000-0000-000000000053" style="Total" x="513" y="4" width="54" height="16" fontSize="8.0" pattern="#,##0.00" blankWhenNull="true" hTextAlign="Right"><expression><![CDATA[$P{TOTAL_NETO}]]></expression></element>
 		<element kind="line" uuid="d5000000-0000-0000-0000-000000000100" x="40" y="70" width="200" height="0"><pen lineWidth="0.5"/></element>
-		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000101" style="Texto" x="40" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Armó]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000101" style="Texto" x="40" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Elaboró]]></text></element>
 		<element kind="line" uuid="d5000000-0000-0000-0000-000000000102" x="300" y="70" width="200" height="0"><pen lineWidth="0.5"/></element>
-		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000103" style="Texto" x="300" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Aprobación Crédito]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000103" style="Texto" x="300" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Revisión]]></text></element>
 		<element kind="line" uuid="d5000000-0000-0000-0000-000000000104" x="560" y="70" width="200" height="0"><pen lineWidth="0.5"/></element>
-		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000105" style="Texto" x="560" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Aprobación Gerencia]]></text></element>
+		<element kind="staticText" uuid="d5000000-0000-0000-0000-000000000105" style="Texto" x="560" y="73" width="200" height="12" fontSize="8.0" hTextAlign="Center"><text><![CDATA[Aprobación]]></text></element>
 		</band></groupFooter>
 	</group>
 	<group name="G_TIPO" reprintHeaderOnEachPage="true">
