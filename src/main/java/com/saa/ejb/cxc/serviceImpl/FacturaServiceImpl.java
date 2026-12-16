@@ -245,6 +245,11 @@ public class FacturaServiceImpl implements FacturaService {
 	public java.util.Map<String, Object> procesarFacturaCompleta(Factura factura,
 			java.util.List<DetalleFactura> detalles,
 			Long ambiente, Long conectaSRI, String destinatario, String pathLogo) throws Throwable {
+		java.util.Map<String, Object> yaExiste = com.saa.ejb.cxc.util.EmisionNueva.rechazoSiTieneId(factura.getId(), "la factura");
+		if (yaExiste != null) {
+			return yaExiste;
+		}
+
 		System.out.println("=== INICIANDO PROCESO COMPLETO DE FACTURA (nuevo flujo: BD tras RECIBIDA) ===");
 		// U-3: lo primero, el usuario del documento existe; sin usuario válido no se emite ni se contabiliza nada.
 		usuarioValidacionService.validar(factura.getUsuario());
@@ -399,6 +404,11 @@ public class FacturaServiceImpl implements FacturaService {
 	public java.util.Map<String, Object> emitirFacturaAnteSRI(Factura factura,
 			java.util.List<DetalleFactura> detalles,
 			Long ambiente, Long conectaSRI, String destinatario, String pathLogo) throws Throwable {
+		java.util.Map<String, Object> yaExiste = com.saa.ejb.cxc.util.EmisionNueva.rechazoSiTieneId(factura.getId(), "la factura");
+		if (yaExiste != null) {
+			return yaExiste;
+		}
+
 
 		java.util.Map<String, Object> resultado = new java.util.HashMap<>();
 		resultado.put("exito", false);

@@ -227,6 +227,11 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 			java.util.List<com.saa.model.cxc.DetalleLiquidacionCompra> detalles,
 			java.util.List<com.saa.model.cxc.FormaPagoLiquidacion> formasPago,
 			Long ambiente, Long conectaSRI, String destinatario, String pathLogo) throws Throwable {
+		java.util.Map<String, Object> yaExiste = com.saa.ejb.cxc.util.EmisionNueva.rechazoSiTieneId(liquidacion.getId(), "la liquidación de compra");
+		if (yaExiste != null) {
+			return yaExiste;
+		}
+
 		System.out.println("=== INICIANDO PROCESO COMPLETO DE LIQUIDACION DE COMPRA ===");
 		// U-3: lo primero, el usuario del documento existe; sin usuario válido no se emite ni se contabiliza nada.
 		usuarioValidacionService.validar(liquidacion.getUsuario());
@@ -350,6 +355,11 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 			java.util.List<com.saa.model.cxc.DetalleLiquidacionCompra> detalles,
 			java.util.List<com.saa.model.cxc.FormaPagoLiquidacion> formasPago,
 			Long ambiente, Long conectaSRI, String destinatario, String pathLogo) throws Throwable {
+		java.util.Map<String, Object> yaExiste = com.saa.ejb.cxc.util.EmisionNueva.rechazoSiTieneId(liquidacion.getId(), "la liquidación de compra");
+		if (yaExiste != null) {
+			return yaExiste;
+		}
+
 		System.out.println("=== emitirLiquidacionAnteSRI (BD tras RECIBIDA) ===");
 		byte[] pdfBytesParaEmail = null;
 

@@ -391,6 +391,9 @@ public class NotaDebitoRest {
 			}
 
 			java.util.Map<String, Object> resultado = notaDebitoService.anularNotaDebito(idNotaDebito, motivo, usuario, idUsuario, anularEnCascada);
+			if (com.saa.ejb.cxc.util.EmisionNueva.ETAPA.equals(resultado.get("etapa"))) {
+				return Response.status(Response.Status.CONFLICT).entity(resultado).type(MediaType.APPLICATION_JSON).build();
+			}
 			boolean exito = Boolean.TRUE.equals(resultado.get("exito"));
 			return Response.status(exito ? Response.Status.OK : Response.Status.BAD_REQUEST)
 					.entity(resultado).type(MediaType.APPLICATION_JSON).build();

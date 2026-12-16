@@ -163,6 +163,9 @@ public class FacturaRest {
 				factura, detalles, 1L, 1L, null, null);
 
 			// Determinar el código HTTP según el resultado
+			if (com.saa.ejb.cxc.util.EmisionNueva.ETAPA.equals(resultado.get("etapa"))) {
+				return Response.status(Response.Status.CONFLICT).entity(resultado).type(MediaType.APPLICATION_JSON).build();
+			}
 			boolean exito = Boolean.TRUE.equals(resultado.get("exito"));
 			String etapa  = (String) resultado.getOrDefault("etapa", "");
 

@@ -851,6 +851,11 @@ public class NotaDebitoServiceImpl implements NotaDebitoService {
 	public java.util.Map<String, Object> procesarNotaDebitoCompleta(NotaDebito notaDebito,
 			java.util.List<com.saa.model.cxc.DetalleNotaDebito> detalles,
 			Long ambiente, Long conectaSRI, String destinatario, String pathLogo) throws Throwable {
+		java.util.Map<String, Object> yaExiste = com.saa.ejb.cxc.util.EmisionNueva.rechazoSiTieneId(notaDebito.getId(), "la nota de débito");
+		if (yaExiste != null) {
+			return yaExiste;
+		}
+
 
 		System.out.println("=== INICIO procesarNotaDebitoCompleta ===");
 		// U-3: lo primero, el usuario del documento existe; sin usuario válido no se emite ni se contabiliza nada.
@@ -925,6 +930,11 @@ public class NotaDebitoServiceImpl implements NotaDebitoService {
 	public java.util.Map<String, Object> emitirNotaDebitoAnteSRI(NotaDebito notaDebito,
 			java.util.List<com.saa.model.cxc.DetalleNotaDebito> detalles,
 			Long ambiente, Long conectaSRI, String destinatario, String pathLogo) throws Throwable {
+		java.util.Map<String, Object> yaExiste = com.saa.ejb.cxc.util.EmisionNueva.rechazoSiTieneId(notaDebito.getId(), "la nota de débito");
+		if (yaExiste != null) {
+			return yaExiste;
+		}
+
 
 		System.out.println("=== emitirNotaDebitoAnteSRI (BD tras RECIBIDA) ===");
 		java.util.Map<String, Object> resultado = new java.util.HashMap<>();

@@ -679,6 +679,11 @@ public class RetencionServiceImpl implements RetencionService {
 	public java.util.Map<String, Object> procesarRetencionCompleta(Retencion retencion,
 			java.util.List<com.saa.model.cxc.DetalleRetencion> detalles,
 			Long ambiente, Long conectaSRI, String destinatario, String pathLogo) throws Throwable {
+		java.util.Map<String, Object> yaExiste = com.saa.ejb.cxc.util.EmisionNueva.rechazoSiTieneId(retencion.getId(), "la retención");
+		if (yaExiste != null) {
+			return yaExiste;
+		}
+
 
 		System.out.println("=== INICIANDO PROCESO COMPLETO DE RETENCIÓN ===");
 		// U-3: lo primero, el usuario del documento existe; sin usuario válido no se emite ni se contabiliza nada.
@@ -733,6 +738,11 @@ public class RetencionServiceImpl implements RetencionService {
 	public java.util.Map<String, Object> emitirRetencionAnteSRI(Retencion retencion,
 			java.util.List<com.saa.model.cxc.DetalleRetencion> detalles,
 			Long ambiente, Long conectaSRI, String destinatario, String pathLogo) throws Throwable {
+		java.util.Map<String, Object> yaExiste = com.saa.ejb.cxc.util.EmisionNueva.rechazoSiTieneId(retencion.getId(), "la retención");
+		if (yaExiste != null) {
+			return yaExiste;
+		}
+
 
 		System.out.println("=== emitirRetencionAnteSRI (BD tras RECIBIDA) ===");
 		java.util.Map<String, Object> resultado = new java.util.HashMap<>();

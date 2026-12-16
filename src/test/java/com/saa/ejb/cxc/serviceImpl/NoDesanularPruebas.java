@@ -179,6 +179,29 @@ public class NoDesanularPruebas {
             sigueIgual(n + " autorizar anulada", au, 0L, 3L);
         }
 
+        // Emitir un comprobante que ya tiene id: se rechaza antes de tocar nada, secuencial incluido.
+        String[][] emisiones = {
+            { "Factura", "procesarFacturaCompleta", "emitirFacturaAnteSRI" },
+            { "LiquidacionCompra", "procesarLiquidacionCompleta", "emitirLiquidacionAnteSRI" },
+            { "NotaCredito", "procesarNotaCreditoCompleta", "emitirNotaCreditoAnteSRI" },
+            { "NotaDebito", "procesarNotaDebitoCompleta", "emitirNotaDebitoAnteSRI" },
+            { "Retencion", "procesarRetencionCompleta", "emitirRetencionAnteSRI" },
+        };
+        for (String[] e : emisiones) {
+            for (String metodo : new String[] { e[1], e[2] }) {
+                Mundo m = new Mundo(Class.forName("com.saa.ejb.cxc.serviceImpl." + e[0] + "ServiceImpl"),
+                        Class.forName("com.saa.model.cxc." + e[0]), 5L, 1L);
+                Object[] params = new Object[m.parametros(metodo)];
+                params[0] = m.documento;
+                Object r = m.llama(metodo, params);
+                String et = e[0] + "." + metodo + " con id";
+                verifica(et + ": rechaza", r instanceof Map && "DOCUMENTO_EXISTENTE".equals(((Map<?, ?>) r).get("etapa"))
+                        && Boolean.FALSE.equals(((Map<?, ?>) r).get("exito")));
+                verifica(et + ": no llama a nada, ni al secuencial", m.llamadas.isEmpty());
+                verifica(et + ": no le cambia clave ni número", "CLAVE-DE-PRUEBA".equals(m.lee("Clave")) && m.lee("Numero") == null);
+            }
+        }
+
         Mundo f = new Mundo(FacturaServiceImpl.class, com.saa.model.cxc.Factura.class, 0L, 3L);
         Object rf = f.llama("reintentarAutorizacion", 1L, "PRUEBA");
         verifica("Factura reintentar anulada: responde ANULADA", rf instanceof Map
