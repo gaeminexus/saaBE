@@ -219,8 +219,8 @@ public class FacturaCompraServiceImpl implements FacturaCompraService {
 			System.out.println("✓ " + reversados + " movimiento(s) relacionado(s) reversados antes de anular la factura.");
 		}
 
-		// Después de la cascada (que anula o rechaza los pagos confirmados): un pago programado que siga vigente se
-		// podría ejecutar contra una factura anulada.
+		// Después de la cascada: lo que ella reversó ya no cuenta. Bloquea el pago pendiente o en lote, que no tiene
+		// abono que reversar y se podría ejecutar contra la factura anulada.
 		exigirSinPagosProgramadosVigentes(idFactura);
 
 		if (factura.getAsiento() != null && factura.getAsiento().getCodigo() != null) {
@@ -275,13 +275,20 @@ public class FacturaCompraServiceImpl implements FacturaCompraService {
 				.setParameter("anulado", Long.valueOf(com.saa.rubros.EstadoPagoProgramado.ANULADO))
 				.setParameter("rechazado", Long.valueOf(com.saa.rubros.EstadoPagoProgramado.RECHAZADO))
 				.getResultList();
-		if (pagos.isEmpty()) return;
 		StringBuilder ids = new StringBuilder();
+		int vigentes = 0;
 		for (PagoProgramado p : pagos) {
+			// Con su abono ya reversado no hay nada que pagar ni que revertir.
+			if (p.getAplicacion() != null && Long.valueOf(com.saa.rubros.EstadoAplicacionPago.REVERSADO)
+					.equals(p.getAplicacion().getEstado())) {
+				continue;
+			}
+			vigentes++;
 			if (ids.length() > 0) ids.append(", ");
 			ids.append(p.getId()).append(" (estado ").append(p.getEstado()).append(")");
 		}
-		throw new IncomeException("No se puede anular la factura de compra " + idFactura + ": tiene " + pagos.size()
+		if (vigentes == 0) return;
+		throw new IncomeException("No se puede anular la factura de compra " + idFactura + ": tiene " + vigentes
 				+ " pago(s) programado(s) vigente(s) [" + ids + "]. Anúlelos primero desde la bandeja de pagos.");
 	}
 

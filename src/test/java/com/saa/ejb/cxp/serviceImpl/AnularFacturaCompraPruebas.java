@@ -66,6 +66,7 @@ public class AnularFacturaCompraPruebas {
         final List<com.saa.model.cxp.AplicacionPagoCxp> aplicaciones = new ArrayList<>();
         final List<com.saa.model.cxp.PagoProgramado> pagosProgramados = new ArrayList<>();
         boolean facturaExiste = true;
+        com.saa.model.cxp.PagoProgramado pagoDeLaAplicacion;
         boolean exitoDeLasNotas = true;
         Object[] ultimaAnulacionDeNota;
         final ProcesoCargaDocumentosServiceImpl proceso = new ProcesoCargaDocumentosServiceImpl();
@@ -175,6 +176,20 @@ public class AnularFacturaCompraPruebas {
                         return args[0];
                     case "consultarPorFactura":
                         return Boolean.TRUE.equals(args[1]) ? new ArrayList<>(aplicaciones) : new ArrayList<>();
+                    case "selectByAplicacion":
+                        return pagoDeLaAplicacion;
+                    case "revertirPagoConfirmado":
+                        // como el real: PGTR rechazado y sin aplicacion, abono reversado
+                        pagoDeLaAplicacion.getAplicacion().setEstado(Long.valueOf(com.saa.rubros.EstadoAplicacionPago.REVERSADO));
+                        pagoDeLaAplicacion.setAplicacion(null);
+                        pagoDeLaAplicacion.setEstado(Long.valueOf(com.saa.rubros.EstadoPagoProgramado.RECHAZADO));
+                        pagosProgramados.remove(pagoDeLaAplicacion);
+                        return new java.util.HashMap<String, Object>();
+                    case "revertirAplicacion":
+                        for (com.saa.model.cxp.AplicacionPagoCxp ap : aplicaciones) {
+                            if (args[0].equals(ap.getId())) ap.setEstado(Long.valueOf(com.saa.rubros.EstadoAplicacionPago.REVERSADO));
+                        }
+                        return new java.util.HashMap<String, Object>();
                     case "anularNotaCreditoCompra":
                     case "anularNotaDebitoCompra":
                     case "anularLiquidacionCompra":
@@ -412,6 +427,28 @@ public class AnularFacturaCompraPruebas {
             verifica(et + " con pago programado vigente: rechaza",
                 "No se puede anular la factura de compra 77: tiene 1 pago(s) programado(s) vigente(s) [812 (estado 1)]. Anúlelos primero desde la bandeja de pagos.".equals(msg));
             verifica(et + " con pago programado vigente: nada anulado", m.factura.getEstadoEmision() == 2L && m.anulaciones.isEmpty());
+        }
+
+        // pagada por la bandeja: con el PGTR enlazado (la cascada va por revertirPagoConfirmado) y sin encontrarlo
+        for (boolean loEncuentra : new boolean[] { true, false }) {
+            com.saa.model.cxp.AplicacionPagoCxp abono = new com.saa.model.cxp.AplicacionPagoCxp();
+            abono.setId(56L);
+            abono.setTipoDocPago(Long.valueOf(com.saa.rubros.TipoDocPagoAplicacion.COBRO_DIRECTO));
+            abono.setMontoAplicado(100.0);
+            abono.setEstado(Long.valueOf(com.saa.rubros.EstadoAplicacionPago.REVERSADO + 1));
+            com.saa.model.cxp.PagoProgramado confirmado = new com.saa.model.cxp.PagoProgramado();
+            confirmado.setId(813L);
+            confirmado.setEstado(Long.valueOf(com.saa.rubros.EstadoPagoProgramado.CONFIRMADO));
+            confirmado.setAplicacion(abono);
+            Mundo m = new Mundo(activo);
+            m.pagosProgramados.add(confirmado);
+            m.aplicaciones.add(abono);
+            m.pagoDeLaAplicacion = loEncuentra ? confirmado : null;
+            m.facturas.anularFacturaCompra(77L, "motivo", "PRUEBA", 1L, true);
+            String et = "pagada por la bandeja con cascada" + (loEncuentra ? "" : ", PGTR no encontrado por aplicacion");
+            verifica(et + ": se anula", m.factura.getEstadoEmision() == 3L);
+            verifica(et + ": reversa por el camino que toca", m.llamadas.contains("revertirPagoConfirmado") == loEncuentra
+                && m.llamadas.contains("revertirAplicacion") != loEncuentra);
         }
 
         // los otros tres tipos van a su propio servicio
