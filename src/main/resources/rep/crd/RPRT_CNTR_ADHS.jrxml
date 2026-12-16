@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Contrato de adhesion del participe (CRD) — modelo V2 del cliente (2026-11-10). Sintaxis compacta, SIN <query>:
      se llena por generarReporteDesdeColeccion con UNA fila (todo por parametros, armados por ContratoAdhesionParametros).
-     El texto legal es LITERAL del modelo, errata incluidas (CONTRARO, TERECERA, ASOPREP-FCPCP, EI PARTICIPE, "su el economista"):
-     no se corrigen sin visto bueno del cliente. SIN fontName (Tahoma/Calibri pierden la negrita en el PDF).
+     El texto legal es LITERAL del modelo, errata incluidas (EI PARTICIPE, "su el economista"): no se corrigen sin visto bueno
+     del cliente. Corregidas el 2026-12-16 a pedido del cliente: el titulo, la clausula TERCERA y la sigla ASOPREP-FCPC. SIN fontName (Tahoma/Calibri pierden la negrita en el PDF).
      Sin lineas de firma manuscrita pintadas: el area de firma la usa Security Data.
      Generado por un script a partir del .txt del modelo; editar el .jrxml a mano si hace falta. -->
 <jasperReport name="RPRT_CNTR_ADHS" language="java" pageWidth="595" pageHeight="842" columnWidth="425" leftMargin="85" rightMargin="85" topMargin="71" bottomMargin="71" whenNoDataType="AllSectionsNoDetail" uuid="c0de0001-0000-0000-0000-000000000000">
@@ -65,7 +65,7 @@
 	</background>
 	<detail>
 		<band height="28" splitType="Stretch">
-			<element kind="staticText" uuid="c0de0001-0000-0000-0000-000000000001" x="0" y="0" width="425" height="18" fontSize="12" bold="true" hTextAlign="Center" vTextAlign="Middle"><text><![CDATA[CONTRARO DE ADHESIÓN]]></text></element>
+			<element kind="staticText" uuid="c0de0001-0000-0000-0000-000000000001" x="0" y="0" width="425" height="18" fontSize="12" bold="true" hTextAlign="Center" vTextAlign="Middle"><text><![CDATA[CONTRATO DE ADHESIÓN]]></text></element>
 		</band>
 		<band height="21" splitType="Stretch">
 			<element kind="textField" uuid="c0de0001-0000-0000-0000-000000000002" x="0" y="0" width="425" height="14" markup="styled" textAdjust="StretchHeight" fontSize="10" hTextAlign="Justified"><expression><![CDATA["<style isBold=\"true\">PRIMERA: COMPARECIENTES</style>" + ".- Comparecen a la celebración del presente Contrato de Adhesión, por una parte, el/la señora/a" + " " + "<style isBold=\"true\">" + $P{P_NOMBRE}.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;") + "</style>" + "  ,con  Cédula de Ciudadanía No" + " " + "<style isBold=\"true\">" + $P{P_CEDULA}.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;") + "</style>" + " " + "Trabajador de" + " " + "<style isBold=\"true\">" + $P{P_EMPRESA}.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;") + "</style>" + " " + "Rol No" + " " + "<style isBold=\"true\">" + $P{P_ROL}.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;") + "</style>" + " " + "por sus propios derechos, libre y voluntariamente, a quien en adelante se le denominará EL PARTICIPE, y por otra parte, la Asociación del Fondo Complementario Previsional Cerrado ASOPREP FCPC, de Jubilación y Cesantía, de las Empresas Públicas del Sector Hidrocarburífero, legalmente representada por el economista Leonardo David Ramírez Molina, en su calidad de Gerente, conforme se acredita con los documentos que se agregan como habilitantes, a quien en adelante se le denominará el FONDO y/o ASOPREP-FCPC."]]></expression></element>
@@ -92,7 +92,7 @@
 			<element kind="textField" uuid="c0de0001-0000-0000-0000-000000000009" x="0" y="0" width="425" height="14" markup="styled" textAdjust="StretchHeight" fontSize="10" hTextAlign="Justified"><expression><![CDATA["Con Resolución No. SB-INJ-2026-2108 de 02 de julio de 2026, la Superintendencia de Bancos, aprobó la reforma del estatuto de la “ASOCIACIÓN DEL FONDO COMPLEMENTARIO PREVISIONAL CERRADO ASOPREP-FCPC, DE JUBILACIÓN Y CESANTÍA, DE LAS EMPRESAS PÚBLICAS DEL SECTOR HIDROCARBURÍFERO”."]]></expression></element>
 		</band>
 		<band height="17" splitType="Stretch">
-			<element kind="textField" uuid="c0de0001-0000-0000-0000-000000000010" x="0" y="0" width="425" height="14" markup="styled" textAdjust="StretchHeight" fontSize="10" hTextAlign="Left"><expression><![CDATA["<style isBold=\"true\">TERECERA: DEFINICIONES. -</style>"]]></expression></element>
+			<element kind="textField" uuid="c0de0001-0000-0000-0000-000000000010" x="0" y="0" width="425" height="14" markup="styled" textAdjust="StretchHeight" fontSize="10" hTextAlign="Left"><expression><![CDATA["<style isBold=\"true\">TERCERA: DEFINICIONES. -</style>"]]></expression></element>
 		</band>
 		<band height="21" splitType="Stretch">
 			<element kind="textField" uuid="c0de0001-0000-0000-0000-000000000011" x="0" y="0" width="425" height="14" markup="styled" textAdjust="StretchHeight" fontSize="10" hTextAlign="Justified"><expression><![CDATA["<style isBold=\"true\">JUBILACIÓN COMPLEMENTARIA (JC):</style> Es el beneficio de orden social, otorgado a los partícipes del Fondo de forma mensual una vez que cumplan los requisitos previstos en la Ley de Seguridad Social para acceder a la Jubilación ordinaria, beneficio que es distinto de las jubilaciones establecidas en la Ley de Seguridad Social y del Código del Trabajo; sometido a lo dispuesto en el presente Estatuto."]]></expression></element>
@@ -184,7 +184,7 @@ Remuneración Básica Unificada]]></text></element>
 			<element kind="textField" uuid="c0de0001-0000-0000-0000-000000000053" x="0" y="0" width="425" height="14" markup="styled" textAdjust="StretchHeight" fontSize="10" hTextAlign="Justified"><expression><![CDATA["<style isBold=\"true\">DÉCIMO PRIMERA: INFORMACIÓN DE CUENTA INDIVIDUAL. -</style> Toda la información financiera relativa al Fondo y a la situación de cada cuenta individual se encuentra a disposición del participe en la página web institucional y excepcionalmente por escrito."]]></expression></element>
 		</band>
 		<band height="21" splitType="Stretch">
-			<element kind="textField" uuid="c0de0001-0000-0000-0000-000000000054" x="0" y="0" width="425" height="14" markup="styled" textAdjust="StretchHeight" fontSize="10" hTextAlign="Justified"><expression><![CDATA["<style isBold=\"true\">DÉCIMO SEGUNDA: DE LA DESAFILIACIÓN VOLUNTARIA. -</style> El participe única y exclusivamente se desafiliará del fondo en estricto cumplimiento de lo que determine la normativa que regula a los fondos complementarios previsionales cerrados y el Estatuto de ASOPREP-FCPCP."]]></expression></element>
+			<element kind="textField" uuid="c0de0001-0000-0000-0000-000000000054" x="0" y="0" width="425" height="14" markup="styled" textAdjust="StretchHeight" fontSize="10" hTextAlign="Justified"><expression><![CDATA["<style isBold=\"true\">DÉCIMO SEGUNDA: DE LA DESAFILIACIÓN VOLUNTARIA. -</style> El participe única y exclusivamente se desafiliará del fondo en estricto cumplimiento de lo que determine la normativa que regula a los fondos complementarios previsionales cerrados y el Estatuto de ASOPREP-FCPC."]]></expression></element>
 		</band>
 		<band height="21" splitType="Stretch">
 			<element kind="textField" uuid="c0de0001-0000-0000-0000-000000000055" x="0" y="0" width="425" height="14" markup="styled" textAdjust="StretchHeight" fontSize="10" hTextAlign="Justified"><expression><![CDATA["Para que el participe pueda aplicar a la desafiliación voluntaria del fondo, no podrá tener bajo ninguna circunstancia ningún tipo de obligación crediticia con el fondo o cualquier tipo de obligación pendiente de pago con el mismo. Así como, tampoco podrá figurar como garante."]]></expression></element>
