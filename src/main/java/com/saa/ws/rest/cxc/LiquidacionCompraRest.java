@@ -404,6 +404,8 @@ public class LiquidacionCompraRest {
 		try {
 			java.util.Map<String, Object> resultado = liquidacionCompraService.crearDocumentoCxp(id);
 			return Response.status(Response.Status.OK).entity(resultado).type(MediaType.APPLICATION_JSON).build();
+		} catch (com.saa.ejb.cxp.service.ConflictoNegocioException e) {
+			return conflicto(e);
 		} catch (com.saa.basico.util.UsuarioInvalidoException eUsuario) {
 			// U-3: usuario faltante o inexistente -> 400; no se procesó nada.
 			return Response.status(Response.Status.BAD_REQUEST)
@@ -490,6 +492,8 @@ public class LiquidacionCompraRest {
 				}
 				resultado.put("mensaje", mensaje);
 
+			} catch (com.saa.ejb.cxp.service.ConflictoNegocioException e) {
+				return conflicto(e);
 			} catch (com.saa.basico.util.IncomeException ie) {
 				// Falla de cuentas contables (u otra validación de negocio) dentro de
 				// crearDocumentoCxp -- no hay lista estructurada que mapear, se usa el mensaje
@@ -523,6 +527,13 @@ public class LiquidacionCompraRest {
 			return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
 					.entity(err).type(MediaType.APPLICATION_JSON).build();
 		}
+	}
+
+	private Response conflicto(com.saa.ejb.cxp.service.ConflictoNegocioException e) {
+		java.util.Map<String, Object> err = new java.util.HashMap<>();
+		err.put("exito", false);
+		err.put("mensaje", e.getMessage());
+		return Response.status(Response.Status.CONFLICT).entity(err).type(MediaType.APPLICATION_JSON).build();
 	}
 
 	/**

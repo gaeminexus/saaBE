@@ -777,6 +777,91 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 	@Override
 	@TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
 	public java.util.Map<String, Object> crearDocumentoCxp(Long idLiquidacion) throws Throwable {
+		return crearDocumentoCxpInterno(idLiquidacion);
+	}
+
+	/**
+	 * Sólo se crea el documento CXP de una liquidación autorizada, y sólo si no está ya en CXP sin enlazar: por clave de
+	 * acceso y, para lo que se registró a mano sin clave, por proveedor y número.
+	 */
+	private void exigirQueSePuedaCrearDocumentoCxp(LiquidacionCompra liquidacion) {
+		Long id = liquidacion.getId();
+		if (com.saa.ejb.cxc.util.ComprobanteAnulado.es(liquidacion.getEstado(), liquidacion.getEstadoEmision())) {
+			throw new com.saa.ejb.cxp.service.ConflictoNegocioException("LIQUIDACION_ANULADA: la liquidación de compra "
+					+ id + " está anulada: no se le crea documento en cuentas por pagar.");
+		}
+		if (!Long.valueOf(5L).equals(liquidacion.getEstado()) || !Long.valueOf(1L).equals(liquidacion.getEstadoEmision())) {
+			throw new com.saa.ejb.cxp.service.ConflictoNegocioException("LIQUIDACION_NO_AUTORIZADA: la liquidación de compra "
+					+ id + " no está autorizada por el SRI (estado " + liquidacion.getEstado() + ", emisión "
+					+ liquidacion.getEstadoEmision() + "): no se le crea documento en cuentas por pagar.");
+		}
+
+		String clave = liquidacion.getClave() != null ? liquidacion.getClave().trim() : "";
+		if (!clave.isEmpty()) {
+			java.util.List<com.saa.model.cxp.LiquidacionCompraCompra> porClave = em.createQuery(
+					"select x from LiquidacionCompraCompra x where x.clave = :clave",
+					com.saa.model.cxp.LiquidacionCompraCompra.class).setParameter("clave", clave).getResultList();
+			if (!porClave.isEmpty()) {
+				throw yaRegistrada(id, "la liquidación de compra " + porClave.get(0).getId(), "misma clave de acceso");
+			}
+			java.util.List<com.saa.model.cxp.DocumentoCxp> enBandeja = em.createQuery(
+					"select d from DocumentoCxp d where d.claveAcceso = :clave "
+					+ "and (d.estadoDocumento is null or d.estadoDocumento not in (6, 7, 8))",
+					com.saa.model.cxp.DocumentoCxp.class).setParameter("clave", clave).getResultList();
+			if (!enBandeja.isEmpty()) {
+				throw yaRegistrada(id, "el documento " + enBandeja.get(0).getId() + " de la bandeja", "misma clave de acceso");
+			}
+		}
+
+		String numero = numeroComparable(liquidacion.getNumero());
+		if (numero == null) {
+			return;
+		}
+		if (liquidacion.getTitular() != null && liquidacion.getTitular().getCodigo() != null) {
+			java.util.List<com.saa.model.cxp.LiquidacionCompraCompra> sinClave = em.createQuery(
+					"select x from LiquidacionCompraCompra x where x.titular.codigo = :titular "
+					+ "and (x.clave is null or trim(x.clave) = '') "
+					+ "and (x.estado is null or x.estado <> 0) and (x.estadoEmision is null or x.estadoEmision <> 3)",
+					com.saa.model.cxp.LiquidacionCompraCompra.class)
+					.setParameter("titular", liquidacion.getTitular().getCodigo()).getResultList();
+			for (com.saa.model.cxp.LiquidacionCompraCompra x : sinClave) {
+				if (numero.equals(numeroComparable(x.getNumero()))
+						|| numero.equals(numeroComparable(x.getNumEstablecimiento() + "-" + x.getNumPtoEmision() + "-" + x.getSecuencial()))) {
+					throw yaRegistrada(id, "la liquidación de compra " + x.getId(), "mismo proveedor y número");
+				}
+			}
+		}
+		java.util.List<com.saa.model.cxp.DocumentoCxp> bandejaSinClave = em.createQuery(
+				"select d from DocumentoCxp d where (d.claveAcceso is null or trim(d.claveAcceso) = '') "
+				+ "and upper(d.tipoComprobante) like '%LIQUIDACI%' "
+				+ "and (d.estadoDocumento is null or d.estadoDocumento not in (6, 7, 8))",
+				com.saa.model.cxp.DocumentoCxp.class).getResultList();
+		for (com.saa.model.cxp.DocumentoCxp d : bandejaSinClave) {
+			if (numero.equals(numeroComparable(d.getSerieComprobante()))) {
+				throw yaRegistrada(id, "el documento " + d.getId() + " de la bandeja", "misma serie");
+			}
+		}
+	}
+
+	private com.saa.ejb.cxp.service.ConflictoNegocioException yaRegistrada(Long idLiquidacion, String como, String porQue) {
+		return new com.saa.ejb.cxp.service.ConflictoNegocioException("LIQUIDACION_YA_EN_CXP: la liquidación de compra "
+				+ idLiquidacion + " ya está registrada en cuentas por pagar como " + como + " (" + porQue
+				+ "). No se creó nada.");
+	}
+
+	/** «001-001-000000123», «1-1-123» y «001001000000123» son el mismo número. Null si no tiene esa forma. */
+	static String numeroComparable(String numero) {
+		if (numero == null) return null;
+		String t = numero.trim();
+		if (t.matches("\\d{15}")) {
+			t = t.substring(0, 3) + "-" + t.substring(3, 6) + "-" + t.substring(6);
+		}
+		if (!t.matches("\\d{1,3}-\\d{1,3}-\\d{1,9}")) return null;
+		String[] p = t.split("-");
+		return Long.parseLong(p[0]) + "-" + Long.parseLong(p[1]) + "-" + Long.parseLong(p[2]);
+	}
+
+	private java.util.Map<String, Object> crearDocumentoCxpInterno(Long idLiquidacion) throws Throwable {
 		System.out.println("Ingresa al metodo crearDocumentoCxp con id: " + idLiquidacion);
 
 		java.util.Map<String, Object> resultado = new java.util.HashMap<>();
@@ -804,6 +889,9 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 			System.out.println("ℹ La liquidación ya tiene documento CXP: " + lqccExistente.getId());
 			return resultado;
 		}
+
+		// Después del enlace (una ya enlazada responde yaExistia) y antes de escribir nada.
+		exigirQueSePuedaCrearDocumentoCxp(liquidacion);
 
 		// Etapa atómica: se marca el rollback a mano porque IncomeException es
 		// una application exception y por sí sola no reversaría esta transacción.
