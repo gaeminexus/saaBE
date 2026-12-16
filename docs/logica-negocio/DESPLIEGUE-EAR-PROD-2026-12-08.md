@@ -472,3 +472,8 @@ Armado por omen-saa-1-arb a pedido del líder, con los cambios de omen-saa-1 ent
 - **Scripts:** **486 (DDL de `CBR.LQCS`) antes del EAR**, sin él ORA-00904 en liquidaciones de compra. Control 459 después.
 - **Vuelta atrás:** prod-1214. Las columnas del 486 pueden quedarse.
 - **No verificado:** sin prueba en WildFly ni navegador.
+
+# prod-1216b (2026-12-16, reemplaza a prod-1216, que no se desplegó)
+
+- `F:\ears\asoprep\prod-1216b\SaaEAR.ear`, SHA-256 `c3b78188ff6db79afe2485a315a6f58c241ac011883f2efec2c018b74ede910a`; zip partido en `prod-1216b\partes` (3), SHA-256 `edf0d5ea99b06036f1751360cc836384585e87dc46878b05940b80908136e225`.
+- Igual a prod-1216 (mismo `saaBE.war` de `29df4720`), con el FE de saaFE `5f0afbc3`: mayor analítico de omen-saa-2, el asiento en estado 3 se muestra «Reversado». Mismos scripts: 486 antes, 459 después. Vuelta atrás: prod-1214.
