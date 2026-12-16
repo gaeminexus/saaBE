@@ -477,3 +477,10 @@ Armado por omen-saa-1-arb a pedido del líder, con los cambios de omen-saa-1 ent
 
 - `F:\ears\asoprep\prod-1216b\SaaEAR.ear`, SHA-256 `c3b78188ff6db79afe2485a315a6f58c241ac011883f2efec2c018b74ede910a`; zip partido en `prod-1216b\partes` (3), SHA-256 `edf0d5ea99b06036f1751360cc836384585e87dc46878b05940b80908136e225`.
 - Igual a prod-1216 (mismo `saaBE.war` de `29df4720`), con el FE de saaFE `5f0afbc3`: mayor analítico de omen-saa-2, el asiento en estado 3 se muestra «Reversado». Mismos scripts: 486 antes, 459 después. Vuelta atrás: prod-1214.
+
+# prod-1216c (2026-12-16, reemplaza a prod-1216 y prod-1216b)
+
+- `F:\ears\asoprep\prod-1216c\SaaEAR.ear`, SHA-256 `475e0d54d187ad7c7f70bf50f929f74b535e6a9ff8d4195e16558c41bbcf9008`; zip partido en `prod-1216c\partes` (3), SHA-256 `11493853c3ec3ad302a66704828c3aa1792caaa3cfb2649051790d7822e38f68`.
+- saaBE `976304f2`; saaFE `5f0afbc3` (mismo `SaaFE.war` que prod-1216b).
+- Nuevo (omen-saa-1): cobro con asiento ya anulado se anula/reversa y no se procesa (46a2e246); firmas del acta de desembolso Elaboró/Revisión/Aprobación (db7cd584); prelación de cuotas con asientos reversados (35ec9e88, 976304f2).
+- Mismos scripts: 486 antes (si no se corrió), 459 después. Vuelta atrás: prod-1214.
