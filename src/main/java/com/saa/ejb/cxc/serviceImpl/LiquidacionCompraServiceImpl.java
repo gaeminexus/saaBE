@@ -125,6 +125,10 @@ public class LiquidacionCompraServiceImpl implements LiquidacionCompraService {
 		System.out.println("Ingresa al metodo remove[] de LiquidacionCompraService");
 		LiquidacionCompra entidad = new LiquidacionCompra();
 		for (Long registro : id) {
+			com.saa.model.cxc.LiquidacionCompra existente = em.find(com.saa.model.cxc.LiquidacionCompra.class, registro);
+			if (existente != null) {
+				com.saa.ejb.cxc.util.ComprobanteConNumero.exigirSinNumero(registro, existente.getNumero(), "la liquidación de compra");
+			}
 			liquidacionCompraDaoService.remove(entidad, registro);
 		}
 	}

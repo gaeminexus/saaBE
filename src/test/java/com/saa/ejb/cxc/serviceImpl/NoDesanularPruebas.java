@@ -202,6 +202,23 @@ public class NoDesanularPruebas {
             }
         }
 
+        // DELETE: con número asignado no se borra, esté en el estado que esté.
+        for (Object[] c : casos) {
+            Class<?> d = (Class<?>) c[1];
+            for (Long estado : new Long[] { 0L, 4L, 5L, 6L }) {
+                Mundo m = new Mundo((Class<?>) c[0], d, estado, null);
+                d.getMethod("setNumero", String.class).invoke(m.documento, "001-001-000000123");
+                Object r = m.llama("remove", java.util.List.of(1L));
+                String et = d.getSimpleName() + " DELETE con número, estado " + estado;
+                verifica(et + ": rechaza", r instanceof IncomeException
+                        && String.valueOf(((Throwable) r).getMessage()).startsWith("COMPROBANTE_CON_NUMERO"));
+                verifica(et + ": no borra", !m.llamadas.contains("remove"));
+            }
+            Mundo sin = new Mundo((Class<?>) c[0], d, 1L, null);
+            Object rs = sin.llama("remove", java.util.List.of(1L));
+            verifica(d.getSimpleName() + " DELETE sin número: se borra", rs == null && sin.llamadas.contains("remove"));
+        }
+
         Mundo f = new Mundo(FacturaServiceImpl.class, com.saa.model.cxc.Factura.class, 0L, 3L);
         Object rf = f.llama("reintentarAutorizacion", 1L, "PRUEBA");
         verifica("Factura reintentar anulada: responde ANULADA", rf instanceof Map

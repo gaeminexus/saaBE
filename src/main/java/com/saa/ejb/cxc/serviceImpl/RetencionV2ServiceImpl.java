@@ -100,6 +100,10 @@ public class RetencionV2ServiceImpl implements RetencionV2Service {
 	public void remove(List<Long> id) throws Throwable {
 		RetencionV2 entidad = new RetencionV2();
 		for (Long registro : id) {
+			com.saa.model.cxc.RetencionV2 existente = em.find(com.saa.model.cxc.RetencionV2.class, registro);
+			if (existente != null) {
+				com.saa.ejb.cxc.util.ComprobanteConNumero.exigirSinNumero(registro, existente.getNumero(), "la retención");
+			}
 			retencionV2DaoService.remove(entidad, registro);
 		}
 	}

@@ -112,6 +112,10 @@ public class NotaDebitoServiceImpl implements NotaDebitoService {
 		System.out.println("Ingresa al metodo remove[] de NotaDebitoService");
 		NotaDebito entidad = new NotaDebito();
 		for (Long registro : id) {
+			com.saa.model.cxc.NotaDebito existente = em.find(com.saa.model.cxc.NotaDebito.class, registro);
+			if (existente != null) {
+				com.saa.ejb.cxc.util.ComprobanteConNumero.exigirSinNumero(registro, existente.getNumero(), "la nota de débito");
+			}
 			notaDebitoDaoService.remove(entidad, registro);
 		}
 	}

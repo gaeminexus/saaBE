@@ -360,6 +360,8 @@ public class FacturaRest {
 			return Response.status(Response.Status.BAD_REQUEST)
 					.entity("No se puede procesar sin un usuario válido: " + eUsuario.getMotivo())
 					.type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON).build();
+		} catch (com.saa.basico.util.IncomeException e) {
+			return Response.status(Response.Status.CONFLICT).entity(e.getMessage()).type(MediaType.APPLICATION_JSON).build();
 		} catch (Throwable e) {
 			return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
 					.entity("Error al eliminar Factura: " + e.getMessage())

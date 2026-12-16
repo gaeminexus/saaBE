@@ -108,6 +108,10 @@ public class NotaCreditoServiceImpl implements NotaCreditoService {
 		System.out.println("Ingresa al metodo remove[] de NotaCreditoService");
 		NotaCredito entidad = new NotaCredito();
 		for (Long registro : id) {
+			com.saa.model.cxc.NotaCredito existente = em.find(com.saa.model.cxc.NotaCredito.class, registro);
+			if (existente != null) {
+				com.saa.ejb.cxc.util.ComprobanteConNumero.exigirSinNumero(registro, existente.getNumero(), "la nota de crédito");
+			}
 			notaCreditoDaoService.remove(entidad, registro);
 		}
 	}

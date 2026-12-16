@@ -124,6 +124,10 @@ public class FacturaServiceImpl implements FacturaService {
 		System.out.println("Ingresa al metodo remove[] de FacturaService");
 		Factura entidad = new Factura();
 		for (Long registro : id) {
+			com.saa.model.cxc.Factura existente = em.find(com.saa.model.cxc.Factura.class, registro);
+			if (existente != null) {
+				com.saa.ejb.cxc.util.ComprobanteConNumero.exigirSinNumero(registro, existente.getNumero(), "la factura");
+			}
 			facturaDaoService.remove(entidad, registro);
 		}
 	}

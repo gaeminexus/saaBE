@@ -102,6 +102,10 @@ public class RetencionServiceImpl implements RetencionService {
 		System.out.println("Ingresa al metodo remove[] de RetencionService");
 		Retencion entidad = new Retencion();
 		for (Long registro : id) {
+			com.saa.model.cxc.Retencion existente = em.find(com.saa.model.cxc.Retencion.class, registro);
+			if (existente != null) {
+				com.saa.ejb.cxc.util.ComprobanteConNumero.exigirSinNumero(registro, existente.getNumero(), "la retención");
+			}
 			retencionDaoService.remove(entidad, registro);
 		}
 	}
