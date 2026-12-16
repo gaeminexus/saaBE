@@ -457,3 +457,18 @@ Armado por omen-saa-2-arb a pedido del líder, con los cambios de omen-saa-1 ent
 - **Scripts:** sin DDL. 475/476/477 son correcciones de datos del 2026-12-11 que, según sus textos, ya se corrieron (control con el bloque 1). Si se salta desde prod-1210: los de prod-1210b. Control 459.
 - **Vuelta atrás:** prod-1210e.
 - **No verificado:** sin prueba en WildFly ni navegador; se verificó el contenido (ContratoConVigenciasDTO, los tres `.jasper` cambiados, lo de prod-1210e).
+
+# prod-1216 (2026-12-16, encima de prod-1214)
+
+Armado por omen-saa-1-arb a pedido del líder, con los cambios de omen-saa-1 entrados a main desde prod-1214.
+
+- `F:\ears\asoprep\prod-1216\SaaEAR.ear`, SHA-256 `23e45a5d05521a92488607c290f7bec4d1cec886bc879e5f9acfb1d24ac6451d`.
+- Zip (EAR + LEEME + scripts 486/459) partido en `prod-1216\partes` (3 partes), SHA-256 del zip `c0a7dd76c4d8a612bd40b070b5ecdd8fb8135b05bd97bd6c741df0a1bf41fb1e`.
+- **De dónde sale:** saaBE `29df4720` (`mvn clean package -DskipTests`); saaFE `ce9bb0eb` (`ng build`, con el `META-INF` y `WEB-INF` del WAR de prod-1214). Se conservan el `application.xml` y los `assets`. El WAR del borde no cambia.
+- **Qué trae (omen-saa-1):**
+  - crd: estado del préstamo al pagar, cobro tardío con fecha de afectación, valor para ponerse al día con la mora a la fecha de pago, plazo vencido «Regularizada por pago», contrato inactivo editable, buscador por valor, erratas del contrato de adhesión;
+  - cxp: anulación completa de facturas, NC, ND y liquidaciones, pestaña de anulados;
+  - cxc: anuladas visibles, sin desanular, sin reemitir ni borrar comprobantes con número, estados de liquidaciones, guarda de «Crear documento CXP».
+- **Scripts:** **486 (DDL de `CBR.LQCS`) antes del EAR**, sin él ORA-00904 en liquidaciones de compra. Control 459 después.
+- **Vuelta atrás:** prod-1214. Las columnas del 486 pueden quedarse.
+- **No verificado:** sin prueba en WildFly ni navegador.
