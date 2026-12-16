@@ -2,7 +2,7 @@
 -- 459 - CONTROL (SOLO LECTURA): ¿la base de producción tiene todas las tablas, columnas y secuencias que mapea el EAR?
 -- =====================================================================================================
 -- Generado el 2026-12-08 desde las entidades JPA de saaBE main 7eb2aaee (lo que llevan prod-1208e/f): 471 tablas,
--- 6462 columnas, 192 secuencias. Un faltante es exactamente el tipo de error de hoy (ORA-00904 RPRTNVMX: el
+-- 6465 columnas, 192 secuencias. Un faltante es exactamente el tipo de error de hoy (ORA-00904 RPRTNVMX: el
 -- prod-1208 salió sin el C19-05): la pantalla que usa esa entidad revienta.
 -- Tres consultas independientes; cada una, ESPERADO 0 filas. Lo que salga se cruza con el script DDL que lo crea.
 -- No cubre datos (semillas, catálogos): solo estructura. Regenerar este archivo si cambian las entidades.
@@ -826,10 +826,12 @@ SELECT x.c AS COLUMNA_FALTANTE
   'CBR.LQCS.ESTADOPAGO',
   'CBR.LQCS.FACTURADOR',
   'CBR.LQCS.FECHA',
+  'CBR.LQCS.FECHAANULACION',
   'CBR.LQCS.FECHAAUTORIZACION',
   'CBR.LQCS.ID',
   'CBR.LQCS.LQCSASNT',
   'CBR.LQCS.LQCSLQCC',
+  'CBR.LQCS.MOTIVOANULACION',
   'CBR.LQCS.NUMERO',
   'CBR.LQCS.NUMESTABLECIMIENTO',
   'CBR.LQCS.NUMPTOEMISION',
@@ -849,6 +851,7 @@ SELECT x.c AS COLUMNA_FALTANTE
   'CBR.LQCS.TOTAL',
   'CBR.LQCS.TOTALSINSUB',
   'CBR.LQCS.USUARIO',
+  'CBR.LQCS.USUARIOANULACION',
   'CBR.LQCS.VICE',
   'CBR.LQCS.VIRBPNR',
   'CBR.LQCS.VIVA',

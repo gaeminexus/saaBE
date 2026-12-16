@@ -21,6 +21,7 @@ BEGIN
   columna('FECHAANULACION',   'TIMESTAMP',      'Fecha y hora en que se realizó la anulación');
   columna('USUARIOANULACION', 'VARCHAR2(200)',  'Usuario que realizó la anulación');
 END;
+/
 -- ============================================================================
 -- CONTROL · esperado: 3 filas, las tres NULLABLE = Y
 -- ============================================================================
