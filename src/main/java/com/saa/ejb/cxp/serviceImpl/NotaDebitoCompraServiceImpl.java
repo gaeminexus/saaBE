@@ -146,7 +146,9 @@ public class NotaDebitoCompraServiceImpl implements NotaDebitoCompraService {
 			// U-5b: sin try/catch: si el asiento falla, falla el proceso entero (nada queda sin asiento).
 			com.saa.model.cnt.Asiento asiento = em.find(
 					com.saa.model.cnt.Asiento.class, nota.getAsiento().getCodigo());
-			if (asiento != null && !Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(asiento.getEstado())) {
+			// REVERSADO también se salta: en un período cerrado anular es reversar, y repetirlo daría un segundo reverso.
+			if (asiento != null && !Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(asiento.getEstado())
+					&& !Long.valueOf(com.saa.rubros.EstadoAsiento.REVERSADO).equals(asiento.getEstado())) {
 				asiento.setEstado(Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO));
 				asiento.setMotivoAnulacion(motivoFinal);
 				asiento.setFechaAnulacion(ahora);
@@ -163,6 +165,11 @@ public class NotaDebitoCompraServiceImpl implements NotaDebitoCompraService {
 		nota.setMotivoAnulacion(motivoFinal);
 		nota.setFechaAnulacion(ahora);
 		nota.setUsuarioAnulacion(usuarioAnulacion);
+		java.util.List<Long> documentosAnulados = DocumentosBandejaCxp.anular(em, "NOTA_DEBITO_COMPRA", idNotaDebito,
+				"la nota de débito de compra fue anulada", motivoFinal);
+		if (!documentosAnulados.isEmpty()) {
+			resultado.put("documentosCxpAnulados", documentosAnulados);
+		}
 		notaDebitoCompraDaoService.save(nota, nota.getId());
 		em.flush();
 
@@ -171,7 +178,7 @@ public class NotaDebitoCompraServiceImpl implements NotaDebitoCompraService {
 
 		resultado.put("exito", true);
 		resultado.put("mensaje", "Nota de débito de compra N° " + (nota.getNumero() != null
-				? nota.getNumero() : String.valueOf(idNotaDebito)) + " anulada correctamente.");
+				? nota.getNumero() : String.valueOf(idNotaDebito)) + " anulada correctamente." + DocumentosBandejaCxp.texto(documentosAnulados));
 		resultado.put("idNotaDebito", idNotaDebito);
 		resultado.put("motivoAnulacion", motivoFinal);
 		resultado.put("fechaAnulacion", ahora.toString());

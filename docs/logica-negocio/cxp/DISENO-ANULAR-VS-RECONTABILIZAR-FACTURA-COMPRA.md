@@ -206,3 +206,18 @@ con la factura viva es un estado normal y no sale ahí.
 `sinXml` no cuenta `ANULADO(7)` ni `NO_ACEPTADO(8)`.
 
 Prueba: `sh tools/pruebas/correr-pruebas-anularfacturacompra.sh`.
+
+### 6.5 Notas de crédito, notas de débito y liquidaciones de compra
+
+- `/ntcc/anular`, `/ntdc/anular` y `/lqcc/anular` dejan en `ANULADO(7)` los DCXP registrados como ese comprobante (salvo
+  los `REVERTIDO(6)`), igual que la factura, y lo informan en `documentosCxpAnulados`.
+- Un asiento ya ANULADO o REVERSADO no se vuelve a anular.
+- **Liquidación:** la cascada reversa un pago directo por su `PagoProgramado` (`revertirPagoConfirmado`), y después de la
+  cascada se rechaza la anulación si queda un pago programado que no esté anulado, rechazado ni con su abono reversado.
+- **NC y ND** no tienen esa guarda: `PGS.PGTR` solo apunta a factura (`PGTRFCTC`) o a liquidación (`PGTRLQCC`).
+
+### 6.6 Pendiente conocido: NC, ND o liquidación en 2
+
+Después de «Anular contabilidad», una NC, ND o liquidación queda en `XML_CARGADO(2)` con el comprobante vivo y **sin
+manera de rehacer su asiento desde pantalla**: Recontabilizar es solo de facturas y Revertir exige el documento en 3.
+Se puede anular completa con «Anular documento». Habilitar la recontabilización se dejó fuera a propósito (2026-12-16).

@@ -231,6 +231,186 @@ public class AnularFacturaCompraPruebas {
         }
     }
 
+    /** NC, ND y liquidación de compra anuladas por su propio servicio (/ntcc, /ntdc, /lqcc/anular). */
+    static final class MundoNota {
+        final Object servicio;
+        final Object comprobante;
+        final Asiento asiento = new Asiento();
+        final List<String> llamadas = new ArrayList<>();
+        final List<DocumentoCxp> documentos = new ArrayList<>();
+        final List<com.saa.model.cxp.AplicacionPagoCxp> aplicaciones = new ArrayList<>();
+        final List<com.saa.model.cxp.PagoProgramado> pagosProgramados = new ArrayList<>();
+        com.saa.model.cxp.PagoProgramado pagoDeLaAplicacion;
+        final String metodoAnular;
+
+        MundoNota(Class<?> tipoServicio, Class<?> tipoComprobante, String metodoAnular, Long estadoAsiento) throws Exception {
+            this.metodoAnular = metodoAnular;
+            servicio = tipoServicio.getDeclaredConstructor().newInstance();
+            comprobante = tipoComprobante.getDeclaredConstructor().newInstance();
+            tipoComprobante.getMethod("setId", Long.class).invoke(comprobante, 5L);
+            tipoComprobante.getMethod("setEstado", Long.class).invoke(comprobante, 1L);
+            tipoComprobante.getMethod("setEstadoEmision", Long.class).invoke(comprobante, 2L);
+            asiento.setCodigo(900L);
+            asiento.setEstado(estadoAsiento);
+            tipoComprobante.getMethod("setAsiento", Asiento.class).invoke(comprobante, asiento);
+            for (java.lang.reflect.Field f : tipoServicio.getDeclaredFields()) {
+                if (!f.getType().isInterface() || java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                        || !(f.getType() == jakarta.persistence.EntityManager.class || f.getType().getName().startsWith("com.saa."))) {
+                    continue;
+                }
+                f.setAccessible(true);
+                f.set(servicio, doble(f.getType()));
+            }
+        }
+
+        Object doble(Class<?> tipo) {
+            return java.lang.reflect.Proxy.newProxyInstance(tipo.getClassLoader(), new Class<?>[] { tipo }, (p, metodo, args) -> {
+                String nombre = metodo.getName();
+                llamadas.add(nombre);
+                switch (nombre) {
+                    case "selectById":
+                        return comprobante;
+                    case "find":
+                        return asiento;
+                    case "validar":
+                        return args[0];
+                    case "createQuery":
+                        String jpql = String.valueOf(args[0]);
+                        Class<?> tq = jakarta.persistence.TypedQuery.class;
+                        return java.lang.reflect.Proxy.newProxyInstance(tq.getClassLoader(), new Class<?>[] { tq }, (q, mq, aq) -> {
+                            if ("getResultList".equals(mq.getName())) {
+                                return jpql.startsWith("select p from PagoProgramado")
+                                        ? new ArrayList<>(pagosProgramados) : new ArrayList<>(documentos);
+                            }
+                            return q;
+                        });
+                    case "selectActivasByDocumento":
+                    case "consultarPorLiquidacion":
+                        return new ArrayList<>(aplicaciones);
+                    case "selectActivasByNotaCredito":
+                        return new ArrayList<>();
+                    case "selectByAplicacion":
+                        return pagoDeLaAplicacion;
+                    case "revertirPagoConfirmado":
+                        pagoDeLaAplicacion.getAplicacion().setEstado(Long.valueOf(com.saa.rubros.EstadoAplicacionPago.REVERSADO));
+                        pagoDeLaAplicacion.setAplicacion(null);
+                        pagoDeLaAplicacion.setEstado(Long.valueOf(com.saa.rubros.EstadoPagoProgramado.RECHAZADO));
+                        pagosProgramados.remove(pagoDeLaAplicacion);
+                        return new java.util.HashMap<String, Object>();
+                    default:
+                        Class<?> r = metodo.getReturnType();
+                        if (r == boolean.class) return false;
+                        if (r == int.class) return 0;
+                        if (r == long.class) return 0L;
+                        if (r == double.class) return 0d;
+                        return null;
+                }
+            });
+        }
+
+        DocumentoCxp documento(long id, long estado) {
+            DocumentoCxp d = new DocumentoCxp();
+            d.setId(id);
+            d.setEstadoDocumento(estado);
+            documentos.add(d);
+            return d;
+        }
+
+        Object anula(boolean cascada) throws Exception {
+            try {
+                return servicio.getClass()
+                        .getMethod(metodoAnular, Long.class, String.class, String.class, Long.class, boolean.class)
+                        .invoke(servicio, 5L, "la anulo el proveedor", "PRUEBA", 1L, cascada);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                return e.getCause();
+            }
+        }
+
+        Object lee(String campo) throws Exception {
+            return comprobante.getClass().getMethod("get" + campo).invoke(comprobante);
+        }
+    }
+
+    private static void notasYLiquidacion() throws Exception {
+        Object[][] tipos = {
+            { NotaCreditoCompraServiceImpl.class, com.saa.model.cxp.NotaCreditoCompra.class, "anularNotaCreditoCompra" },
+            { NotaDebitoCompraServiceImpl.class, com.saa.model.cxp.NotaDebitoCompra.class, "anularNotaDebitoCompra" },
+            { LiquidacionCompraCompraServiceImpl.class, com.saa.model.cxp.LiquidacionCompraCompra.class, "anularLiquidacionCompra" },
+        };
+        for (Object[] t : tipos) {
+            Class<?> s = (Class<?>) t[0];
+            Class<?> d = (Class<?>) t[1];
+            String anular = (String) t[2];
+            String n = d.getSimpleName();
+
+            MundoNota m = new MundoNota(s, d, anular, 1L);
+            DocumentoCxp registrado = m.documento(20L, 3L);
+            DocumentoCxp pendiente = m.documento(21L, 2L);
+            DocumentoCxp revertido = m.documento(22L, 6L);
+            Object r = m.anula(false);
+            verifica(n + " anular: queda anulada", r instanceof java.util.Map && Long.valueOf(3L).equals(m.lee("EstadoEmision")));
+            verifica(n + " anular: los DCXP en 3 y en 2 pasan a 7", registrado.getEstadoDocumento() == 7L && pendiente.getEstadoDocumento() == 7L);
+            verifica(n + " anular: el DCXP revertido no se toca", revertido.getEstadoDocumento() == 6L);
+            verifica(n + " anular: la observacion lleva el motivo", registrado.getObservacion() != null && registrado.getObservacion().contains("la anulo el proveedor"));
+            verifica(n + " anular: informa los documentos", r instanceof java.util.Map
+                    && java.util.List.of(20L, 21L).equals(((java.util.Map<?, ?>) r).get("documentosCxpAnulados"))
+                    && String.valueOf(((java.util.Map<?, ?>) r).get("mensaje")).endsWith("de la bandeja quedaron anulados."));
+            verifica(n + " anular: asiento activo se anula", m.llamadas.contains("anulaAsientoDeDocumento"));
+
+            for (long estadoAsiento : new long[] { 2L, 3L }) {
+                MundoNota ya = new MundoNota(s, d, anular, estadoAsiento);
+                Object ry = ya.anula(false);
+                verifica(n + " anular con asiento en " + estadoAsiento + ": se anula sin tocar el asiento", ry instanceof java.util.Map
+                        && Long.valueOf(3L).equals(ya.lee("EstadoEmision"))
+                        && !ya.llamadas.contains("anulaAsientoDeDocumento") && ya.asiento.getEstado() == estadoAsiento);
+            }
+        }
+
+        Class<?> s = LiquidacionCompraCompraServiceImpl.class;
+        Class<?> d = com.saa.model.cxp.LiquidacionCompraCompra.class;
+        String anular = "anularLiquidacionCompra";
+
+        MundoNota pendiente = new MundoNota(s, d, anular, 1L);
+        com.saa.model.cxp.PagoProgramado pp = new com.saa.model.cxp.PagoProgramado();
+        pp.setId(812L);
+        pp.setEstado(1L);
+        pendiente.pagosProgramados.add(pp);
+        DocumentoCxp intacto = pendiente.documento(30L, 3L);
+        Object rp = pendiente.anula(true);
+        verifica("LQ con pago programado pendiente: rechaza", rp instanceof IncomeException
+                && "No se puede anular la liquidación de compra 5: tiene 1 pago(s) programado(s) vigente(s) [812 (estado 1)]. Anúlelos primero desde la bandeja de pagos.".equals(((Throwable) rp).getMessage()));
+        verifica("LQ con pago programado pendiente: nada anulado", Long.valueOf(2L).equals(pendiente.lee("EstadoEmision"))
+                && !pendiente.llamadas.contains("anulaAsientoDeDocumento") && intacto.getEstadoDocumento() == 3L);
+
+        for (boolean loEncuentra : new boolean[] { true, false }) {
+            MundoNota m = new MundoNota(s, d, anular, 1L);
+            com.saa.model.cxp.AplicacionPagoCxp abono = new com.saa.model.cxp.AplicacionPagoCxp();
+            abono.setId(56L);
+            abono.setTipoDocPago(Long.valueOf(com.saa.rubros.TipoDocPagoAplicacion.COBRO_DIRECTO));
+            abono.setMontoAplicado(100.0);
+            com.saa.model.cxp.PagoProgramado confirmado = new com.saa.model.cxp.PagoProgramado();
+            confirmado.setId(813L);
+            confirmado.setEstado(Long.valueOf(com.saa.rubros.EstadoPagoProgramado.CONFIRMADO));
+            confirmado.setAplicacion(abono);
+            m.aplicaciones.add(abono);
+            m.pagosProgramados.add(confirmado);
+            if (loEncuentra) {
+                m.pagoDeLaAplicacion = confirmado;
+            } else {
+                // sin PGTR encontrado solo se reversa la aplicacion; el doble no la muta, asi que se deja ya reversada
+                abono.setEstado(Long.valueOf(com.saa.rubros.EstadoAplicacionPago.REVERSADO));
+            }
+            Object r = m.anula(true);
+            String et = "LQ pagada por la bandeja + cascada" + (loEncuentra ? "" : ", PGTR no encontrado por aplicacion");
+            verifica(et + ": la LQ queda anulada", r instanceof java.util.Map && Long.valueOf(3L).equals(m.lee("EstadoEmision")));
+            verifica(et + ": reversa por el camino que toca", m.llamadas.contains("revertirPagoConfirmado") == loEncuentra
+                    && m.llamadas.contains("revertirAplicacion") != loEncuentra);
+            if (loEncuentra) {
+                verifica(et + ": el PGTR sale de 3", confirmado.getEstado() == com.saa.rubros.EstadoPagoProgramado.RECHAZADO);
+            }
+        }
+    }
+
     public static void main(String[] args) throws Throwable {
         java.io.PrintStream salida = System.out;
         int activo = EstadoAsiento.ACTIVO;
@@ -496,6 +676,8 @@ public class AnularFacturaCompraPruebas {
         lista.factura.setEstadoEmision(2L);
         lista.facturaExiste = false;
         verifica("GET: no sale ni falla con la fila borrada", lista.proceso.listarAnuladosConComprobanteVivo().isEmpty());
+
+        notasYLiquidacion();
 
         salida.println("AnularFacturaCompraPruebas: " + pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {

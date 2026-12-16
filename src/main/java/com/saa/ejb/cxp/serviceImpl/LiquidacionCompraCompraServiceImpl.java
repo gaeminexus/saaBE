@@ -24,6 +24,8 @@ public class LiquidacionCompraCompraServiceImpl implements LiquidacionCompraComp
 	@EJB private LiquidacionCompraCompraDaoService liquidacionCompraCompraDaoService;
 	@EJB private SustentoTributarioService sustentoTributarioService;
 	@EJB private AplicacionPagoCxpService aplicacionPagoCxpService;
+	@EJB private com.saa.ejb.cxp.dao.PagoProgramadoDaoService pagoProgramadoDaoService;
+	@EJB private com.saa.ejb.cxp.service.PagoProgramadoService pagoProgramadoService;
 	@PersistenceContext private EntityManager em;
 
 	/** C17: anulación del asiento con la regla de período cerrado (reverso en período abierto). */
@@ -102,6 +104,31 @@ public class LiquidacionCompraCompraServiceImpl implements LiquidacionCompraComp
 		return "Tipo " + tipoDocPago;
 	}
 
+	private void exigirSinPagosProgramadosVigentes(Long idLiquidacion) {
+		java.util.List<com.saa.model.cxp.PagoProgramado> pagos = em.createQuery(
+				"select p from PagoProgramado p where p.liquidacionCompra.id = :id "
+				+ "and (p.estado is null or p.estado not in (:anulado, :rechazado))", com.saa.model.cxp.PagoProgramado.class)
+				.setParameter("id", idLiquidacion)
+				.setParameter("anulado", Long.valueOf(com.saa.rubros.EstadoPagoProgramado.ANULADO))
+				.setParameter("rechazado", Long.valueOf(com.saa.rubros.EstadoPagoProgramado.RECHAZADO))
+				.getResultList();
+		StringBuilder ids = new StringBuilder();
+		int vigentes = 0;
+		for (com.saa.model.cxp.PagoProgramado p : pagos) {
+			// Con su abono ya reversado no hay nada que pagar ni que revertir.
+			if (p.getAplicacion() != null && Long.valueOf(com.saa.rubros.EstadoAplicacionPago.REVERSADO)
+					.equals(p.getAplicacion().getEstado())) {
+				continue;
+			}
+			vigentes++;
+			if (ids.length() > 0) ids.append(", ");
+			ids.append(p.getId()).append(" (estado ").append(p.getEstado()).append(")");
+		}
+		if (vigentes == 0) return;
+		throw new IncomeException("No se puede anular la liquidación de compra " + idLiquidacion + ": tiene " + vigentes
+				+ " pago(s) programado(s) vigente(s) [" + ids + "]. Anúlelos primero desde la bandeja de pagos.");
+	}
+
 	@Override
 	public java.util.Map<String, Object> anularLiquidacionCompra(Long idLiquidacion, String motivo, String usuario,
 			Long idUsuario, boolean anularEnCascada) throws Throwable {
@@ -148,20 +175,33 @@ public class LiquidacionCompraCompraServiceImpl implements LiquidacionCompraComp
 			}
 			int reversados = 0;
 			for (AplicacionPagoCxp m : movimientos) {
-				aplicacionPagoCxpService.revertirAplicacion(m.getId(),
-						"Anulación en cascada de la liquidación de compra " + idLiquidacion + ": " + motivoFinal,
-						idUsuario);
+				String motivoCascada = "Anulación en cascada de la liquidación de compra " + idLiquidacion + ": " + motivoFinal;
+				// Igual que en la factura: un pago directo se reversa por su PagoProgramado, para que éste salga de CONFIRMADO.
+				com.saa.model.cxp.PagoProgramado pago = m.getTipoDocPago() != null
+						&& TipoDocPagoAplicacion.COBRO_DIRECTO == m.getTipoDocPago().intValue()
+								? pagoProgramadoDaoService.selectByAplicacion(m.getId()) : null;
+				if (pago != null) {
+					pagoProgramadoService.revertirPagoConfirmado(pago.getId(), motivoCascada, idUsuario);
+				} else {
+					aplicacionPagoCxpService.revertirAplicacion(m.getId(), motivoCascada, idUsuario);
+				}
 				reversados++;
 			}
 			resultado.put("movimientosReversados", reversados);
 			System.out.println("✓ " + reversados + " movimiento(s) relacionado(s) reversados antes de anular la liquidación.");
 		}
 
+		// Después de la cascada: lo que ella reversó ya no cuenta. Bloquea el pago pendiente o en lote, que no tiene
+		// abono que reversar y se podría ejecutar contra la liquidación anulada.
+		exigirSinPagosProgramadosVigentes(idLiquidacion);
+
 		if (liquidacion.getAsiento() != null && liquidacion.getAsiento().getCodigo() != null) {
 			// U-5b: sin try/catch: si el asiento falla, falla el proceso entero (nada queda sin asiento).
 			com.saa.model.cnt.Asiento asiento = em.find(
 					com.saa.model.cnt.Asiento.class, liquidacion.getAsiento().getCodigo());
-			if (asiento != null && !Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(asiento.getEstado())) {
+			// REVERSADO también se salta: en un período cerrado anular es reversar, y repetirlo daría un segundo reverso.
+			if (asiento != null && !Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO).equals(asiento.getEstado())
+					&& !Long.valueOf(com.saa.rubros.EstadoAsiento.REVERSADO).equals(asiento.getEstado())) {
 				asiento.setEstado(Long.valueOf(com.saa.rubros.EstadoAsiento.ANULADO));
 				asiento.setMotivoAnulacion(motivoFinal);
 				asiento.setFechaAnulacion(ahora);
@@ -178,6 +218,11 @@ public class LiquidacionCompraCompraServiceImpl implements LiquidacionCompraComp
 		liquidacion.setMotivoAnulacion(motivoFinal);
 		liquidacion.setFechaAnulacion(ahora);
 		liquidacion.setUsuarioAnulacion(usuarioAnulacion);
+		java.util.List<Long> documentosAnulados = DocumentosBandejaCxp.anular(em, "LIQUIDACION_COMPRA_COMPRA", idLiquidacion,
+				"la liquidación de compra fue anulada", motivoFinal);
+		if (!documentosAnulados.isEmpty()) {
+			resultado.put("documentosCxpAnulados", documentosAnulados);
+		}
 		liquidacionCompraCompraDaoService.save(liquidacion, liquidacion.getId());
 		em.flush();
 
@@ -186,7 +231,7 @@ public class LiquidacionCompraCompraServiceImpl implements LiquidacionCompraComp
 
 		resultado.put("exito", true);
 		resultado.put("mensaje", "Liquidación de compra N° " + (liquidacion.getNumero() != null
-				? liquidacion.getNumero() : String.valueOf(idLiquidacion)) + " anulada correctamente.");
+				? liquidacion.getNumero() : String.valueOf(idLiquidacion)) + " anulada correctamente." + DocumentosBandejaCxp.texto(documentosAnulados));
 		resultado.put("idLiquidacion", idLiquidacion);
 		resultado.put("motivoAnulacion", motivoFinal);
 		resultado.put("fechaAnulacion", ahora.toString());
