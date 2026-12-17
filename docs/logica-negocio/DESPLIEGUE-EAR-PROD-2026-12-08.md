@@ -492,3 +492,11 @@ Armado por omen-saa-1-arb a pedido del líder, con los cambios de omen-saa-1 ent
 - Nuevo (omen-saa-1): las NC y ND de compra cargadas por XML guardan su fecha de emisión (c07990cc; el 489 ya llenó las 5 NC sin fecha en producción); el ATS declara el comprobante modificado de las NC/ND de compra, y la NC no lleva formas de pago ni retención (dbd3db7e).
 - Scripts: 486 antes (si no se corrió), 459 después; 489 ya corrido. Humo: generar el ATS de octubre sin enviarlo y revisar avisos. Vuelta atrás: prod-1214.
 - **No verificado:** sin prueba en WildFly ni contra el validador DIMM del SRI.
+
+# prod-1217b (2026-12-17, reemplaza a prod-1217)
+
+- `F:\ears\asoprep\prod-1217b\SaaEAR.ear`, SHA-256 `b42a2ea1304c867e06a78ed98fb32aa9ba823da0dbf91a601969543c66b31745`; zip (EAR + LEEME + 459/486/490/491/492 + CLI de licitud) partido en `prod-1217b\partes` (3), SHA-256 `89eef15cb4e19f7df79ef84d96a3c7194fd10a9edbd7cb708d3ed13430d6af76`.
+- saaBE `aef27657` (+ 459 con CRD.DOIM, PRTCTTEG, ENTDNCNL, ENTDPEPX); saaFE `a9d25ef4` (`ng build`, `META-INF`/`WEB-INF` del WAR anterior).
+- Nuevo (omen-saa-1): formulario de licitud de fondos y documentos que se imprimen por monto (ca67d307, e416fb1a; FE a7ff68ff); ficha con egresos, nacionalidad y PEP; capacidad de pago sobre remuneración/neto/pensión menos egresos, tope del 70 % sin cambio (aef27657; FE a9d25ef4).
+- Scripts ANTES del EAR: 486 (si falta), 490, 491 (mirar la nacionalidad de EXTR antes del MERGE), 492; luego 459. Exigencia del firmado apagada (`saa.crd.licitudFondosAntesDeAprobar`). Vuelta atrás: prod-1217.
+- **No verificado:** el SQL de los reportes y los scripts 490–492 no corrieron contra Oracle; sin prueba en WildFly ni navegador.

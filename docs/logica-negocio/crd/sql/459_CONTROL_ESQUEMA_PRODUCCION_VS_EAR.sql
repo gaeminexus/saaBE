@@ -5,6 +5,7 @@
 -- 6465 columnas, 192 secuencias. Un faltante es exactamente el tipo de error de hoy (ORA-00904 RPRTNVMX: el
 -- prod-1208 salió sin el C19-05): la pantalla que usa esa entidad revienta.
 -- Tres consultas independientes; cada una, ESPERADO 0 filas. Lo que salga se cruza con el script DDL que lo crea.
+-- 2026-12-17: + CRD.DOIM (490), PRTC.PRTCTTEG y ENTD.ENTDNCNL (491), ENTD.ENTDPEPX (492).
 -- No cubre datos (semillas, catálogos): solo estructura. Regenerar este archivo si cambian las entidades.
 -- =====================================================================================================
 
@@ -150,6 +151,7 @@ SELECT x.t AS TABLA_FALTANTE
   'CRD.DAPR',
   'CRD.DCBC',
   'CRD.DCMN',
+  'CRD.DOIM',
   'CRD.DDVA',
   'CRD.DPLV',
   'CRD.DRCC',
@@ -6911,6 +6913,20 @@ SELECT column_value AS c FROM TABLE(sys.odcivarchar2list(
   'TSR.TPGS.TPGSCDGO'))
 UNION ALL
 SELECT column_value AS c FROM TABLE(sys.odcivarchar2list(
+  'CRD.DOIM.DOIMAPLC',
+  'CRD.DOIM.DOIMCDGO',
+  'CRD.DOIM.DOIMETQT',
+  'CRD.DOIM.DOIMEXFR',
+  'CRD.DOIM.DOIMIDST',
+  'CRD.DOIM.DOIMLLUS',
+  'CRD.DOIM.DOIMMDLO',
+  'CRD.DOIM.DOIMMNDS',
+  'CRD.DOIM.DOIMORDN',
+  'CRD.DOIM.DOIMRPRT',
+  'CRD.DOIM.DOIMTPDJ',
+  'CRD.ENTD.ENTDNCNL',
+  'CRD.ENTD.ENTDPEPX',
+  'CRD.PRTC.PRTCTTEG',
   'TSR.TPGS.TPGSFCDS',
   'TSR.TPGS.TPGSFCHA',
   'TSR.TPGS.TPGSIDNT',
