@@ -174,7 +174,7 @@ Reporte con conexión (`<query>` con columnas explícitas, sin `SELECT *`) por `
 | Lugar en el modelo | Fuente |
 |---|---|
 | PRIMERA: nombre, cédula | `ENTD.razonSocial`, `ENTD.numeroIdentificacion` |
-| PRIMERA: «Trabajador de», «Rol No» | `ENTD.tipoHidrocarburifica` (nombre) o `filial` — el ejecutor verifica cuál es la empresa; `ENTD.rolPetroComercial` |
+| PRIMERA: «Trabajador de», «Rol No» | `ENTD.filial` (nombre; es lo que llena la ficha) y, si no tiene, `ENTD.tipoHidrocarburifica` (razón social); si no hay ninguno, vacío (corregido 2026-12-17); `ENTD.rolPetroComercial` |
 | CUARTA: opción y porcentajes | **solo la opción del contrato** según `CNTR.tipoContrato` (jubilación / cesantía / ambas); mínimo fijo del modelo (Jub 5 %, Ces 5 %; opción 3: Jub 5 %, Ces 2 %); «Porcentaje adicional» desde `CNTRPRAI`/`CNTRPRAJ`/montos del contrato — el ejecutor mide qué columna guarda qué y lo reporta antes de fijarlo |
 | DÉCIMO SEXTA: ciudad y fecha | fecha = día de generación del PDF (fecha larga en español); ciudad = parámetro `ciudad`, por defecto «Quito» |
 | Firmas | Gerente: nombre y cargo **en un solo lugar del `.jrxml`** (parámetro con valor por defecto del modelo), no repetido; Partícipe: nombre y C.C. — sin líneas de firma manuscrita pintadas encima del área que use Security Data (posición a confirmar en fase 2) |

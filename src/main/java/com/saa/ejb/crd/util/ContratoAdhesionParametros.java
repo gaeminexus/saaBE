@@ -28,6 +28,9 @@ import com.saa.rubros.SexoParticipe;
  *       jubilación si {@code CNTRPRAJ} o {@code CNTRMNAJ} son &gt; 0; cesantía si {@code CNTRPRAI} o {@code CNTRMNAC} son &gt; 0.</li>
  *   <li>Mínimos fijos del modelo del cliente: ver {@link #MIN_JUBILACION}, {@link #MIN_CESANTIA_SOLA},
  *       {@link #MIN_CESANTIA_CON_JUBILACION}.</li>
+ *   <li>Empresa ({@code P_EMPRESA}, cláusula PRIMERA y Anexo I): la filial de la ficha del partícipe
+ *       ({@code ENTD.FLLLCDGO} → {@code Filial.nombre}); si no tiene, el tipo hidrocarburífero ({@code ENTD.TPHDCDGO});
+ *       si no hay ninguno, cadena vacía.</li>
  *   <li>Sexo (ENTDSEXO) y modalidad laboral (PRTCMDLB): casilla marcada solo si el dato existe; si no, vacía.</li>
  *   <li>Barrio solo desde DRCCBRRO (sin respaldo en la referencia); título desde PRTCTTPR con respaldo en nivelEstudios.</li>
  * </ul>
@@ -64,8 +67,12 @@ public final class ContratoAdhesionParametros {
         // --- Comparecientes
         p.put("P_NOMBRE", texto(e != null ? e.getRazonSocial() : null));
         p.put("P_CEDULA", texto(e != null ? e.getNumeroIdentificacion() : null));
-        String empresa = e != null && e.getTipoHidrocarburifica() != null && e.getTipoHidrocarburifica().getCodigoEntidad() != null
-            ? texto(e.getTipoHidrocarburifica().getCodigoEntidad().getRazonSocial()) : "";
+        // Empresa: la filial de la ficha (ENTD.FLLLCDGO -> Filial.nombre); respaldo: el tipo hidrocarburífero; si no, vacío.
+        String empresa = e != null && e.getFilial() != null ? texto(e.getFilial().getNombre()) : "";
+        if (empresa.isEmpty() && e != null && e.getTipoHidrocarburifica() != null
+            && e.getTipoHidrocarburifica().getCodigoEntidad() != null) {
+            empresa = texto(e.getTipoHidrocarburifica().getCodigoEntidad().getRazonSocial());
+        }
         p.put("P_EMPRESA", empresa);
         String rol = e != null && e.getRolPetroComercial() != null ? String.valueOf(e.getRolPetroComercial()) : "";
         p.put("P_ROL", rol);
