@@ -33,6 +33,7 @@ public interface NombreEntidadesCredito {
 	String TIPO_CONTRATO = "TipoContrato";
 	String TIPO_CESANTIA = "TipoCesantia";
 	String TIPO_ADJUNTO = "TipoAdjunto";
+	String DOCUMENTO_IMPRESO = "DocumentoImpreso";
 	String TIPO_GENERO = "TipoGenero";
 	String TIPO_PAGO = "TipoPago";
 	String TIPO_PARTICIPE = "TipoParticipe";

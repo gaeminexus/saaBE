@@ -74,6 +74,9 @@ public class PrestamoServiceImpl implements PrestamoService {
     private com.saa.ejb.cnt.service.AsientoService asientoService;
 
     @EJB
+    private com.saa.ejb.crd.service.DocumentoImpresoService documentoImpresoService;
+
+    @EJB
     private com.saa.ejb.crd.service.SustitucionPrestamoService sustitucionPrestamoService;
 
     @EJB
@@ -551,6 +554,17 @@ public class PrestamoServiceImpl implements PrestamoService {
                 + " aprobado; falta: " + nivel.getSiguienteNivel());
             System.out.println("Préstamo " + idPrestamo + ": " + parcial.getMensaje());
             return parcial;
+        }
+
+        // Documento firmado exigido por monto (CRD.DOIM, p. ej. el formulario de licitud de fondos): solo en la aprobación FINAL, con
+        // saa.crd.licitudFondosAntesDeAprobar encendida. La reestructuración no desembolsa: su camino no cambia.
+        boolean esReestructuracion = com.saa.ejb.crd.service.ReglaDocumentoImpreso.activa() && prestamo.getIdPrestamoOriginal() != null
+            && sustitucionPrestamoService.esReestructuracion(prestamo);
+        if (com.saa.ejb.crd.service.ReglaDocumentoImpreso.activa() && !esReestructuracion) {
+            String errorFirmado = documentoImpresoService.errorAlAprobar(prestamo);
+            if (errorFirmado != null) {
+                throw new IncomeException(errorFirmado);
+            }
         }
 
         // Reestructuración / novación: recalcula el VS y aplica RN7 y RN8 ANTES de gastar el número.

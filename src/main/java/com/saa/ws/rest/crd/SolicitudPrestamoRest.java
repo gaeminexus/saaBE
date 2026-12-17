@@ -41,7 +41,7 @@ public class SolicitudPrestamoRest {
     private static final int HTTP_REGLA_DE_NEGOCIO = 422;
     private static final List<String> CODIGOS_404 = Arrays.asList("SOLICITUD_NO_ENCONTRADA", "ADJUNTOS_NO_ENCONTRADOS");
     private static final List<String> CODIGOS_409 = Arrays.asList("SOLICITUDES_NO_HABILITADAS", "TRANSICION_INVALIDA", "SOLICITUD_NO_EDITABLE",
-        "TABLA_DIFIERE_DE_SIMULADA", "INTERES_MORA_PENDIENTE", "USAR_SOLICITUDES", "ESTADO_NO_PERMITE");
+        "TABLA_DIFIERE_DE_SIMULADA", "INTERES_MORA_PENDIENTE", "USAR_SOLICITUDES", "ESTADO_NO_PERMITE", "LICITUD_SIN_FIRMA");
     private static final List<String> CODIGOS_400 = Arrays.asList("PARAMETRO_INVALIDO");
 
     @EJB

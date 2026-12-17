@@ -88,3 +88,10 @@ con el **fill verificado** (CLAUDE.md, sección de reportes). Ninguno usa `fontN
   como está (IM1).
 - **P3.** Las erratas del texto legal (IM1): ¿se corrigen?
 - **P4.** ¿El logo correcto es `rep/img/logo_aso.jpeg`, el que ya sale en certificados y tablas?
+
+## 7. Impresos por monto y formulario de licitud de fondos (2026-12-17)
+
+Las listas fijas del FE (solicitud, autorización, pagaré, tabla; y las tres de la solicitud) pasan a la tabla `CRD.DOIM` (script 490), con orden, monto desde y exigencia de firmado
+cargado antes de aprobar. Se agrega el **formulario de licitud de fondos** (`RPRT_PRST_LCFN`), desde USD 10.000,00. Contrato REST, bloqueo en `aprobarInterno` y despliegue:
+`API-DOCUMENTOS-IMPRESOS-POR-MONTO.md`.
+
