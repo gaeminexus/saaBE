@@ -484,3 +484,11 @@ Armado por omen-saa-1-arb a pedido del líder, con los cambios de omen-saa-1 ent
 - saaBE `976304f2`; saaFE `5f0afbc3` (mismo `SaaFE.war` que prod-1216b).
 - Nuevo (omen-saa-1): cobro con asiento ya anulado se anula/reversa y no se procesa (46a2e246); firmas del acta de desembolso Elaboró/Revisión/Aprobación (db7cd584); prelación de cuotas con asientos reversados (35ec9e88, 976304f2).
 - Mismos scripts: 486 antes (si no se corrió), 459 después. Vuelta atrás: prod-1214.
+
+# prod-1217 (2026-12-17, reemplaza a prod-1216, prod-1216b y prod-1216c)
+
+- `F:\ears\asoprep\prod-1217\SaaEAR.ear`, SHA-256 `6827463ba285aec63192a1ed713b53390f8018b2867563c97fe352380fcfc936`; zip (EAR + LEEME + 486/459/489) partido en `prod-1217\partes` (3), SHA-256 `1c1550fc70f8d25d8dc31a02523a338143166db84b12af50bdd003c2ad926fa8`.
+- saaBE `dbd3db7e`; saaFE `5f0afbc3` (mismo `SaaFE.war` que prod-1216b/c).
+- Nuevo (omen-saa-1): las NC y ND de compra cargadas por XML guardan su fecha de emisión (c07990cc; el 489 ya llenó las 5 NC sin fecha en producción); el ATS declara el comprobante modificado de las NC/ND de compra, y la NC no lleva formas de pago ni retención (dbd3db7e).
+- Scripts: 486 antes (si no se corrió), 459 después; 489 ya corrido. Humo: generar el ATS de octubre sin enviarlo y revisar avisos. Vuelta atrás: prod-1214.
+- **No verificado:** sin prueba en WildFly ni contra el validador DIMM del SRI.
