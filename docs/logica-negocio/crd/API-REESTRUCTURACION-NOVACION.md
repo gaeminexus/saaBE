@@ -27,9 +27,25 @@ Los préstamos del partícipe que se pueden reestructurar o novar a hoy, cada un
    "productoSugerido": { "idProducto": 3, "nombre": "EMERGENTE RESTRUCTURADO" } }]
 ```
 
+Estados del original que se admiten:
+
+- **R:** `2 VIGENTE`, `11 EN_MORA` y `8 DE_PLAZO_VENCIDO` (el 8 desde 2026-12-16).
+- **N:** solo `2 VIGENTE` y `11 EN_MORA`.
+
+**Interés condonado del plazo vencido (2026-12-17).** En un original en `8` con una declaración de plazo
+vencido declarada o liquidada, el interés de las cuotas con vencimiento posterior a la fecha de corte de la
+declaración (`PLVNFCCR`) no entra al valor de sustitución ni se capitaliza. La regla es una sola
+(`InteresPlazoVencido`) y se aplica SOLO a la reestructuración y a su simulador, que dan lo mismo:
+`SustitucionPrestamoServiceImpl.evaluar` pide el desglose con
+`calcularDesgloseConceptos(idPrestamo, fecha, true)`. Es solo de cálculo: el interés en `DTPRINTR` no se toca.
+El acuerdo de pago con condonación, el cálculo de fallecimiento/desgravamen y la precancelación siguen
+cobrando ese interés (la firma `calcularDesgloseConceptos(idPrestamo, fecha)` delega con `false`); queda
+pendiente un diseño con el motor de pagos y la contabilidad (cómo queda la cuota y a qué cuenta va el interés
+condonado).
+
 Los préstamos que no se pueden usar vienen con `puede: false` y un `motivo`, por ejemplo: más de 60
-días vencido (R); con atrasos (N); de una familia sin plantilla (N prendario o hipotecario); con un
-cobro en trámite.
+días vencido (R en 2 u 11; un original en `8 DE_PLAZO_VENCIDO` está exento de ese tope); con atrasos
+(N); de una familia sin plantilla (N prendario o hipotecario); con un cobro en trámite.
 
 ## 3. Guardar — `POST`/`PUT /prst`, campos nuevos en el `Prestamo`
 

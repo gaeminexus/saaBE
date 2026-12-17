@@ -390,6 +390,10 @@ public interface ProcesoPagoPrestamoService {
      */
     DesgloseConceptosPrestamo calcularDesgloseConceptos(Long idPrestamo, LocalDate fecha) throws Throwable;
 
+    /** Variante para la sustitución: con true excluye el interés condonado por plazo vencido (ver {@code InteresPlazoVencido}). */
+    DesgloseConceptosPrestamo calcularDesgloseConceptos(Long idPrestamo, LocalDate fecha,
+            boolean excluirInteresCondonadoPlazoVencido) throws Throwable;
+
     /**
      * API-FECHA-AFECTACION-COBRO.md §1 — valida la fecha de afectación contable con las MISMAS
      * reglas que ya usa CBCR, compartidas acá para que nadie las reimplemente (acuerdo de

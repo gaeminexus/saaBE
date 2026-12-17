@@ -417,14 +417,16 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
         Evaluacion ev = new Evaluacion();
         ev.familia = familiaDe(original.getProducto());
 
-        // RN: vivo = VIGENTE o EN_MORA.
+        // RN: vivo = VIGENTE o EN_MORA; la reestructuración admite además DE_PLAZO_VENCIDO (8). La novación no.
         Long estado = original.getIdEstado();
         boolean vivo = estado != null
             && (estado == EstadoPrestamo.VIGENTE || estado == EstadoPrestamo.EN_MORA
+                || (!novacion && estado == EstadoPrestamo.DE_PLAZO_VENCIDO)
                 || (admiteCancelado && estado == EstadoPrestamo.CANCELADO));
         if (!vivo) {
             ev.motivo = "El préstamo " + original.getCodigo() + " está en estado " + estado
-                + "; solo se " + (novacion ? "nova" : "reestructura") + " un préstamo VIGENTE (2) o EN MORA (11).";
+                + "; solo se " + (novacion ? "nova un préstamo VIGENTE (2) o EN MORA (11)."
+                    : "reestructura un préstamo VIGENTE (2), EN MORA (11) o DE PLAZO VENCIDO (8).");
             return ev;
         }
 
@@ -470,7 +472,7 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
 
         // VS = suma del desglose de la precancelación (RN6): capital + interés + mora + seguros.
         DesgloseConceptosPrestamo desglose = procesoPagoPrestamoService.calcularDesgloseConceptos(
-            original.getCodigo(), hoy);
+            original.getCodigo(), hoy, true);
         ev.desglose = desglose;
         ev.valorSustitucion = redondear(desglose.getCapitalPendiente() + desglose.getInteresPendiente()
             + desglose.getMoraPendiente() + desglose.getDesgravamenPendiente()
@@ -496,7 +498,9 @@ public class SustitucionPrestamoServiceImpl implements SustitucionPrestamoServic
                     + " días la más antigua); no se nova con atrasos. Se reestructura, o el socio se pone al día primero.";
                 return ev;
             }
-        } else if (dias > MAX_DIAS_VENCIDO_REESTRUCTURAR) {
+        } else if (dias > MAX_DIAS_VENCIDO_REESTRUCTURAR && estado != EstadoPrestamo.DE_PLAZO_VENCIDO) {
+            // 2026-12-16: DE_PLAZO_VENCIDO (8) queda exento del tope de días. A plazo vencido se llega con más de 6 cuotas
+            // en mora, así que casi siempre lo supera y la reestructuración de ese estado sería inalcanzable.
             ev.motivo = "El préstamo " + original.getCodigo() + " tiene " + dias
                 + " días vencido; sobre " + MAX_DIAS_VENCIDO_REESTRUCTURAR
                 + " días no se reestructura por el sistema.";

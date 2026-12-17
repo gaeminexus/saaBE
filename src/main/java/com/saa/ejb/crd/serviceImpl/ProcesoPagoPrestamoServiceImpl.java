@@ -76,6 +76,7 @@ import com.saa.model.crd.TipoAporte;
 import com.saa.rubros.CrdTipoMovimientoAporte;
 import com.saa.rubros.CrdTipoOperacionCobro;
 import com.saa.rubros.EstadoCuotaPrestamo;
+import com.saa.ejb.crd.util.InteresPlazoVencido;
 import com.saa.rubros.EstadoPrestamo;
 
 import jakarta.ejb.EJB;
@@ -146,6 +147,9 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
 
     @EJB
     private DetallePrestamoDaoService detallePrestamoDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.DeclaracionPlazoVencidoDaoService declaracionPlazoVencidoDaoService;
 
     @EJB
     private DetallePrestamoService detallePrestamoService;
@@ -1290,6 +1294,18 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
      */
     @Override
     public DesgloseConceptosPrestamo calcularDesgloseConceptos(Long idPrestamo, LocalDate fecha) throws Throwable {
+        return calcularDesgloseConceptos(idPrestamo, fecha, false);
+    }
+
+    /**
+     * Igual que {@link #calcularDesgloseConceptos(Long, LocalDate)}; con {@code excluirInteresCondonadoPlazoVencido}
+     * en true, un préstamo en 8 con PLVN viva no suma el interés de las cuotas exigibles con vencimiento posterior al
+     * corte de la declaración (regla única {@link InteresPlazoVencido}, 2026-12-17). Solo lo pide la sustitución
+     * (reestructuración): acuerdo, fallecimiento y desgravamen siguen con false.
+     */
+    @Override
+    public DesgloseConceptosPrestamo calcularDesgloseConceptos(Long idPrestamo, LocalDate fecha,
+            boolean excluirInteresCondonadoPlazoVencido) throws Throwable {
         System.out.println("ProcesoPagoPrestamoService.calcularDesgloseConceptos - Préstamo: " + idPrestamo
             + " - Fecha: " + fecha);
 
@@ -1317,6 +1333,13 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
         double seguroIncendio = 0.0;
         Set<Long> codigosExigibles = new HashSet<>();
 
+        // 2026-12-17: un préstamo en 8 con PLVN viva tiene condonado el interés de las cuotas con vencimiento posterior
+        // al corte de la declaración (regla única en InteresPlazoVencido; el simulador usa la misma). Solo cálculo.
+        LocalDate corteCondonacion = InteresPlazoVencido.fechaCorteCondonacion(prestamo.getIdEstado(),
+            excluirInteresCondonadoPlazoVencido && prestamo.getIdEstado() != null
+                && prestamo.getIdEstado().longValue() == EstadoPrestamo.DE_PLAZO_VENCIDO
+                ? declaracionPlazoVencidoDaoService.selectVivaByPrestamo(prestamo.getCodigo()) : null);
+
         if (exigibles != null) {
             for (DetallePrestamo cuota : exigibles) {
                 codigosExigibles.add(cuota.getCodigo());
@@ -1330,7 +1353,9 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
                 // Interés = ordinario + vencido, una sola línea (ver el javadoc de
                 // CrdConceptoPrestamo: DTPRINVN no lo alimenta ningún proceso, vale 0 siempre,
                 // pero se suma igual por completitud si algún día empieza a poblarse).
-                interes += saldos.getSaldoInteres() + saldos.getSaldoInteresVencido();
+                if (!InteresPlazoVencido.interesCondonado(cuota.getFechaVencimiento(), corteCondonacion)) {
+                    interes += saldos.getSaldoInteres() + saldos.getSaldoInteresVencido();
+                }
                 mora += saldos.getSaldoMora();
                 desgravamen += saldos.getSaldoDesgravamen();
                 seguroIncendio += saldos.getSaldoSeguroIncendio();

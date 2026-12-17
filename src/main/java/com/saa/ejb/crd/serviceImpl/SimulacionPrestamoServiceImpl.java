@@ -32,6 +32,7 @@ import com.saa.ejb.crd.service.dto.SaldosCuota;
 import com.saa.ejb.crd.service.dto.SolicitudReestructuracion;
 import com.saa.model.crd.DetallePrestamo;
 import com.saa.model.crd.Prestamo;
+import com.saa.ejb.crd.util.InteresPlazoVencido;
 import com.saa.rubros.EstadoPrestamo;
 import com.saa.rubros.ParametroOtorgamiento;
 
@@ -63,6 +64,9 @@ public class SimulacionPrestamoServiceImpl implements SimulacionPrestamoService 
 
     @EJB
     private DetallePrestamoDaoService detallePrestamoDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.DeclaracionPlazoVencidoDaoService declaracionPlazoVencidoDaoService;
 
     /** Segunda ola, pedido 8: reconstruir el saldo de capital desde CRD.PGPR, no leer DTPRCPPG/DTPRSICP.
      *  Cálculo compartido con la precancelación — ver PagoPrestamoService.calcularSaldoCapitalPendiente. */
@@ -232,14 +236,14 @@ public class SimulacionPrestamoServiceImpl implements SimulacionPrestamoService 
             throw new IncomeException(ProcesoPagoPrestamoService.ERR_PRESTAMO_NO_ENCONTRADO
                 + ": no existe el préstamo " + solicitud.getIdPrestamo());
         }
-        // Misma regla que la sustitución real: solo VIGENTE (2) o EN MORA (11). Un GENERADO, APROBADO (14, sin
-        // desembolsar), rechazado, anulado o cancelado no se reestructura.
+        // Misma regla que la sustitución real: solo VIGENTE (2), EN MORA (11) o DE PLAZO VENCIDO (8). Un GENERADO,
+        // APROBADO (14, sin desembolsar), rechazado, anulado o cancelado no se reestructura.
         Long estadoPrestamo = prestamo.getIdEstado();
         if (esEstadoTerminal(estadoPrestamo) || (estadoPrestamo != null && estadoPrestamo != EstadoPrestamo.VIGENTE
-                && estadoPrestamo != EstadoPrestamo.EN_MORA)) {
+                && estadoPrestamo != EstadoPrestamo.EN_MORA && estadoPrestamo != EstadoPrestamo.DE_PLAZO_VENCIDO)) {
             throw new IncomeException(ProcesoPagoPrestamoService.ERR_ESTADO_NO_PERMITE
                 + ": el préstamo " + solicitud.getIdPrestamo() + " está en estado " + prestamo.getIdEstado()
-                + " y no admite reestructuración (solo VIGENTE o EN MORA)");
+                + " y no admite reestructuración (solo VIGENTE, EN MORA o DE PLAZO VENCIDO)");
         }
         if (prestamo.getTipoAmortizacion() == null) {
             throw new IncomeException(ProcesoPagoPrestamoService.ERR_PARAMETRO_INVALIDO
@@ -300,6 +304,12 @@ public class SimulacionPrestamoServiceImpl implements SimulacionPrestamoService 
             }
         }
 
+        // 2026-12-17: en un préstamo en 8 con PLVN viva el interés de las cuotas con vencimiento posterior al corte de la
+        // declaración está condonado y no entra al valor de sustitución. Misma regla que calcularDesgloseConceptos.
+        LocalDate corteCondonacion = InteresPlazoVencido.fechaCorteCondonacion(estadoPrestamo,
+            estadoPrestamo != null && estadoPrestamo.longValue() == EstadoPrestamo.DE_PLAZO_VENCIDO
+                ? declaracionPlazoVencidoDaoService.selectVivaByPrestamo(solicitud.getIdPrestamo()) : null);
+
         double moraPendiente = 0.0;
         double interesVencidoPendiente = 0.0;
         double totalAPagarActualSchedule = 0.0;
@@ -314,7 +324,9 @@ public class SimulacionPrestamoServiceImpl implements SimulacionPrestamoService 
                 // SIN el interés ordinario ni la mora (los dos ya van aparte); para las que no
                 // están vencidas se sigue sumando su DTPRTTLL completo, sin cambios.
                 SaldosCuota saldos = motorPagoPrestamoService.calcularSaldosCuota(cuota);
-                interesVencidoPendiente += nvl(saldos.getSaldoInteres());
+                if (!InteresPlazoVencido.interesCondonado(cuota.getFechaVencimiento(), corteCondonacion)) {
+                    interesVencidoPendiente += nvl(saldos.getSaldoInteres());
+                }
                 moraPendiente += nvl(saldos.getSaldoMora());
                 totalAPagarActualSchedule += redondear(nvl(saldos.getSaldoCapital())
                     + nvl(saldos.getSaldoDesgravamen()) + nvl(saldos.getSaldoSeguroIncendio()));
