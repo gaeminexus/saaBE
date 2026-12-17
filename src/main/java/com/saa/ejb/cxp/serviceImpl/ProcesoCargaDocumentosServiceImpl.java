@@ -3477,7 +3477,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         nc.setNumPtoEmision(getXmlValue(xmlDoc, "ptoEmi"));
         nc.setSecuencial(getXmlValue(xmlDoc, "secuencial"));
         nc.setAmbiente(parseLong(getXmlValue(xmlDoc, "ambiente")));
-        nc.setFecha(parseFechaHora(getXmlValue(xmlDoc, "fechaEmisionNotaCredito")));
+        nc.setFecha(fechaEmisionNotaCompra(xmlDoc, doc));
         nc.setFechaAutorizacion(parseFechaHora(fechaAutorizacionStr));
         nc.setAutorizacion(numeroAutorizacion);
         nc.setObservacion(getXmlValue(xmlDoc, "motivo"));
@@ -3632,7 +3632,7 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         nd.setNumPtoEmision(getXmlValue(xmlDoc, "ptoEmi"));
         nd.setSecuencial(getXmlValue(xmlDoc, "secuencial"));
         nd.setAmbiente(parseLong(getXmlValue(xmlDoc, "ambiente")));
-        nd.setFecha(parseFechaHora(getXmlValue(xmlDoc, "fechaEmisionNotaDebito")));
+        nd.setFecha(fechaEmisionNotaCompra(xmlDoc, doc));
         nd.setFechaAutorizacion(parseFechaHora(fechaAutorizacionStr));
         nd.setAutorizacion(numeroAutorizacion);
         nd.setObservacion(getXmlValue(xmlDoc, "motivo"));
@@ -5300,6 +5300,18 @@ public class ProcesoCargaDocumentosServiceImpl implements ProcesoCargaDocumentos
         String normalizado = java.text.Normalizer.normalize(s.toUpperCase(),
                 java.text.Normalizer.Form.NFD);
         return normalizado.replaceAll("\\p{InCombiningDiacriticalMarks}", "").trim();
+    }
+
+    /**
+     * Fecha de emisión de una NC o ND de compra. En el XML del SRI la etiqueta es
+     * {@code <fechaEmision>}, la misma de factura, liquidación y retención;
+     * {@code <fechaEmisionDocSustento>} es la de la factura modificada y es otro elemento
+     * ({@code getElementsByTagName} compara el nombre completo). Si el XML no la trae o no
+     * se puede leer, se usa la de la fila de carga.
+     */
+    private LocalDateTime fechaEmisionNotaCompra(Document xmlDoc, DocumentoCxp doc) {
+        LocalDateTime fecha = parseFechaHora(getXmlValue(xmlDoc, "fechaEmision"));
+        return fecha != null ? fecha : doc.getFechaEmision();
     }
 
     private String getXmlValueOuter(String xmlCompleto, String tag) {
