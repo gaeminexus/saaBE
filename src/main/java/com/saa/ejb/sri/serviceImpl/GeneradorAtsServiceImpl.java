@@ -453,7 +453,8 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
         List<String> formasPago = formasPagoDeclarables(c, ret);
         dto.setFormasPago(formasPago);
         double totalDocumento = c.base0 + c.baseNoObjeto + c.baseExenta + c.baseGravada + c.montoIva + c.montoIce;
-        dto.setFormasPagoDeclaradas(totalDocumento > 500.0 && !formasPago.isEmpty());
+        dto.setFormasPagoDeclaradas(totalDocumento > 500.0 && !formasPago.isEmpty()
+                && !"NOTA_CREDITO".equals(c.origen));
 
         return dto;
     }
@@ -776,6 +777,9 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
                     nvl(n.getSubnoobj(), 0.0), nvl(n.getSubexent(), 0.0),
                     nvl(n.getvIVA(), 0.0), nvl(n.getvICE(), 0.0),
                     java.util.Collections.<String>emptyList(), "NOTA_CREDITO", n.getId()));
+            resultado.get(resultado.size() - 1).modificado = documentoModificado(n.getTipoDocModificado(),
+                    n.getNumDocModificado(), n.getTitular(), idEmpresa,
+                    "Nota de crédito de compra " + n.getId(), avisos);
             if (n.getFechaRegistroContable() == null) {
                 avisos.add("Nota de crédito de compra " + n.getId() + " sin fechaRegistro contable "
                         + "capturada: se usó la fecha de emisión como aproximación.");
@@ -816,6 +820,9 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
                     nvl(n.getSubnoobj(), 0.0), nvl(n.getSubexent(), 0.0),
                     nvl(n.getvIVA(), 0.0), nvl(n.getvICE(), 0.0),
                     java.util.Collections.<String>emptyList(), "NOTA_DEBITO", n.getId()));
+            resultado.get(resultado.size() - 1).modificado = documentoModificado(n.getTipoDocModificado(),
+                    n.getNumDocModificado(), n.getTitular(), idEmpresa,
+                    "Nota de débito de compra " + n.getId(), avisos);
             if (n.getFechaRegistroContable() == null) {
                 avisos.add("Nota de débito de compra " + n.getId() + " sin fechaRegistro contable "
                         + "capturada: se usó la fecha de emisión como aproximación.");
@@ -824,6 +831,69 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
                     n.getId(), "Nota de débito de compra", avisos);
         }
         return resultado;
+    }
+
+    /**
+     * Comprobante que modifica una NC o ND de compra: {@code docModificado} .. {@code autModificado},
+     * obligatorios en la ficha técnica del ATS cuando tipoComprobante es 04 o 05. Lo que no se puede
+     * determinar no se inventa: queda sin escribir y se avisa.
+     */
+    private DocModificado documentoModificado(String tipoDoc, String numDoc, Titular titular, Long idEmpresa,
+            String etiqueta, List<String> avisos) {
+        DocModificado d = new DocModificado();
+        String tipo = tipoDoc != null ? tipoDoc.trim() : "";
+        if (tipo.matches("\\d{2,3}")) {
+            d.tipo = tipo;
+        } else {
+            avisos.add(etiqueta + ": el tipo del comprobante que modifica ('" + tipo + "') está vacío o no es un "
+                    + "código de la Tabla 4: sale sin docModificado y el SRI lo exige. Revisar antes de declarar.");
+        }
+        String numero = numDoc != null ? numDoc.trim() : "";
+        if (numero.matches("\\d{3}-\\d{3}-\\d{1,9}")) {
+            String[] partes = numero.split("-");
+            d.estab = partes[0];
+            d.ptoEmi = partes[1];
+            d.sec = partes[2];
+        } else if (numero.matches("\\d{15}")) {
+            d.estab = numero.substring(0, 3);
+            d.ptoEmi = numero.substring(3, 6);
+            d.sec = numero.substring(6);
+        } else {
+            avisos.add(etiqueta + ": el número del comprobante que modifica ('" + numero + "') está vacío o no "
+                    + "tiene la forma 001-001-000000123: sale sin estabModificado, ptoEmiModificado, secModificado "
+                    + "ni autModificado y el SRI los exige. Revisar antes de declarar.");
+            return d;
+        }
+        if (!"01".equals(tipo)) {
+            avisos.add(etiqueta + ": el comprobante que modifica no es una factura (tipo '" + tipo + "'), no se "
+                    + "buscó su autorización: sale sin autModificado y el SRI lo exige. Revisar antes de declarar.");
+            return d;
+        }
+        List<String> autorizaciones = em.createQuery(
+                "select distinct f.autorizacion from FacturaCompra f "
+                        + "where FUNCTION('replace', f.numero, '-', '') = :numero "
+                        + "and f.titular.codigo = :idTitular and f.empresa.codigo = :idEmpresa "
+                        + "and f.estado = :activo and (f.estadoEmision is null or f.estadoEmision <> :anulada)",
+                String.class)
+                .setParameter("numero", numero.replace("-", ""))
+                .setParameter("idTitular", titular.getCodigo())
+                .setParameter("idEmpresa", idEmpresa)
+                .setParameter("activo", Long.valueOf(Estado.ACTIVO))
+                .setParameter("anulada", Long.valueOf(com.saa.rubros.EstadoEmisionFacturaCompra.ANULADA))
+                .getResultList();
+        String autorizacion = autorizaciones.size() == 1 && autorizaciones.get(0) != null
+                ? autorizaciones.get(0).trim() : null;
+        if (autorizacion != null && autorizacion.matches("\\d{3,49}")) {
+            d.autorizacion = autorizacion;
+        } else {
+            avisos.add(etiqueta + ": " + (autorizaciones.isEmpty()
+                    ? "no se encontró la factura de compra " + numero + " de este proveedor"
+                    : autorizaciones.size() > 1
+                            ? "hay facturas de compra " + numero + " de este proveedor con autorizaciones distintas"
+                            : "la factura de compra " + numero + " no tiene una autorización válida")
+                    + ": sale sin autModificado y el SRI lo exige. Revisar antes de declarar.");
+        }
+        return d;
     }
 
     /**
@@ -1211,7 +1281,8 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
         // dice "exceden"): un documento en exactamente 500.00 no la lleva hasta que se mida lo
         // contrario -- no se adivina el borde.
         double totalDocumento = c.base0 + c.baseNoObjeto + c.baseExenta + c.baseGravada + c.montoIva + c.montoIce;
-        boolean superaUmbral = totalDocumento > 500.0;
+        // Una nota de crédito no es un pago: no lleva formasDePago ni se avisa que le falta.
+        boolean superaUmbral = totalDocumento > 500.0 && !"NOTA_CREDITO".equals(c.origen);
         if (superaUmbral && !formasPago.isEmpty()) {
             w.writeCharacters("      ");
             w.writeStartElement("formasDePago");
@@ -1261,6 +1332,21 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
             writeElement(w, "secRetencion1", nvl(ret.secRetencion1, ""), 6);
             writeElement(w, "autRetencion1", nvl(ret.autRetencion1, ""), 6);
             writeElement(w, "fechaEmiRet1", formatFecha(ret.fechaEmiRet1), 6);
+        }
+
+        // NC y ND: el comprobante modificado va después del bloque de retención (orden del XSD del SRI).
+        if (c.modificado != null) {
+            if (c.modificado.tipo != null) {
+                writeElement(w, "docModificado", c.modificado.tipo, 6);
+            }
+            if (c.modificado.sec != null) {
+                writeElement(w, "estabModificado", c.modificado.estab, 6);
+                writeElement(w, "ptoEmiModificado", c.modificado.ptoEmi, 6);
+                writeElement(w, "secModificado", c.modificado.sec, 6);
+            }
+            if (c.modificado.autorizacion != null) {
+                writeElement(w, "autModificado", c.modificado.autorizacion, 6);
+            }
         }
 
         w.writeCharacters("    ");
@@ -1850,7 +1936,8 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
      * documento, null si no hay autorización (ÍTEM 11, 2026-09-15).
      */
     private String claveRetencion(LineaCompra c) {
-        return (c.autorizacion != null && !c.autorizacion.trim().isEmpty())
+        // A una nota de crédito no se le practica retención.
+        return (!"NOTA_CREDITO".equals(c.origen) && c.autorizacion != null && !c.autorizacion.trim().isEmpty())
                 ? c.autorizacion + "|" + com.saa.ejb.cxc.util.NumeroDocumentoSri.normalizarA15(
                         c.establecimiento, c.puntoEmision, c.secuencial)
                 : null;
@@ -1920,7 +2007,14 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
         }
     }
 
+    /** Comprobante modificado por una NC o ND; los campos que no se pudieron determinar quedan en null. */
+    private static class DocModificado {
+        String tipo, estab, ptoEmi, sec, autorizacion;
+    }
+
     private static class LineaCompra {
+        /** Solo NC y ND. */
+        DocModificado modificado;
         final String tipoComprobante, establecimiento, puntoEmision, secuencial, autorizacion, codSustento;
         final LocalDate fechaEmision, fechaRegistro;
         final Titular titular;
