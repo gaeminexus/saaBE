@@ -1,4 +1,4 @@
-<!-- Formulario de licitud de fondos (CRD) — formato del cliente (Word de ASOPREP, 2026-12): encabezado, secciones 1–5 y declaraciones tal cual.
+<!-- Formulario de licitud de fondos (CRD) — formato del cliente (Word de ASOPREP, 2026-12; ampliado 2026-12-17: todo sale del sistema salvo lo que no tiene fuente): encabezado, secciones 1–5 y declaraciones tal cual.
      Se imprime con la solicitud (P_SLPRCDGO) o con el préstamo (P_PRSTCDGO); basta uno de los dos. Sintaxis compacta, por <query> (una fila), sin SELECT *,
      SIN fontName (ni Tahoma: el exportador PDF pierde la negrita). Las casillas son rectángulos dibujados (la fuente del PDF no trae el carácter).
      Alcance mínimo (decisión del líder): solo el otorgamiento de préstamos (Desembolso marcado). Lo que el sistema no tiene —número de formulario, agencia, oficial,
@@ -12,6 +12,19 @@
 	<parameter name="P_IMAGEN" class="java.awt.Image"><description><![CDATA[Logo. Lo inyecta ReporteServiceImpl.]]></description></parameter>
 	<parameter name="P_USUARIO" class="java.lang.String"><description><![CDATA[Usuario que imprime (pie de página).]]></description></parameter>
 	<query language="SQL"><![CDATA[SELECT o.NRO_PRST                                  AS NRO_PRST,
+       o.NRO_FORMULARIO                            AS NRO_FORMULARIO,
+       o.OFICIAL                                   AS OFICIAL,
+       o.REVISADO_POR                              AS REVISADO_POR,
+       o.MOTIVO                                    AS MOTIVO,
+       o.PATRIMONIO                                AS PATRIMONIO,
+       e.ENTDNMCF                                  AS CARGAS,
+       TRIM(e.ENTDNCNL)                            AS NACIONALIDAD,
+       TRIM(dt.DRCCTLFN)                           AS TEL_EMPRESA,
+       (SELECT MAX(TRIM(g.IGFNCNTN)) FROM CRD.IGFN g) AS CIUDAD_TRANSACCION,
+       CASE WHEN cb.CNBPCDGO IS NOT NULL THEN 1 ELSE 0 END AS FORMA_TRANSFERENCIA,
+       UPPER(TRIM(pv.PRVNNMBR))                    AS DEST_PROVINCIA,
+       UPPER(TRIM(cdd.CDDDNMBR))                   AS DEST_CANTON,
+       UPPER(TRIM(prq.PRRQNMBR))                   AS DEST_PARROQUIA,
        o.NRO_SLPR                                  AS NRO_SLPR,
        o.MONTO                                     AS MONTO,
        TRIM(e.ENTDRZNS)                            AS NOMBRES_APELLIDOS,
@@ -36,11 +49,26 @@
        TRIM(bx.BEXTNMBR)                           AS BANCO,
        CASE cb.CNBPTPCN WHEN 1 THEN 'AHORROS' WHEN 2 THEN 'CORRIENTE' END AS TIPO_CUENTA,
        TRIM(cb.CNBPNMRO)                           AS NRO_CUENTA
-  FROM (SELECT p.PRSTCDGO AS NRO_PRST, CAST(NULL AS NUMBER) AS NRO_SLPR, p.ENTDCDGO AS ENTDCDGO, p.PRSTMNSL AS MONTO
+  FROM (SELECT p.PRSTCDGO AS NRO_PRST, CAST(NULL AS NUMBER) AS NRO_SLPR, p.ENTDCDGO AS ENTDCDGO, p.PRSTMNSL AS MONTO,
+               COALESCE((SELECT 'LF-S' || LPAD(TO_CHAR(MIN(s2.SLPRCDGO)), 8, '0') FROM CRD.SLPR s2 WHERE s2.PRSTCDGO = p.PRSTCDGO),
+                        'LF-P' || LPAD(TO_CHAR(p.PRSTCDGO), 8, '0')) AS NRO_FORMULARIO,
+               COALESCE((SELECT MIN(s3.SLPRUSRG) KEEP (DENSE_RANK FIRST ORDER BY s3.SLPRCDGO) FROM CRD.SLPR s3 WHERE s3.PRSTCDGO = p.PRSTCDGO),
+                        p.PRSTUSRG) AS OFICIAL,
+               p.PRSTUSAP AS REVISADO_POR,
+               (SELECT TRIM(m.MTVPNMBR) FROM CRD.MTVP m WHERE m.MTVPCDGO = p.MTVPCDGO) AS MOTIVO,
+               (SELECT MAX(r.PRECPTNT) KEEP (DENSE_RANK LAST ORDER BY r.PRECCDGO) FROM CRD.PREC r
+                 WHERE NVL(r.PRECIDST, 1) = 1
+                   AND (r.PRSTCDGO = p.PRSTCDGO OR r.SLPRCDGO IN (SELECT s4.SLPRCDGO FROM CRD.SLPR s4 WHERE s4.PRSTCDGO = p.PRSTCDGO))) AS PATRIMONIO
           FROM CRD.PRST p
          WHERE p.PRSTCDGO = $P{P_PRSTCDGO}
         UNION ALL
-        SELECT CAST(NULL AS NUMBER), s.SLPRCDGO, s.ENTDCDGO, s.SLPRMNSL
+        SELECT CAST(NULL AS NUMBER), s.SLPRCDGO, s.ENTDCDGO, s.SLPRMNSL,
+               'LF-S' || LPAD(TO_CHAR(s.SLPRCDGO), 8, '0'),
+               s.SLPRUSRG,
+               s.SLPRUSDC,
+               (SELECT TRIM(m.MTVPNMBR) FROM CRD.MTVP m WHERE m.MTVPCDGO = s.MTVPCDGO),
+               (SELECT MAX(r.PRECPTNT) KEEP (DENSE_RANK LAST ORDER BY r.PRECCDGO) FROM CRD.PREC r
+                 WHERE NVL(r.PRECIDST, 1) = 1 AND r.SLPRCDGO = s.SLPRCDGO)
           FROM CRD.SLPR s
          WHERE s.SLPRCDGO = $P{P_SLPRCDGO}) o
   JOIN CRD.ENTD e   ON e.ENTDCDGO  = o.ENTDCDGO
@@ -53,11 +81,28 @@
                                              AND NOT EXISTS (SELECT 1 FROM CRD.DRTR t WHERE t.DRCCCDGO = d2.DRCCCDGO))
   LEFT JOIN CRD.PRRQ prq ON prq.PRRQCDGO = dr.PRRQCDGO
   LEFT JOIN CRD.CDDD cdd ON cdd.CDDDCDGO = NVL(dr.CDDDCDGO, prq.CDDDCDGO)
+  LEFT JOIN CRD.PRVN pv ON pv.PRVNCDGO = cdd.PRVNCDGO
+  LEFT JOIN CRD.DRCC dt ON dt.DRCCCDGO = (SELECT MAX(d3.DRCCCDGO) FROM CRD.DRCC d3
+                                           WHERE d3.ENTDCDGO = e.ENTDCDGO AND NVL(d3.DRCCIDST, 1) = 1
+                                             AND (d3.DRCCTRBJ = 1 OR EXISTS (SELECT 1 FROM CRD.DRTR t3 WHERE t3.DRCCCDGO = d3.DRCCCDGO)))
   LEFT JOIN CRD.CNBP cb ON cb.CNBPCDGO = (SELECT MAX(c3.CNBPCDGO) FROM CRD.CNBP c3
                                            WHERE c3.ENTDCDGO = e.ENTDCDGO AND NVL(c3.CNBPIDST, 1) = 1)
   LEFT JOIN TSR.BEXT bx ON bx.BEXTCDGO = cb.BEXTCDGO]]></query>
 	<field name="NRO_PRST" class="java.math.BigDecimal"/>
 	<field name="NRO_SLPR" class="java.math.BigDecimal"/>
+	<field name="NRO_FORMULARIO" class="java.lang.String"/>
+	<field name="OFICIAL" class="java.lang.String"/>
+	<field name="REVISADO_POR" class="java.lang.String"/>
+	<field name="MOTIVO" class="java.lang.String"/>
+	<field name="PATRIMONIO" class="java.math.BigDecimal"/>
+	<field name="CARGAS" class="java.math.BigDecimal"/>
+	<field name="NACIONALIDAD" class="java.lang.String"/>
+	<field name="TEL_EMPRESA" class="java.lang.String"/>
+	<field name="CIUDAD_TRANSACCION" class="java.lang.String"/>
+	<field name="FORMA_TRANSFERENCIA" class="java.math.BigDecimal"/>
+	<field name="DEST_PROVINCIA" class="java.lang.String"/>
+	<field name="DEST_CANTON" class="java.lang.String"/>
+	<field name="DEST_PARROQUIA" class="java.lang.String"/>
 	<field name="MONTO" class="java.math.BigDecimal"/>
 	<field name="NOMBRES_APELLIDOS" class="java.lang.String"/>
 	<field name="CEDULA" class="java.lang.String"/>
@@ -101,7 +146,7 @@
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000007" x="110" y="70" width="157" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+				<expression><![CDATA[($F{NRO_FORMULARIO} != null && !$F{NRO_FORMULARIO}.trim().isEmpty() ? $F{NRO_FORMULARIO} : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000008" x="267" y="70" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
@@ -117,7 +162,7 @@
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000011" x="110" y="87" width="157" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+				<expression><![CDATA["Matriz"]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000012" x="267" y="87" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
@@ -125,7 +170,7 @@
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000013" x="377" y="87" width="158" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+				<expression><![CDATA[($F{OFICIAL} != null && !$F{OFICIAL}.trim().isEmpty() ? $F{OFICIAL} : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000014" x="0" y="104" width="100" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
@@ -208,7 +253,7 @@
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000035" x="377" y="156" width="158" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+				<expression><![CDATA[($F{NACIONALIDAD} != null && !$F{NACIONALIDAD}.trim().isEmpty() ? $F{NACIONALIDAD} : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000036" x="0" y="173" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
@@ -240,7 +285,7 @@
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000043" x="377" y="190" width="158" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+				<expression><![CDATA[($F{TEL_EMPRESA} != null && !$F{TEL_EMPRESA}.trim().isEmpty() ? $F{TEL_EMPRESA} : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000044" x="0" y="207" width="110" height="22" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
@@ -321,7 +366,7 @@
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000064" x="377" y="290" width="158" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+				<expression><![CDATA[($F{CIUDAD_TRANSACCION} != null && !$F{CIUDAD_TRANSACCION}.trim().isEmpty() ? $F{CIUDAD_TRANSACCION} : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000065" x="0" y="307" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
@@ -334,192 +379,192 @@
 			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000067" x="113" y="312" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000068" x="122" y="310" width="46" height="11" fontSize="6.5" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000068" x="113" y="311" width="7" height="9" fontSize="7" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<expression><![CDATA[($F{FORMA_TRANSFERENCIA} != null && $F{FORMA_TRANSFERENCIA}.intValue() == 1) ? "X" : ""]]></expression>
+				<box leftPadding="0" rightPadding="0"/>
+			</element>
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000069" x="122" y="310" width="46" height="11" fontSize="6.5" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Transferencia]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000069" x="170" y="312" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000070" x="170" y="312" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000070" x="179" y="310" width="26" height="11" fontSize="6.5" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000071" x="179" y="310" width="26" height="11" fontSize="6.5" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Cheque]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000071" x="207" y="312" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000072" x="207" y="312" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000072" x="216" y="310" width="30" height="11" fontSize="6.5" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000073" x="216" y="310" width="30" height="11" fontSize="6.5" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Depósito]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000073" x="267" y="307" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000074" x="267" y="307" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Ingreso mensual USD]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000074" x="377" y="307" width="158" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000075" x="377" y="307" width="158" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA[($F{INGRESO_MENSUAL} != null ? new java.text.DecimalFormat("#,##0.00", new java.text.DecimalFormatSymbols(new java.util.Locale("es", "EC"))).format($F{INGRESO_MENSUAL}) : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000075" x="0" y="324" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000076" x="0" y="324" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Patrimonio aproximado USD]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000076" x="110" y="324" width="157" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000077" x="110" y="324" width="157" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA[($F{PATRIMONIO} != null ? new java.text.DecimalFormat("#,##0.00", new java.text.DecimalFormatSymbols(new java.util.Locale("es", "EC"))).format($F{PATRIMONIO}) : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000077" x="267" y="324" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000078" x="267" y="324" width="110" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Cargas familiares]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000078" x="377" y="324" width="158" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000079" x="377" y="324" width="158" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA[($F{CARGAS} != null ? String.valueOf($F{CARGAS}.longValue()) : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000079" x="0" y="346" width="535" height="13" mode="Opaque" backcolor="#1F3864" forecolor="#FFFFFF" fontSize="8.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000080" x="0" y="346" width="535" height="13" mode="Opaque" backcolor="#1F3864" forecolor="#FFFFFF" fontSize="8.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[3. DECLARACIÓN DE ORIGEN Y DESTINO DE LOS FONDOS]]></text>
 				<box leftPadding="4" rightPadding="4"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000080" x="0" y="359" width="110" height="24" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000081" x="0" y="359" width="110" height="24" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Origen de los fondos (solo recepción)]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000081" x="110" y="359" width="425" height="24" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000082" x="110" y="359" width="425" height="24" mode="Transparent">
 				<pen lineWidth="0.5" lineColor="#000000"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000082" x="113" y="362" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000083" x="113" y="362" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000083" x="122" y="360" width="62" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000084" x="122" y="360" width="62" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Sueldo / ahorros]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000084" x="188" y="362" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000085" x="188" y="362" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000085" x="197" y="360" width="70" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000086" x="197" y="360" width="70" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Liquidación laboral]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000086" x="271" y="362" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000087" x="271" y="362" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000087" x="280" y="360" width="60" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000088" x="280" y="360" width="60" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Venta de bienes]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000088" x="344" y="362" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000089" x="344" y="362" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000089" x="353" y="360" width="100" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000090" x="353" y="360" width="100" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Préstamo de otra institución]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000090" x="113" y="373" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000091" x="113" y="373" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000091" x="122" y="371" width="34" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000092" x="122" y="371" width="34" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Herencia]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000092" x="160" y="373" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000093" x="160" y="373" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000093" x="169" y="371" width="120" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000094" x="169" y="371" width="120" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Otro: ______________________]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000094" x="0" y="383" width="110" height="24" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000095" x="0" y="383" width="110" height="24" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Destino de los fondos (solo entrega)]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000095" x="110" y="383" width="425" height="24" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000096" x="110" y="383" width="425" height="24" mode="Transparent">
 				<pen lineWidth="0.5" lineColor="#000000"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000096" x="113" y="386" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000097" x="113" y="386" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000097" x="122" y="384" width="34" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000098" x="122" y="384" width="34" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Consumo]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000098" x="160" y="386" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000099" x="160" y="386" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000099" x="169" y="384" width="32" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000100" x="169" y="384" width="32" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Vivienda]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000100" x="205" y="386" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000101" x="205" y="386" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000101" x="214" y="384" width="70" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000102" x="214" y="384" width="70" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Compra de vehículo]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000102" x="288" y="386" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000103" x="288" y="386" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000103" x="297" y="384" width="38" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000104" x="297" y="384" width="38" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Educación]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000104" x="339" y="386" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000105" x="339" y="386" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000105" x="348" y="384" width="22" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000106" x="348" y="384" width="22" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Salud]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000106" x="113" y="397" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000107" x="113" y="397" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000107" x="122" y="395" width="56" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000108" x="122" y="395" width="56" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Pago de deudas]]></text>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000108" x="182" y="397" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000109" x="182" y="397" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000109" x="191" y="395" width="120" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
-				<text><![CDATA[Otro: ______________________]]></text>
+			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000110" x="182" y="396" width="7" height="9" fontSize="7" bold="true" hTextAlign="Center" vTextAlign="Middle">
+				<expression><![CDATA[($F{MOTIVO} != null) ? "X" : ""]]></expression>
+				<box leftPadding="0" rightPadding="0"/>
+			</element>
+			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000111" x="193" y="395" width="340" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA["Otro (motivo del crédito): " + ($F{MOTIVO} != null ? $F{MOTIVO} : "______________________")]]></expression>
 				<box leftPadding="1" rightPadding="1"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000110" x="0" y="407" width="200" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000112" x="0" y="407" width="200" height="17" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Provincia / cantón / parroquia de destino]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000111" x="200" y="407" width="335" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000113" x="200" y="407" width="335" height="17" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA[($F{DEST_PROVINCIA} != null ? $F{DEST_PROVINCIA} : "") + " / " + ($F{DEST_CANTON} != null ? $F{DEST_CANTON} : "") + " / " + ($F{DEST_PARROQUIA} != null ? $F{DEST_PARROQUIA} : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000112" x="0" y="424" width="535" height="26" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000114" x="0" y="424" width="535" height="26" mode="Transparent">
 				<pen lineWidth="0.5" lineColor="#000000"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000113" x="3" y="434" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000115" x="3" y="434" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000114" x="12" y="432" width="0" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
-				<text><![CDATA[]]></text>
-				<box leftPadding="1" rightPadding="1"/>
-			</element>
-			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000115" x="14" y="425" width="519" height="24" fontSize="7.0" markup="styled" hTextAlign="Justified" vTextAlign="Middle">
+			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000116" x="14" y="425" width="519" height="24" fontSize="7.0" markup="styled" hTextAlign="Justified" vTextAlign="Middle">
 				<expression><![CDATA["<style isBold='true'>RECEPCIÓN DE FONDOS: </style>Declaro que el origen de los valores entregados al Fondo es lícito y, en consecuencia, no provienen de ninguna actividad relacionada con el lavado de activos, el narcotráfico o el financiamiento del terrorismo, conforme la legislación vigente."]]></expression>
 				<box leftPadding="2" rightPadding="2"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000116" x="0" y="450" width="535" height="26" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000117" x="0" y="450" width="535" height="26" mode="Transparent">
 				<pen lineWidth="0.5" lineColor="#000000"/>
 			</element>
-			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000117" x="3" y="460" width="7" height="7" mode="Transparent">
+			<element kind="rectangle" uuid="a3100001-0000-0000-0000-000000000118" x="3" y="460" width="7" height="7" mode="Transparent">
 				<pen lineWidth="0.6" lineColor="#000000"/>
 			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000118" x="3" y="459" width="7" height="9" fontSize="7" bold="true" hTextAlign="Center" vTextAlign="Middle">
+			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000119" x="3" y="459" width="7" height="9" fontSize="7" bold="true" hTextAlign="Center" vTextAlign="Middle">
 				<text><![CDATA[X]]></text>
 				<box leftPadding="0" rightPadding="0"/>
-			</element>
-			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000119" x="12" y="458" width="0" height="11" fontSize="7" hTextAlign="Left" vTextAlign="Middle">
-				<text><![CDATA[]]></text>
-				<box leftPadding="1" rightPadding="1"/>
 			</element>
 			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000120" x="14" y="451" width="519" height="24" fontSize="7.0" markup="styled" hTextAlign="Justified" vTextAlign="Middle">
 				<expression><![CDATA["<style isBold='true'>ENTREGA DE FONDOS: </style>Declaro que los valores recibidos del Fondo no serán destinados a ninguna actividad relacionada con el lavado de activos, el narcotráfico o el financiamiento del terrorismo, conforme la legislación vigente."]]></expression>
@@ -638,7 +683,7 @@
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="textField" uuid="a3100001-0000-0000-0000-000000000151" x="150" y="700" width="200" height="24" fontSize="7.5" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[""]]></expression>
+				<expression><![CDATA[($F{REVISADO_POR} != null && !$F{REVISADO_POR}.trim().isEmpty() ? $F{REVISADO_POR} : "")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 			<element kind="staticText" uuid="a3100001-0000-0000-0000-000000000152" x="350" y="700" width="50" height="24" mode="Opaque" backcolor="#E6E6E6" fontSize="7.5" bold="true" hTextAlign="Left" vTextAlign="Middle">

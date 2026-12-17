@@ -114,15 +114,37 @@ Pasa antes de numerar y de tocar nada: la transacción se revierte entera. Con e
 ## El reporte `RPRT_PRST_LCFN`
 
 Una página, formato del Word de ASOPREP: encabezado, secciones 1–5 y textos de declaración tal cual; la hoja «ESPECIFICACIÓN DE CAMPOS PARA EL SISTEMA» **no** se imprime. Parámetros:
-`P_PRSTCDGO` **o** `P_SLPRCDGO` (basta uno; el otro no se manda), `P_USUARIO` (pie). Sale con datos: fecha de impresión, «Préstamo N»/«Solicitud N», **Desembolso marcado**, sección 1 (nombres,
-cédula, estado del partícipe, empresa, cargo, lugar de trabajo, dirección, ciudad, teléfono/celular, correo), monto, ingreso mensual, **ENTREGA DE FONDOS marcada**, firma con nombre y
-cédula, sección 4 (entidad, tipo y número de cuenta —la cuenta activa única—, titular = el partícipe, monto). **En blanco** (para llenar a mano): N° de formulario, agencia, oficial a cargo,
-nacionalidad, teléfono de la empresa, PEP, ciudad de la transacción, forma (transferencia/cheque/depósito), patrimonio, cargas familiares, origen y destino de los fondos, local/exterior y
-toda la sección 5.
+`P_PRSTCDGO` **o** `P_SLPRCDGO` (basta uno; el otro no se manda), `P_USUARIO` (pie). Todo sale del sistema salvo lo que no tiene fuente (2026-12-17):
+
+| Campo del formulario | Fuente |
+|---|---|
+| N° formulario | `LF-S` + código de la solicitud (si el préstamo salió de una) o `LF-P` + código del préstamo; el mismo número desde la solicitud y desde el préstamo |
+| Agencia | fijo «Matriz» |
+| Oficial a cargo | quien ingresó la solicitud (`SLPRUSRG`), o `PRSTUSRG` si no hay solicitud |
+| Fecha | fecha de impresión |
+| Sección 1 | `ENTD`/`PRTC`/dirección de siempre; **Nacionalidad** `ENTD.ENTDNCNL` (script 491); **Teléfono de la empresa** `DRCC.DRCCTLFN` de la dirección de trabajo |
+| PEP | **sin fuente**: queda para marcar a mano (pendiente de decisión del líder) |
+| Monto / ingreso mensual | `PRSTMNSL`/`SLPRMNSL` y `PRTCRMUN` |
+| Ciudad de la transacción | cantón de `CRD.IGFN` (información general del fondo) |
+| Forma | «Transferencia» marcada si el partícipe tiene cuenta bancaria activa; si no, nada marcado |
+| Patrimonio | `PREC.PRECPTNT` del último perfil vigente de la operación |
+| Cargas familiares | `ENTD.ENTDNMCF` |
+| Origen | no aplica (es entrega) |
+| Destino | motivo del crédito (`MTVP.MTVPNMBR`) en «Otro (motivo del crédito)»; provincia / ciudad / parroquia de la dirección del domicilio |
+| Declaración | ENTREGA DE FONDOS marcada; Desembolso marcado |
+| Sección 4 | cuenta activa del partícipe (banco, tipo, número), titular = partícipe, monto = monto del préstamo; **Local / exterior: sin fuente** (`TSR.BEXT` no tiene la bandera) |
+| Sección 5 | «Revisado por» = quien aprobó (`PRSTUSAP` / `SLPRUSDC`), vacío hasta que se apruebe; listas de observados y observaciones a mano: no hay verificación en el sistema y no se marca «Sin coincidencias» sin que se haya hecho |
+
+## Campos nuevos en la ficha del partícipe (script 491, para el FE)
+
+- `Participe.totalEgresos` (`CRD.PRTC.PRTCTTEG`, número, opcional): total de egresos mensuales, junto a `remuneracionUnificada` e `ingresoAdicionalMensual`. Va por los mismos
+  guardados de siempre (`saveSingle`, `saveFicha`); el servicio guarda la entidad completa, no hay lista de campos. Vacío = 0. **Todavía no cambia ninguna validación**: la capacidad de pago
+  se sigue calculando como antes hasta que el líder apruebe la fórmula con egresos.
+- `Entidad.nacionalidad` (`CRD.ENTD.ENTDNCNL`, texto hasta 100): la imprime el formulario; el script 491 la llena desde el staging `EXTR.EXTRNCNL`. Editable en la ficha.
 
 ## Archivos
 
 - BE: `sql/490`, `model/crd/DocumentoImpreso`, `ejb/crd/{dao,daoImpl,service,serviceImpl}/DocumentoImpreso*`, `ReglaDocumentoImpreso`, `ws/rest/crd/DocumentoImpresoRest` (`/doim`),
-  el enganche en `PrestamoServiceImpl.aprobarInterno`, `rep/crd/RPRT_PRST_LCFN.jrxml/.jasper`, `config/cli/licitud-antes-de-aprobar-*.cli`,
+  el enganche en `PrestamoServiceImpl.aprobarInterno`, `sql/491` (`PRTC.PRTCTTEG` total de egresos y `ENTD.ENTDNCNL` nacionalidad, columnas nuevas nulas; **correr antes del EAR**), `rep/crd/RPRT_PRST_LCFN.jrxml/.jasper`, `config/cli/licitud-antes-de-aprobar-*.cli`,
   pruebas `DocumentoImpresoPruebas` (`tools/pruebas/correr-pruebas-documentoimpreso.sh`).
 - FE (a despachar): pantalla CRUD de `/doim`; `prestamo-edit` y `solicitud-edit` imprimen desde `/doim/aplicables/...`; subir el firmado; mostrar el 409.

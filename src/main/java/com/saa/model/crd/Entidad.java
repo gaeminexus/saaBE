@@ -69,6 +69,11 @@ public class Entidad implements Serializable {
     @Column(name = "ENTDNMCF")
     private Long cargasFamiliares;
 
+    /** Nacionalidad (texto, p. ej. ECUATORIANA). Script 491; se llena desde el staging EXTR.EXTRNCNL. */
+    @Basic
+    @Column(name = "ENTDNCNL", length = 100)
+    private String nacionalidad;
+
     /** Nombre comercial */
     @Basic
     @Column(name = "ENTDNMCM", length = 2000)
@@ -258,6 +263,8 @@ public class Entidad implements Serializable {
     public Filial getFilial() { return filial; }
     public void setFilial(Filial filial) { this.filial = filial; }
 
+    public String getNacionalidad() { return nacionalidad; }
+    public void setNacionalidad(String nacionalidad) { this.nacionalidad = nacionalidad; }
     public TipoHidrocarburifica getTipoHidrocarburifica() { return tipoHidrocarburifica; }
     public void setTipoHidrocarburifica(TipoHidrocarburifica tipoHidrocarburifica) { this.tipoHidrocarburifica = tipoHidrocarburifica; }
 

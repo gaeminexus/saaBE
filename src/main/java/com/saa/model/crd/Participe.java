@@ -86,6 +86,11 @@ public class Participe implements Serializable {
     @Column(name = "PRTCIAMM")
     private Long ingresoAdicionalMensual;
 
+    /** Total de egresos mensuales del partícipe (ficha). Vacío = 0: no resta nada. Script 491. */
+    @Basic
+    @Column(name = "PRTCTTEG")
+    private Double totalEgresos;
+
     @Basic
     @Column(name = "PRTCIAAC", length = 2000)
     private String ingresoAdicionalActividad;
@@ -165,6 +170,14 @@ public class Participe implements Serializable {
 
     public void setTipoCalificacion(Long tipoCalificacion) {
         this.tipoCalificacion = tipoCalificacion;
+    }
+
+    public Double getTotalEgresos() {
+        return totalEgresos;
+    }
+
+    public void setTotalEgresos(Double totalEgresos) {
+        this.totalEgresos = totalEgresos;
     }
 
     public Double getRemuneracionUnificada() {
