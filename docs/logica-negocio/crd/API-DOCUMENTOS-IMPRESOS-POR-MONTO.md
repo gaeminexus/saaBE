@@ -123,7 +123,7 @@ Una página, formato del Word de ASOPREP: encabezado, secciones 1–5 y textos d
 | Oficial a cargo | quien ingresó la solicitud (`SLPRUSRG`), o `PRSTUSRG` si no hay solicitud |
 | Fecha | fecha de impresión |
 | Sección 1 | `ENTD`/`PRTC`/dirección de siempre; **Nacionalidad** `ENTD.ENTDNCNL` (script 491); **Teléfono de la empresa** `DRCC.DRCCTLFN` de la dirección de trabajo |
-| PEP | **sin fuente**: queda para marcar a mano (pendiente de decisión del líder) |
+| PEP | casilla `ENTD.ENTDPEPX` (script 492): Sí si es 1, No si está vacía o es 0; «Cargo / relación PEP» queda vacío |
 | Monto / ingreso mensual | `PRSTMNSL`/`SLPRMNSL` y `PRTCRMUN` |
 | Ciudad de la transacción | cantón de `CRD.IGFN` (información general del fondo) |
 | Forma | «Transferencia» marcada si el partícipe tiene cuenta bancaria activa; si no, nada marcado |
@@ -132,19 +132,43 @@ Una página, formato del Word de ASOPREP: encabezado, secciones 1–5 y textos d
 | Origen | no aplica (es entrega) |
 | Destino | motivo del crédito (`MTVP.MTVPNMBR`) en «Otro (motivo del crédito)»; provincia / ciudad / parroquia de la dirección del domicilio |
 | Declaración | ENTREGA DE FONDOS marcada; Desembolso marcado |
-| Sección 4 | cuenta activa del partícipe (banco, tipo, número), titular = partícipe, monto = monto del préstamo; **Local / exterior: sin fuente** (`TSR.BEXT` no tiene la bandera) |
+| Sección 4 | cuenta activa del partícipe (banco, tipo, número), titular = partícipe, monto = monto del préstamo; Local / exterior: siempre «Local» |
 | Sección 5 | «Revisado por» = quien aprobó (`PRSTUSAP` / `SLPRUSDC`), vacío hasta que se apruebe; listas de observados y observaciones a mano: no hay verificación en el sistema y no se marca «Sin coincidencias» sin que se haya hecho |
 
-## Campos nuevos en la ficha del partícipe (script 491, para el FE)
+## Campos nuevos en la ficha del partícipe (scripts 491 y 492, para el FE)
 
-- `Participe.totalEgresos` (`CRD.PRTC.PRTCTTEG`, número, opcional): total de egresos mensuales, junto a `remuneracionUnificada` e `ingresoAdicionalMensual`. Va por los mismos
-  guardados de siempre (`saveSingle`, `saveFicha`); el servicio guarda la entidad completa, no hay lista de campos. Vacío = 0. **Todavía no cambia ninguna validación**: la capacidad de pago
-  se sigue calculando como antes hasta que el líder apruebe la fórmula con egresos.
+Los tres viajan por los guardados de siempre (`saveSingle`, `saveFicha`: el servicio guarda la entidad completa, no hay lista de campos) y por las lecturas de siempre.
+
+- `Participe.totalEgresos` (`CRD.PRTC.PRTCTTEG`, número, opcional): total de egresos mensuales, **al lado de `remuneracionUnificada` e `ingresoAdicionalMensual`** en la pantalla. Vacío = 0.
 - `Entidad.nacionalidad` (`CRD.ENTD.ENTDNCNL`, texto hasta 100): la imprime el formulario; el script 491 la llena desde el staging `EXTR.EXTRNCNL`. Editable en la ficha.
+- `Entidad.pep` (`CRD.ENTD.ENTDPEPX`, 0/1, script 492): casilla **PEP — Persona Expuesta Políticamente** (Sí/No). Solo la casilla: sin cargo ni relación. Vacío = No. El formulario marca Sí si es 1 y No en cualquier otro caso.
+
+## Capacidad de pago con egresos (cambia `EvaluacionOtorgamiento`)
+
+La capacidad pasa a medirse sobre **ingresos − egresos** (decisión del líder, 2026-12-17). Egresos = `PRTC.PRTCTTEG` de la última ficha del partícipe; vacío, 0 o negativo = 0, y entonces
+**todo queda exactamente como antes** (probado: `ReglasOtorgamientoPruebas`).
+
+`capacidad = fracción × max(0, base − egresos)` en las tres ramas, con la misma fracción de antes (0,50, o el % de la regla 4 / 24 con `saa.crd.reglasOtorgamiento`):
+
+| Rama | base |
+|---|---|
+| Remuneración (sin reglas, o activo sin salario neto, y la reestructuración) | `PRTCRMUN` (solo la remuneración unificada: el ingreso adicional sigue sin contar) |
+| Neto del rol (activo con reglas y `PREC.salarioNeto`) | neto + la cuota del préstamo que se nova |
+| Pensión (jubilado con reglas) | pensión complementaria |
+
+**No cambia**: el tope de la excepción `EXCEPCION_CAPACIDAD` (% de `salarioFijo`/remuneración, no se reduce por egresos), el cupo, ni la comparación `cuota + cuotas vigentes ≤ capacidad + 0,01`.
+
+Cambios visibles para el FE:
+- `GET /prst/evaluarOtorgamiento/...` y las evaluaciones de solicitud (`EvaluacionOtorgamiento`): campo nuevo **`egresos`** (Double, null si vacío) junto a `remuneracion`; `capacidadPago` ya viene con los egresos restados. Los mensajes de «la cuota supera la capacidad» terminan con
+  «; se descontaron los egresos del partícipe X» **solo cuando hay egresos**.
+- Contexto del diálogo de decisión de la solicitud (`SolicitudDtos...`, junto a `remuneracion`): campo nuevo **`egresos`**.
+- El FE no calcula la capacidad: solo muestra `capacidadPago`; mostrar también `egresos`.
+- Reportes `RPRT_PRST_SLCT` y `RPRT_SLPR_SLCT` (sección 3): filas nuevas «Total de egresos» e «Ingreso menos egresos», y `CAPACIDAD_PAGO = 50 % × max(0, ingreso − egresos)`. El reporte usa **50 % fijo** sobre la remuneración; si la evaluación usa el % de la regla 4 o el neto del rol (reglas encendidas), la cifra de la evaluación puede diferir de la del reporte.
+- Simulación y Sustitución (reestructuración) no calculan capacidad y no se tocaron. La reestructuración entra a `evaluar` con la base remuneración sin neto ni pensión: sus egresos también restan, pero esa evaluación no bloquea la reestructuración.
 
 ## Archivos
 
 - BE: `sql/490`, `model/crd/DocumentoImpreso`, `ejb/crd/{dao,daoImpl,service,serviceImpl}/DocumentoImpreso*`, `ReglaDocumentoImpreso`, `ws/rest/crd/DocumentoImpresoRest` (`/doim`),
-  el enganche en `PrestamoServiceImpl.aprobarInterno`, `sql/491` (`PRTC.PRTCTTEG` total de egresos y `ENTD.ENTDNCNL` nacionalidad, columnas nuevas nulas; **correr antes del EAR**), `rep/crd/RPRT_PRST_LCFN.jrxml/.jasper`, `config/cli/licitud-antes-de-aprobar-*.cli`,
+  el enganche en `PrestamoServiceImpl.aprobarInterno`, `sql/491` (`PRTC.PRTCTTEG` total de egresos y `ENTD.ENTDNCNL` nacionalidad) y `sql/492` (`ENTD.ENTDPEPX`), columnas nuevas nulas; **correr antes del EAR**, `rep/crd/RPRT_PRST_LCFN.jrxml/.jasper`, `config/cli/licitud-antes-de-aprobar-*.cli`,
   pruebas `DocumentoImpresoPruebas` (`tools/pruebas/correr-pruebas-documentoimpreso.sh`).
 - FE (a despachar): pantalla CRUD de `/doim`; `prestamo-edit` y `solicitud-edit` imprimen desde `/doim/aplicables/...`; subir el firmado; mostrar el 409.

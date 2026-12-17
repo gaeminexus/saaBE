@@ -215,6 +215,8 @@ public final class SolicitudDtos {
         /** Años cumplidos; {@code null} si no hay fecha de nacimiento. */
         public Integer edad;
         public Double remuneracion;
+        /** Total de egresos mensuales de la ficha (PRTC.PRTCTTEG); null = vacío = 0. Se resta de la base de la capacidad. */
+        public Double egresos;
         /** El porcentaje de la remuneración que fija la capacidad de pago (ParametroOtorgamiento), p. ej. 0.5: el FE no debe cablearlo. */
         public double porcentajeCapacidadPago;
         /** El porcentaje de la cuenta individual que fija el cupo (ParametroOtorgamiento), p. ej. 1.0. */

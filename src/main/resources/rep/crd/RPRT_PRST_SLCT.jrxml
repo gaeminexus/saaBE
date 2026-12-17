@@ -7,8 +7,8 @@
      El anexo «Diccionario de campos» NO se imprime. Las secciones 6 y 7 (uso de Crédito) van en página aparte.
      Los montos se formatean con NumeroALetrasUtil.formatearMontoEc (clase del WAR, crd.util).
      DISENO-SOLICITUD-V1-AUTORIZACION-Y-REGLAS-OTORGAMIENTO.md (2026-11-07): SV1-SV14. Formato V1 del cliente + las
-     correcciones de la «super». EMPLEADOR = filial de la entidad; INGRESO_MENSUAL = PRTC.PRTCRMUN; CAPACIDAD_PAGO = 50 %
-     del ingreso; MONTO_MAXIMO = cuenta individual (100 %); SALDO_CREDITOS_VIGENTES y DESCUENTOS se calculan en el query
+     correcciones de la «super». EMPLEADOR = filial de la entidad; INGRESO_MENSUAL = PRTC.PRTCRMUN; CAPACIDAD_PAGO = 50 % de (ingreso - total de egresos de la ficha PRTC.PRTCTTEG, vacío = 0; script 491). El % es fijo 50: si saa.crd.reglasOtorgamiento
+     está encendida, la evaluación usa el % de la regla 4 y, con rol, el neto del rol, y puede diferir de esta cifra; MONTO_MAXIMO = cuenta individual (100 %); SALDO_CREDITOS_VIGENTES y DESCUENTOS se calculan en el query
      (el original de una novación entra SIEMPRE, también ya cancelado: A1-bis). El saldo de capital traduce a SQL
      PagoPrestamoService.calcularSaldoCapitalPendiente (cuotas fuera de 4/7: max(0, capital - capital pagado en PGPR
      vigente)); NO se usa PRSTSLCP (columna muerta). Cuota de un préstamo = DTPRTTLL de su primera cuota no pagada (>=1),
@@ -59,7 +59,8 @@
           JOIN CRD.TPAP ta ON ta.TPAPCDGO = a.TPAPCDGO
          WHERE a.ENTDCDGO = e.ENTDCDGO AND ta.TPAPIDST = 1) AS SALDO_CTA_INDIVIDUAL,
        CASE WHEN pt.PRTCRMUN > 0 THEN pt.PRTCRMUN END AS INGRESO_MENSUAL,
-       CASE WHEN pt.PRTCRMUN > 0 THEN ROUND(pt.PRTCRMUN * 0.50, 2) END AS CAPACIDAD_PAGO,
+       CASE WHEN pt.PRTCRMUN > 0 THEN ROUND(GREATEST(0, pt.PRTCRMUN - NVL(pt.PRTCTTEG, 0)) * 0.50, 2) END AS CAPACIDAD_PAGO,
+       NVL(pt.PRTCTTEG, 0) AS EGRESOS,
        (SELECT SUM(CASE WHEN v.PRSTIDST IN (2, 8, 10, 11) THEN NVL(ROUND((SELECT SUM(GREATEST(0, NVL(d.DTPRCPTL, 0) - NVL((SELECT SUM(NVL(g.PGPRCPPG, 0)) FROM CRD.PGPR g
                                                                     WHERE g.DTPRCDGO = d.DTPRCDGO AND NVL(g.PGPRANUL, 0) = 0), 0)))
                            FROM CRD.DTPR d WHERE d.PRSTCDGO = v.PRSTCDGO AND (d.DTPRESTD IS NULL OR d.DTPRESTD NOT IN (4, 7))), 2), 0) ELSE NVL(p.PRSTVLSS, 0) END)
@@ -149,6 +150,7 @@
 	<field name="SALDO_CTA_INDIVIDUAL" class="java.math.BigDecimal"/>
 	<field name="INGRESO_MENSUAL" class="java.math.BigDecimal"/>
 	<field name="CAPACIDAD_PAGO" class="java.math.BigDecimal"/>
+	<field name="EGRESOS" class="java.math.BigDecimal"/>
 	<field name="SALDO_CREDITOS_VIGENTES" class="java.math.BigDecimal"/>
 	<field name="DESCUENTOS" class="java.math.BigDecimal"/>
 	<field name="CUOTAS_VIGENTES" class="java.math.BigDecimal"/>
@@ -161,7 +163,7 @@
 	<background splitType="Stretch"/>
 
 	<detail>
-		<band height="586" splitType="Stretch">
+		<band height="600" splitType="Stretch">
 			<element kind="rectangle" uuid="a3000001-0000-0000-0000-000000000001" x="0" y="0" width="130" height="62" mode="Transparent">
 				<pen lineWidth="0.75" lineColor="#000000"/>
 			</element>
@@ -442,73 +444,89 @@
 				<expression><![CDATA["USD " + ($F{DESCUENTOS} != null ? com.saa.ejb.crd.util.NumeroALetrasUtil.formatearMontoEc(Double.valueOf($F{DESCUENTOS}.doubleValue())) : "____________")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000072" x="0" y="421" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000072" x="0" y="435" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Cuotas vigentes ASOPREP]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000073" x="112" y="421" width="150" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000073" x="112" y="435" width="150" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA["USD " + ($F{CUOTAS_VIGENTES} != null ? com.saa.ejb.crd.util.NumeroALetrasUtil.formatearMontoEc(Double.valueOf($F{CUOTAS_VIGENTES}.doubleValue())) : "____________")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000074" x="262" y="421" width="130" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000074" x="262" y="435" width="130" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Capacidad de pago]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000075" x="392" y="421" width="143" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000075" x="392" y="435" width="143" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA["USD " + ($F{CAPACIDAD_PAGO} != null ? com.saa.ejb.crd.util.NumeroALetrasUtil.formatearMontoEc(Double.valueOf($F{CAPACIDAD_PAGO}.doubleValue())) : "____________")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000076" x="0" y="435" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000076" x="0" y="449" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Monto máximo a otorgar]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000077" x="112" y="435" width="150" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000077" x="112" y="449" width="150" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA["USD " + ($F{SALDO_CTA_INDIVIDUAL} != null ? com.saa.ejb.crd.util.NumeroALetrasUtil.formatearMontoEc(Double.valueOf($F{SALDO_CTA_INDIVIDUAL}.doubleValue())) : "____________")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000078" x="262" y="435" width="130" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000078" x="262" y="449" width="130" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Valor líquido a recibir]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000079" x="392" y="435" width="143" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000079" x="392" y="449" width="143" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA["USD " + ($F{VALOR_LIQUIDO} != null ? com.saa.ejb.crd.util.NumeroALetrasUtil.formatearMontoEc(Double.valueOf($F{VALOR_LIQUIDO}.doubleValue())) : "____________")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000080" x="0" y="453" width="535" height="13" mode="Opaque" backcolor="#1F3864" forecolor="#FFFFFF" fontSize="9.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000080" x="0" y="467" width="535" height="13" mode="Opaque" backcolor="#1F3864" forecolor="#FFFFFF" fontSize="9.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[4. AUTORIZACIÓN DE DESCUENTO Y ACREDITACIÓN]]></text>
 				<box leftPadding="4" rightPadding="4"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000081" x="0" y="468" width="535" height="33" fontSize="8.0" hTextAlign="Justified" vTextAlign="Top" textAdjust="StretchHeight">
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000081" x="0" y="482" width="535" height="33" fontSize="8.0" hTextAlign="Justified" vTextAlign="Top" textAdjust="StretchHeight">
 				<expression><![CDATA["Ratifico mi autorización a " + ($F{EMPLEADOR} != null && !$F{EMPLEADOR}.isEmpty() ? $F{EMPLEADOR} : "______________________") + " para que me descuente mensualmente por Rol de Pagos el aporte, así como la cuota mensual correspondiente por los créditos que mantengo en ASOPREP-FCPC, y solicito que el valor que me corresponde por el crédito " + ($F{TIPO_PRESTAMO} != null && !$F{TIPO_PRESTAMO}.isEmpty() ? $F{TIPO_PRESTAMO} : "____________") + " que me encuentro tramitando se deposite a la siguiente cuenta, de la cual soy titular:"]]></expression>
 				<box leftPadding="0" rightPadding="0"/>
 			</element>
-			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000082" x="0" y="501" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000082" x="0" y="515" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Banco]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000083" x="112" y="501" width="423" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000083" x="112" y="515" width="423" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA[($F{BANCO} != null && !$F{BANCO}.isEmpty() ? $F{BANCO} : "____________")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000084" x="0" y="515" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000084" x="0" y="529" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Tipo de cuenta]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000085" x="112" y="515" width="423" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000085" x="112" y="529" width="423" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA[($F{TIPO_CUENTA} != null && !$F{TIPO_CUENTA}.isEmpty() ? $F{TIPO_CUENTA} : "____________")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000086" x="0" y="529" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000000086" x="0" y="543" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
 				<text><![CDATA[Número]]></text>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000087" x="112" y="529" width="423" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000087" x="112" y="543" width="423" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA[($F{NRO_CUENTA} != null && !$F{NRO_CUENTA}.isEmpty() ? $F{NRO_CUENTA} : "____________")]]></expression>
 				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
-			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000301" x="0" y="547" width="535" height="36" fontSize="8.0" hTextAlign="Justified" vTextAlign="Top" textAdjust="StretchHeight" markup="styled">
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000000301" x="0" y="561" width="535" height="36" fontSize="8.0" hTextAlign="Justified" vTextAlign="Top" textAdjust="StretchHeight" markup="styled">
 				<expression><![CDATA["<style isBold='true'>Plazo de desembolso:</style> Una vez aprobada la presente solicitud y suscritos el pagaré y la tabla de amortización, el valor líquido del crédito será acreditado en la cuenta antes indicada en un plazo máximo de setenta y dos (72) horas hábiles, entendiéndose por tales las comprendidas en días laborables de lunes a viernes, excluidos feriados nacionales y locales."]]></expression>
 				<box leftPadding="0" rightPadding="0"/>
+			</element>
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000900001" x="0" y="421" width="112" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+				<text><![CDATA[Total de egresos]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000900002" x="112" y="421" width="150" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA["USD " + ($F{EGRESOS} != null ? com.saa.ejb.crd.util.NumeroALetrasUtil.formatearMontoEc(Double.valueOf($F{EGRESOS}.doubleValue())) : "____________")]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="staticText" positionType="Float" uuid="a3000001-0000-0000-0000-000000900003" x="262" y="421" width="130" height="14" mode="Opaque" backcolor="#E6E6E6" fontSize="8.0" bold="true" hTextAlign="Left" vTextAlign="Middle">
+				<text><![CDATA[Ingreso menos egresos]]></text>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
+			</element>
+			<element kind="textField" positionType="Float" uuid="a3000001-0000-0000-0000-000000900004" x="392" y="421" width="143" height="14" fontSize="8.0" hTextAlign="Left" vTextAlign="Middle">
+				<expression><![CDATA["USD " + ($F{INGRESO_MENSUAL} != null ? com.saa.ejb.crd.util.NumeroALetrasUtil.formatearMontoEc(Double.valueOf($F{INGRESO_MENSUAL}.subtract($F{EGRESOS} != null ? $F{EGRESOS} : java.math.BigDecimal.ZERO).max(java.math.BigDecimal.ZERO).doubleValue())) : "____________")]]></expression>
+				<box leftPadding="3" rightPadding="3"><pen lineWidth="0.5" lineColor="#000000"/></box>
 			</element>
 		</band>
 		<band height="262" splitType="Stretch">

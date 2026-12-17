@@ -74,6 +74,11 @@ public class Entidad implements Serializable {
     @Column(name = "ENTDNCNL", length = 100)
     private String nacionalidad;
 
+    /** Persona Expuesta Políticamente: 1 = sí, 0/vacío = no. Solo la casilla (sin cargo ni relación). Script 492. */
+    @Basic
+    @Column(name = "ENTDPEPX")
+    private Long pep;
+
     /** Nombre comercial */
     @Basic
     @Column(name = "ENTDNMCM", length = 2000)
@@ -263,6 +268,8 @@ public class Entidad implements Serializable {
     public Filial getFilial() { return filial; }
     public void setFilial(Filial filial) { this.filial = filial; }
 
+    public Long getPep() { return pep; }
+    public void setPep(Long pep) { this.pep = pep; }
     public String getNacionalidad() { return nacionalidad; }
     public void setNacionalidad(String nacionalidad) { this.nacionalidad = nacionalidad; }
     public TipoHidrocarburifica getTipoHidrocarburifica() { return tipoHidrocarburifica; }

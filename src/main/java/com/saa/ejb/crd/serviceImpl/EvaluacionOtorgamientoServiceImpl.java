@@ -134,8 +134,12 @@ public class EvaluacionOtorgamientoServiceImpl implements EvaluacionOtorgamiento
         // Remuneración: la de la última PRTC de la entidad (misma que usa la solicitud).
         Double remuneracion = remuneracionDe(idEntidad);
         ev.setRemuneracion(remuneracion);
+        // Egresos de la ficha (PRTC.PRTCTTEG, vacío = 0): se restan de la base de TODA la capacidad (remuneración, neto del rol y pensión). El tope de la excepción no cambia.
+        final Double egresos = egresosDe(idEntidad);
+        ev.setEgresos(egresos);
+        final String textoEgresos = ReglaOtorgamiento.textoEgresos(egresos, f(ReglaOtorgamiento.egresosAplicables(egresos)));
         if (remuneracion != null && remuneracion > 0.0) {
-            ev.setCapacidadPago(redondear(remuneracion * fraccion));
+            ev.setCapacidadPago(redondear(ReglaOtorgamiento.capacidadConEgresos(fraccion, remuneracion, egresos)));
         }
 
         // Cuotas y capital pendiente de los vigentes (2, 8, 10, 11), SIN el préstamo actual y SIN el original que se
@@ -189,12 +193,12 @@ public class EvaluacionOtorgamientoServiceImpl implements EvaluacionOtorgamiento
             pension = pensionDe(idEntidad);
             fraccion = ReglaOtorgamiento.porcentajeCapacidad(true, r24.getValor());
             ev.setPorcentajeCapacidad(fraccion);
-            ev.setCapacidadPago(pension != null && pension > 0.0 ? redondear(pension * fraccion) : null);
+            ev.setCapacidadPago(pension != null && pension > 0.0 ? redondear(ReglaOtorgamiento.capacidadConEgresos(fraccion, pension, egresos)) : null);
         } else if (conOperacion && ReglaOtorgamiento.ACTIVO.equals(condicion)) {
             if (perfil != null && perfil.getSalarioNeto() != null && perfil.getSalarioNeto() > 0.0) {
                 porNeto = true;
                 cuotaAnterior = idPrestamoOriginal != null ? cuotaVigenteDe(idPrestamoOriginal) : 0.0;
-                ev.setCapacidadPago(redondear(ReglaOtorgamiento.capacidadSobreNeto(fraccion, perfil.getSalarioNeto(), cuotaAnterior)));
+                ev.setCapacidadPago(redondear(ReglaOtorgamiento.capacidadSobreNeto(fraccion, perfil.getSalarioNeto(), cuotaAnterior, egresos)));
             } else {
                 sinNeto = true;
                 ev.getAvisos().add("No hay salario neto en el perfil económico: la capacidad se midió sobre la remuneración unificada.");
@@ -207,13 +211,13 @@ public class EvaluacionOtorgamientoServiceImpl implements EvaluacionOtorgamiento
             if (!ok) {
                 if (porNeto) {
                     ev.getMensajes().add(ReglaOtorgamiento.mensajeCapacidadNeto(f(ev.getCuotaNueva()), f(ev.getCapacidadPago()), f(perfil.getSalarioNeto()),
-                        cuotaAnterior > 0.0 ? f(cuotaAnterior) : null, fraccion));
+                        cuotaAnterior > 0.0 ? f(cuotaAnterior) : null, fraccion) + textoEgresos);
                 } else if (porPension) {
-                    ev.getMensajes().add(ReglaOtorgamiento.mensajeCapacidadPension(f(ev.getCuotaNueva()), f(ev.getCuotasVigentes()), f(ev.getCapacidadPago()), fraccion, f(pension)));
+                    ev.getMensajes().add(ReglaOtorgamiento.mensajeCapacidadPension(f(ev.getCuotaNueva()), f(ev.getCuotasVigentes()), f(ev.getCapacidadPago()), fraccion, f(pension)) + textoEgresos);
                 } else {
                     ev.getMensajes().add("La cuota " + f(ev.getCuotaNueva()) + " más las cuotas vigentes "
                         + f(ev.getCuotasVigentes()) + " superan la capacidad de pago " + f(ev.getCapacidadPago())
-                        + " (" + ReglaOtorgamiento.textoPorcentaje(fraccion) + " % de " + f(remuneracion) + (sinNeto ? "; no hay salario neto en el perfil económico, se usó la remuneración unificada" : "") + ")");
+                        + " (" + ReglaOtorgamiento.textoPorcentaje(fraccion) + " % de " + f(remuneracion) + (sinNeto ? "; no hay salario neto en el perfil económico, se usó la remuneración unificada" : "") + textoEgresos + ")");
                 }
                 TipoRequisitoPrestamo tope = tabla.get(ReglaOtorgamientoCodigos.EXCEPCION_CAPACIDAD);
                 if (tope != null && ReglaOtorgamiento.ACTIVO.equals(condicion) && conOperacion) {
@@ -360,6 +364,12 @@ public class EvaluacionOtorgamientoServiceImpl implements EvaluacionOtorgamiento
         Long estado = prestamo.getIdEstado();
         return estado != null && (estado == EstadoPrestamo.VIGENTE || estado == EstadoPrestamo.DE_PLAZO_VENCIDO
             || estado == EstadoPrestamo.VIGENTE_POR_REVISAR || estado == EstadoPrestamo.EN_MORA);
+    }
+
+    /** Los egresos de la última PRTC (mayor código) de la entidad (la misma ficha de {@link #remuneracionDe}); {@code null} si no hay o están vacíos. */
+    private Double egresosDe(Long idEntidad) throws Throwable {
+        Participe ultimo = ultimoParticipe(idEntidad);
+        return ultimo != null ? ultimo.getTotalEgresos() : null;
     }
 
     /** La remuneración unificada de la última PRTC (mayor código) de la entidad; {@code null} si no hay. */

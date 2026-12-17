@@ -104,6 +104,31 @@ public class ReglasOtorgamientoPruebas {
         verifica("el texto del porcentaje: 50 y 62,5", "50".equals(ReglaOtorgamiento.textoPorcentaje(0.5)) && "62,5".equals(ReglaOtorgamiento.textoPorcentaje(0.625)));
         verifica("capacidad sobre el neto: 50 % de 1.000 = 500", Math.abs(ReglaOtorgamiento.capacidadSobreNeto(0.5, 1000.0, 0.0) - 500.0) < 1e-9);
         verifica("novacion: resta la anterior y suma la nueva (neto 1.000 + anterior 200, 50 % = 600)", Math.abs(ReglaOtorgamiento.capacidadSobreNeto(0.5, 1000.0, 200.0) - 600.0) < 1e-9);
+        // ---- capacidad con egresos de la ficha (script 492): vacio/0 = exactamente como antes
+        boolean igualQueAntes = true;
+        double[] bases = { 0.0, 150.5, 1000.0, 1234.56, 2850.0, 9999.99 };
+        double[] fracs = { 0.5, 0.625, 0.4 };
+        Double[] vacios = { null, Double.valueOf(0.0), Double.valueOf(-30.0) };
+        for (double b : bases) {
+            for (double f : fracs) {
+                for (Double e : vacios) {
+                    igualQueAntes = igualQueAntes && ReglaOtorgamiento.capacidadConEgresos(f, b, e) == f * b
+                        && ReglaOtorgamiento.capacidadSobreNeto(f, b, 200.0, e) == f * (b + 200.0)
+                        && ReglaOtorgamiento.capacidadSobreNeto(f, b, 200.0) == f * (b + 200.0);
+                }
+            }
+        }
+        verifica("egresos vacios, 0 o negativos: la capacidad es identica a la de antes (remuneracion, neto y pension)", igualQueAntes);
+        verifica("remuneracion 1.000, egresos 300, 50 %: 350", Math.abs(ReglaOtorgamiento.capacidadConEgresos(0.5, 1000.0, 300.0) - 350.0) < 1e-9);
+        verifica("egresos mayores que la base: capacidad 0, nunca negativa", ReglaOtorgamiento.capacidadConEgresos(0.5, 1000.0, 1500.0) == 0.0);
+        verifica("neto 1.000 + anterior 200, egresos 300, 50 %: 450", Math.abs(ReglaOtorgamiento.capacidadSobreNeto(0.5, 1000.0, 200.0, 300.0) - 450.0) < 1e-9);
+        verifica("pension 800, egresos 100, 40 %: 280", Math.abs(ReglaOtorgamiento.capacidadConEgresos(0.4, 800.0, 100.0) - 280.0) < 1e-9);
+        verifica("con egresos la cuota que cabia deja de caber", ReglaOtorgamiento.cuotaCabe(450.0, 0.0, ReglaOtorgamiento.capacidadConEgresos(0.5, 1000.0, 0.0))
+            && !ReglaOtorgamiento.cuotaCabe(450.0, 0.0, ReglaOtorgamiento.capacidadConEgresos(0.5, 1000.0, 300.0)));
+        verifica("egresosAplicables: null, 0 y negativo = 0; positivo = el valor", ReglaOtorgamiento.egresosAplicables(null) == 0.0 && ReglaOtorgamiento.egresosAplicables(-5.0) == 0.0
+            && ReglaOtorgamiento.egresosAplicables(250.0) == 250.0);
+        verifica("el mensaje no cambia sin egresos y los nombra con egresos", "".equals(ReglaOtorgamiento.textoEgresos(null, "0,00")) && "".equals(ReglaOtorgamiento.textoEgresos(0.0, "0,00"))
+            && ReglaOtorgamiento.textoEgresos(300.0, "300,00").contains("300,00"));
         verifica("la cuota que cabe justo, con tolerancia", ReglaOtorgamiento.cuotaCabe(500.0, 0.0, 500.0) && ReglaOtorgamiento.cuotaCabe(500.005, 0.0, 500.0) && !ReglaOtorgamiento.cuotaCabe(500.5, 0.0, 500.0));
         verifica("tope de la excepcion: 70 % de 1.000 = 700", !ReglaOtorgamiento.excedeTopeExcepcion(700.0, 1000.0, 70L) && ReglaOtorgamiento.excedeTopeExcepcion(701.0, 1000.0, 70L));
         verifica("tope sin fila, sin valor o sin base no se aplica", !ReglaOtorgamiento.excedeTopeExcepcion(900.0, 1000.0, null) && !ReglaOtorgamiento.excedeTopeExcepcion(900.0, null, 70L) && !ReglaOtorgamiento.excedeTopeExcepcion(null, 1000.0, 70L));

@@ -155,7 +155,31 @@ public final class ReglaOtorgamiento {
      * anterior y suma la nueva.
      */
     public static double capacidadSobreNeto(double fraccion, double ingresoNeto, double cuotaAnteriorQueSeCancela) {
-        return fraccion * (ingresoNeto + Math.max(0.0, cuotaAnteriorQueSeCancela));
+        return capacidadSobreNeto(fraccion, ingresoNeto, cuotaAnteriorQueSeCancela, null);
+    }
+
+    /** Igual, restando los egresos del partícipe (null/0 = igual que antes). */
+    public static double capacidadSobreNeto(double fraccion, double ingresoNeto, double cuotaAnteriorQueSeCancela, Double egresos) {
+        return capacidadConEgresos(fraccion, ingresoNeto + Math.max(0.0, cuotaAnteriorQueSeCancela), egresos);
+    }
+
+    /** Los egresos que se restan: null o no positivos = 0 (vacío = comportamiento de siempre). */
+    public static double egresosAplicables(Double egresos) {
+        return egresos != null && egresos > 0.0 ? egresos : 0.0;
+    }
+
+    /**
+     * Capacidad = fracción × max(0, base − egresos). Sin egresos (vacío o 0) es EXACTAMENTE fracción × base, como antes (sin recortar a 0, para no cambiar ni el caso raro de una base negativa).
+     * La base es la remuneración (rama remuneración), el neto del rol más la cuota que se cancela (rama neto) o la pensión (jubilado).
+     */
+    public static double capacidadConEgresos(double fraccion, double base, Double egresos) {
+        double e = egresosAplicables(egresos);
+        return e == 0.0 ? fraccion * base : fraccion * Math.max(0.0, base - e);
+    }
+
+    /** Lo que se agrega al mensaje cuando hay egresos: vacío si no hay, para que el texto de siempre no cambie. */
+    public static String textoEgresos(Double egresos, String egresosFormateados) {
+        return egresosAplicables(egresos) > 0.0 ? "; se descontaron los egresos del partícipe " + egresosFormateados : "";
     }
 
     public static boolean cuotaCabe(double cuotaNueva, double cuotasQueSeSuman, double capacidad) {

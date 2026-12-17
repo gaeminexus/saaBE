@@ -1328,6 +1328,7 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
                 }
             }
             p.remuneracion = ultimo != null ? ultimo.getRemuneracionUnificada() : null;
+            p.egresos = ultimo != null ? ultimo.getTotalEgresos() : null;
             p.fechaIngresoFondo = ultimo != null && ultimo.getFechaIngresoFondo() != null ? ultimo.getFechaIngresoFondo().toLocalDate() : null;
             p.antiguedadAnios = ReglaSolicitud.aniosCumplidos(p.fechaIngresoFondo, LocalDate.now());
             for (SaldoTipoAporte sa : saldoAporteService.saldosPorEntidad(e.getCodigo())) {

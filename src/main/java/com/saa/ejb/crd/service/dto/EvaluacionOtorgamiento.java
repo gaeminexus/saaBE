@@ -20,6 +20,8 @@ public class EvaluacionOtorgamiento {
     private String motivoNoAplica;
 
     private Double remuneracion;
+    /** Total de egresos mensuales de la ficha (PRTC.PRTCTTEG); null = vacío = 0. Se resta de la base de la capacidad (script 491/492). */
+    private Double egresos;
     private Double capacidadPago;
     private Double cuotasVigentes;
     private Double cuotaNueva;
@@ -60,6 +62,8 @@ public class EvaluacionOtorgamiento {
     public void setMotivoNoAplica(String motivoNoAplica) { this.motivoNoAplica = motivoNoAplica; }
     public Double getRemuneracion() { return remuneracion; }
     public void setRemuneracion(Double remuneracion) { this.remuneracion = remuneracion; }
+    public Double getEgresos() { return egresos; }
+    public void setEgresos(Double egresos) { this.egresos = egresos; }
     public Double getCapacidadPago() { return capacidadPago; }
     public void setCapacidadPago(Double capacidadPago) { this.capacidadPago = capacidadPago; }
     public Double getCuotasVigentes() { return cuotasVigentes; }
