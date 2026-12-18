@@ -1,0 +1,40 @@
+# Estado del equipo `lap-saa-2` (laptop GN-LIDE01)
+
+Lo mantiene **solo** este equipo. No compartir con otros equipos.
+
+## Alcance
+
+- Árbitro: `lap-saa-2-arb`. Ejecutores: `lap-saa-2-be` (solo saaBE) y `lap-saa-2-fe` (solo saaFE).
+- Módulos: **todo** (definido por el usuario el 2026-12-18). La lista de NO TOCAR **sigue sin definir**.
+- Marcador de commit: `laptop2`. Todo va directo a `main`.
+- En esta máquina también trabaja `lap-saa-1` (activo en cxp el 2026-12-18). Hay además 35 worktrees `cuadre/*`
+  en `C:\work\saaBE\wt\`, que no son de este equipo y no se tocan.
+
+## Entorno
+
+- Maven 3.9.8 instalado el 2026-12-18 en `C:\Program Files\maven`. `mvn -q compile` OK.
+- `correr-pruebas-documentostercero.sh`: 29 verificaciones, 0 fallos (línea base del 2026-12-18).
+- Al arrancar la sesión, el checkout de saaBE estaba en la rama vieja `reproceso/c27b-1125d`, 644 commits detrás de
+  `origin/main`. Otro equipo lo devolvió a `main` el 2026-12-18. **Antes de trabajar, mirar siempre
+  `git branch --show-current`.**
+
+## Frentes
+
+### §1 — Estado de cuenta con el detalle de pagos (pedido del líder, 2026-12-18)
+- Diseño y contrato: `docs/logica-negocio/cxp/API-ESTADO-CUENTA-DETALLE-PAGOS.md` (espejo en `saaFE/docs/cxp/`).
+- Estado: diseño escrito; BE y FE por despachar.
+
+## Hallazgos
+
+### H-1 — Un cobro aprobado queda colgado si el préstamo se cancela antes de procesarlo (2026-12-18, sin corregir)
+- **Caso.** Cobro 1228 ($1.44, 04-12) contra el préstamo 3576. El 08-12 un usuario de crédito cubrió el mismo
+  saldo de la cuota 60 **con aportes** (PGPR 377847, evento 3261), y eso canceló el préstamo (PRSTIDST 3). Al
+  procesar el cobro sale `ESTADO_NO_PERMITE ... estado 3 (terminal)`.
+- **El rechazo es correcto:** procesarlo habría cobrado la cuota dos veces.
+- **Defecto de proceso, sin verificar en el código.** El pago con aportes (y probablemente la precancelación) no
+  avisa de que hay un `CBCR` aprobado sin procesar contra el mismo préstamo. Es de crd, que hoy lleva omen-saa-1.
+  Avisarles requiere autorización del usuario.
+- **Por qué costaba verlo.** El usuario veía al partícipe con un préstamo «vigente», pero era **otro**: el 8889, del
+  17-11. El cobro apunta al préstamo de la línea (`CRD.DCBC.PRSTCDGO`), no al vigente del partícipe.
+- **De paso:** `PRSTSLTT = 335.66` en el 3576 ya cancelado. El saldo total no se recalcula al cancelar, o el campo
+  significa otra cosa. Sin investigar.
