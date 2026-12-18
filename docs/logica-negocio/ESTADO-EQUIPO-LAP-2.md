@@ -22,7 +22,24 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
 
 ### §1 — Estado de cuenta con el detalle de pagos (pedido del líder, 2026-12-18)
 - Diseño y contrato: `docs/logica-negocio/cxp/API-ESTADO-CUENTA-DETALLE-PAGOS.md` (espejo en `saaFE/docs/cxp/`).
-- Estado: diseño escrito; BE y FE por despachar.
+- **Código en `main`, solo compilado y probado sin base:**
+  - saaBE `688a08cf`. `mvn -q compile` OK; pruebas 56/0; las 4 plantillas compiladas y con fill verificado
+    (4 OK). El PDF de ejemplo se revisó a ojo.
+  - saaFE `6c5b785`. `ng build --configuration development` OK.
+- **Ejemplos con datos ficticios:** `C:\ears\Asoprep\estado-cuenta-detalle-pagos\ejemplos\` (cxc y cxp, con y sin
+  titular, PDF y xlsx).
+- **Sin verificar:** las JPQL nuevas (`left join a.anticipoOrigen`, la consulta de anticipos disponibles) no se
+  corrieron contra Oracle. Las valida el líder con las pruebas del §6 del diseño.
+- **Desvíos del BE, aceptados por el árbitro:**
+  - la cabecera de titular del PDF va en `pageHeader` (sin titular no ocupa espacio, y con titular se repite en
+    cada página);
+  - en el XLS cambian dos encabezados («Valor de nota o anticipo» y «Sin aplicar o saldo a favor») y el ancho pasa
+    de 2190 a 2440.
+- **Caso límite:** un titular sin facturas en el rango pero con anticipos da 404, porque el saldo a favor se agrega
+  después de `filas()`. Con `CON_SALDO` y saldo 0 pasa lo mismo.
+- **EAR:** pendiente. `main` de los dos repositorios es prod-1217c más solo este frente (lo de lap1 desde entonces
+  son docs y SQL). La base del EAR (prod-1217c) está en la OMEN, `F:\ears\asoprep\prod-1217c`, y no en esta
+  máquina.
 
 ## Hallazgos
 
