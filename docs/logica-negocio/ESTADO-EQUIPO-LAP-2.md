@@ -37,9 +37,10 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
     de 2190 a 2440.
 - **Caso límite:** un titular sin facturas en el rango pero con anticipos da 404, porque el saldo a favor se agrega
   después de `filas()`. Con `CON_SALDO` y saldo 0 pasa lo mismo.
-- **EAR:** pendiente. `main` de los dos repositorios es prod-1217c más solo este frente (lo de lap1 desde entonces
-  son docs y SQL). La base del EAR (prod-1217c) está en la OMEN, `F:\ears\asoprep\prod-1217c`, y no en esta
-  máquina.
+- **EAR:** prod-1218, armado el 2026-12-18 desde `main` con el formato de `C:\ears\Asoprep\produccion`.
+  - Archivo: `C:\ears\Asoprep\prod-1218\SaaEAR.ear`, SHA-256 `AA4BF1CE…AB9E5D9A`.
+  - Nota: `DESPLIEGUE-EAR-PROD-1218-LAPTOP2.md`.
+  - Es prod-1217c más este frente, así que lo reemplaza. Lo despliega el líder.
 
 ## Hallazgos
 
