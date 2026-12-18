@@ -7,6 +7,13 @@
 
 ## 0. Alcance, máquina y modo de trabajo
 
+> ## ⚠️ VIGENTE DESDE EL 2026-12-18 — ver §14
+>
+> **Alcance: `cxp` · `cxc` · `pagos` · `tsr` · `rhh` · `sri` · `cnt` · `crd`. Sin NO TOCAR** (decisión
+> del usuario: los dos equipos tocan lo que pidan sus requerimientos). `omen-saa-1` y `omen-saa-2`
+> están activos en los mismos ocho módulos: la salvaguarda del §0.1 aplica a todo archivo.
+> El recuadro de abajo es histórico.
+
 > ## ⚠️ EL ALCANCE CAMBIÓ EL 2026-09-03 — y es casi el inverso del anterior
 >
 > **Alcance vigente: `crd` · `cnt` · `tsr`.** ⛔ **NO TOCAR: `cxc` · `cxp` · `rhh`.**
@@ -788,3 +795,85 @@ Y tres veces un ejecutor levantó algo que yo había dado por resuelto —el mat
 comprobante, el pliegue del CCC, el rastro de cuotas— y **las tres veces tenía razón en levantarlo**,
 aunque la solución final fuera otra. Que paren y pregunten en vez de resolver por su cuenta es lo que
 hizo que ninguno de los tres llegara a la base.
+
+---
+
+## 14. Reinicio del 2026-12-18 — tres meses después
+
+### 14.1 Estado del árbol al reiniciar
+
+- El checkout de `saaBE` estaba en la rama local `reproceso/c27b-1125d` (2026-11-25, sin upstream,
+  644 detrás de `origin/main`); sus 14 commits eran copias «solo src» de commits ya en `main`. Con
+  orden del usuario se pasó a `main` con `git switch` y `pull --ff-only` (`412b438b`); `saaFE`
+  igual (`a9d25ef`). La rama local quedó sin borrar.
+- 35 worktrees de `cuadre/*` en `C:\work\saaBE\wt\` y 10 en `saaFE\wt\`, todos limpios. Sin fusionar:
+  `c27b-resumen-intereses` (WIP del 11-11) y `c19-balances-oficiales`. No son de este equipo.
+- **Esta máquina sigue sin Maven** (§1.1). `ng` sí.
+
+**Lección:** el estado de este documento tenía tres meses y el checkout también. Leer el código del
+árbol de trabajo habría dado un inventario falso; se midió todo contra `origin/main` con
+`git show`/`git grep` antes de actualizar.
+
+### 14.2 Alcance
+
+Ver el recuadro del §0. Desde el 11-15, `omen1` y `omen2` commitearon en los ocho módulos hasta el
+12-17. Eso no es una veda: es la razón por la que la salvaguarda del §0.1 se exige en cada prompt.
+
+### 14.3 Inventario verificado contra `main` (2026-12-18)
+
+**Cerrados desde septiembre** (este documento los daba por abiertos): edición/baja/anulación de caja
+chica (BE+FE); pago `POR_APROBAR` anulable desde la bandeja (sin probar que caja chica aparezca ahí);
+código de planillas IESS; devolución de anticipos; cierre de apertura, **opción A** (§10.4 obsoleto);
+provisión de vacaciones (`omen2`); D2b (`cf0a6a8c`); ATS de agosto pasado por el validador oficial.
+
+**Siguen abiertos:**
+
+| Qué | Dónde | Necesita |
+|---|---|---|
+| Anular pago de pensión: `POST /pgpc/anular/{id}` no existe; `CRD.PGCE` sin DDL | crd | decisión de quién |
+| Reposición de caja chica suma al saldo antes del pago (§11.4) | `CajaChicaServiceImpl.calcularSaldo:421-440` | elección §7.2 |
+| Décimos: `LQBSVLMN` nunca se llena; filtro por modalidad actual (§13.2) | `BeneficioSocialServiceImpl:329-333,146,211` | decisión |
+| D2c: un `DEVUELTA` del SRI quema el secuencial | `LiquidacionCompraServiceImpl` ~409/523 | decisión |
+| Seguro de tiempo parcial 4,41 % sin provisión (§12.3) | rhh | decisión contable |
+| Chequera: el payload de edición omite `rubroEstadoChequeraP/H`, `merge` plano | `solicitud-chequera.component.ts:195-198,230-233` | corrección |
+| `RHH.NVNM` sin columna de días (10b) | rhh | el usuario dice qué campo |
+| Pantalla de aportes/retenciones del FE es un esqueleto | `rrh/forms/procesos/aportes-retenciones/` | — |
+| `lap1-08` (rhh) con columnas de rubro mal; el «460» corregido no existe en `main` | `crd/CUADRE-G-NOVIEMBRE-2026.md:33` | revisar |
+
+Sin constancia de ejecución: `lap1-04`, `06`, `08`, `09`, `10`, `11`, `12` (rhh/tsr). Aviso de
+`omen2` nunca entregado a este equipo: `FCTC.SUBCERO` cambió de significado — bomberos/basura pasó a
+`SUBNOOBJ` (OMEN-2 §47).
+
+### 14.4 Frente: volver a subir el XML de un documento CXP en ERROR — 2026-12-18
+
+**Síntoma.** En Gestión de Documentos, el documento 1905 quedó en estado 4 ERROR («El XML descargado
+del SRI no coincide con el TXT») y la fila no ofrece ninguna acción: no hay forma de volver a
+subirle el XML.
+
+**Causa.** Sólo de la pantalla. `gestion-documentos.component.html:333` muestra «Subir XML» para los
+estados 1 y 6; el 4 sólo dibuja la etiqueta (`:368-370`). El backend **no** bloquea: `POST
+/carga-documentos/cargarXml/{id}` → `cargarXmlDocumento` (`ProcesoCargaDocumentosServiceImpl:433`)
+sólo rechaza el estado 8; si el XML no coincide responde **422** con `{valido:false, errores:[{campo,
+esperado, enXml}]}` sin cambiar el estado, y si coincide deja el documento en 2 XML_CARGADO.
+
+**Por qué es seguro abrir el estado 4.** Las tres formas de llegar a ERROR no dejan registro destino:
+la descarga del SRI que no coincide (`DescargaXmlDocumentoServiceImpl:152`), el proveedor no
+encontrado (`ProcesoCargaDocumentosServiceImpl:683`, antes de grabar) y la excepción al registrar
+(`MarcadoErrorDocumentoServiceImpl`, en transacción aparte mientras la del registro se revierte).
+Igual se exige `idDocumentoBD` nulo como guarda.
+
+**Decisión (usuario, 2026-12-18): las dos cosas.**
+1. **Este caso:** `cxp/sql/lap1-11-devolver-a-leido-documento-cxp-en-error.sql` lo pasa a 1 LEIDO,
+   conservando la observación detrás de una marca. Lo corre el usuario.
+2. **Permanente, sólo frontend:** «Subir XML» también en estado 4 cuando `idDocumentoBD` es nulo. Sin
+   cambio de backend ni de contrato.
+
+**Advertencias que van con el arreglo:**
+- Si el XML sigue sin coincidir con el TXT, el diálogo de errores existente muestra qué campo; el
+  documento se queda donde estaba. Eso no es una falla: la fila del TXT y el comprobante no son el
+  mismo, y la salida es «No aceptada» desde la Bandeja Electrónica (ya admite el estado 4).
+- **Hallazgo, sin corregir:** `cargarXmlDocumento` no limpia `DCXPOBSR` al aceptar el XML, así que un
+  documento que sale de ERROR pasa a XML_CARGADO **arrastrando la observación del error**. Es
+  backend, en un archivo que `omen1` y `omen2` tocaron en diciembre; queda como decidible.
+- Ojo con el documento 1879 de la misma captura: nota de crédito con subtotal 200 000,25, IVA
+  30 000,04 y total 0,00. Sin revisar.
