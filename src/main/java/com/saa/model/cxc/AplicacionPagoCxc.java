@@ -30,7 +30,7 @@ import jakarta.persistence.Table;
  * Tabla: CBR.APLC
  *
  * Tipos de documento que paga (TIPODOCPAGO), ver {@link com.saa.rubros.TipoDocPagoAplicacion}:
- *   1 = Cobro directo (efectivo / transferencia / cheque / tarjeta)
+ *   1 = Cobro directo (efectivo / transferencia / cheque / débito automático)
  *   2 = Nota de Crédito emitida al cliente  (FK → CBR.NTCR)
  *   3 = Retención recibida del cliente      (FK → PGS.RTCM v1 / PGS.RCV2 v2)  ← cruce de módulo
  *   4 = Anticipo del cliente                (cruce por valor contra el saldo de
@@ -43,7 +43,7 @@ import jakarta.persistence.Table;
  *   1 = Efectivo
  *   2 = Transferencia
  *   3 = Cheque
- *   4 = Tarjeta
+ *   4 = Débito automático
  *
  * Estados (ESTADO):
  *   1 = Activo
@@ -176,7 +176,7 @@ public class AplicacionPagoCxc implements Serializable {
 
     /**
      * Forma de pago del cobro directo.
-     * 1=Efectivo, 2=Transferencia, 3=Cheque, 4=Tarjeta
+     * 1=Efectivo, 2=Transferencia, 3=Cheque, 4=Débito automático
      */
     @Basic
     @Column(name = "APLCFPAG")

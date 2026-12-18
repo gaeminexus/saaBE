@@ -68,6 +68,32 @@ public class DocumentosTerceroPruebas {
         }
     }
 
+    private static Filtro filtroTitular(String desde, String hasta) throws Exception {
+        return DocumentosTerceroCalculo.filtro(1L, desde, hasta, 77L, null, null, null, null, HOY);
+    }
+
+    private static int errorTitular(String desde, String hasta) {
+        try {
+            filtroTitular(desde, hasta);
+            return 0;
+        } catch (DocumentosTerceroCalculo.ReporteError e) {
+            return e.estadoHttp;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private static DocumentosTerceroCalculo.AnticipoDisponible anticipo(String numero, double valor, double saldo) {
+        DocumentosTerceroCalculo.AnticipoDisponible a = new DocumentosTerceroCalculo.AnticipoDisponible();
+        a.numero = numero;
+        a.fecha = LocalDate.of(2026, 6, 1);
+        a.valor = valor;
+        a.saldo = saldo;
+        a.idTercero = 1L;
+        a.tercero = "TERCERO UNO";
+        return a;
+    }
+
     public static void main(String[] args) throws Exception {
         // Saldo: total - activas hasta el corte.
         Movimiento ret = mov("A", 3, 17, 1, 1);
@@ -147,6 +173,63 @@ public class DocumentosTerceroPruebas {
         verifica("un anio si, mas no", error(1L, "2024-01-01", "2024-12-31", null, null) == 0 && error(1L, "2025-01-01", "2026-01-02", null, null) == 400);
         verifica("estado y formato", error(1L, "2026-01-01", "2026-02-01", "X", null) == 400 && error(1L, "2026-01-01", "2026-02-01", null, "CSV") == 400);
         verifica("bloques de 900", DocumentosTerceroCalculo.bloques(java.util.Collections.nCopies(1801, 1L)).size() == 3);
+
+        // Rango sin tope con titular (B1)
+        verifica("500 dias con titular se acepta", filtroTitular("2025-01-01", "2026-05-15").desde.equals(LocalDate.of(2025, 1, 1)));
+        verifica("los mismos 500 dias sin titular dan 400", error(1L, "2025-01-01", "2026-05-15", null, null) == 400);
+        Filtro sinDesde = filtroTitular(null, null);
+        verifica("con titular y sin desde arranca en 1900-01-01 y no es pedido", sinDesde.desde.equals(LocalDate.of(1900, 1, 1)) && !sinDesde.desdePedido);
+        verifica("con titular y sin hasta es hoy", sinDesde.hasta.equals(HOY) && sinDesde.emisionHasta().equals(HOY));
+        verifica("con desde pedido, desdePedido es true", filtroTitular("2026-01-01", null).desdePedido);
+        verifica("con titular sigue exigiendo desde <= hasta", errorTitular("2026-03-01", "2026-02-01") == 400);
+        verifica("con titular una fecha mal escrita da 400", errorTitular("01/01/2026", null) == 400);
+        verifica("P_RANGO sin desde", "Todos los documentos emitidos hasta el 30/06/2026".equals(DocumentosTerceroCalculo.rango(sinDesde)));
+        verifica("P_RANGO con fechas", "Emisión del 01/01/2026 al 30/06/2026".equals(DocumentosTerceroCalculo.rango(filtro(null, null))));
+        verifica("nombre de archivo: inicio o la fecha", "inicio".equals(sinDesde.desdeArchivo()) && "2026-01-01".equals(filtro(null, null).desdeArchivo()));
+
+        // Forma «Sin registrar» (B3): solo el pago directo sin forma
+        verifica("pago directo sin forma: Sin registrar", "Sin registrar".equals(DocumentosTerceroCalculo.formaMovimiento(1, null)));
+        verifica("retencion sin forma: vacia", DocumentosTerceroCalculo.formaMovimiento(3, null) == null
+                && DocumentosTerceroCalculo.formaMovimiento(2, null) == null && DocumentosTerceroCalculo.formaMovimiento(4, null) == null
+                && DocumentosTerceroCalculo.formaMovimiento(6, null) == null);
+        verifica("pago directo con forma conserva su nombre", "Transferencia".equals(DocumentosTerceroCalculo.formaMovimiento(1, 2L))
+                && "Débito automático".equals(DocumentosTerceroCalculo.formaMovimiento(1, 4L)));
+        verifica("nombreForma(null) sigue vacio", DocumentosTerceroCalculo.nombreForma(null) == null);
+
+        // Una factura con dos pagos y una retencion: tres movimientos en orden de fecha y saldo correcto (B9)
+        Movimiento retencion = mov("C", 3, 20, 3, 1);
+        retencion.detalleRenta = 20;
+        Movimiento pagoTarde = mov("C", 1, 300, 5, 1);
+        pagoTarde.observacion = "fecha real 14/05";
+        r = armar(filtro(null, null), doc("C", 1000, 2L), pagoTarde, retencion, mov("C", 1, 400, 4, 1));
+        verifica("tres movimientos en orden de fecha", r.size() == 3 && "Retención".equals(r.get(0).getMovTipo())
+                && "04/".equals(r.get(1).getMovFecha().substring(3, 6)) && "05/".equals(r.get(2).getMovFecha().substring(3, 6)));
+        verifica("saldo de la factura con dos pagos y una retencion", r.get(0).getSaldo() == 280.0 && r.get(0).getPagado() == 700.0 && r.get(0).getRetRenta() == 20.0);
+        verifica("la observacion viaja con su movimiento", "fecha real 14/05".equals(r.get(2).getMovObservacion() ) && r.get(1).getMovObservacion() == null);
+
+        // Texto del anticipo (B2)
+        verifica("anticipo por an", "Anticipo A-1 (05/02/2026)".equals(DocumentosTerceroCalculo.textoAnticipo("A-1", LocalDate.of(2026, 2, 5), null, null)));
+        verifica("anticipo por ao cuando an no trae numero", "Anticipo O-9 (07/03/2026)".equals(DocumentosTerceroCalculo.textoAnticipo(null, null, "O-9", LocalDate.of(2026, 3, 7))));
+        verifica("an gana sobre ao", "Anticipo A-1".equals(DocumentosTerceroCalculo.textoAnticipo("A-1", null, "O-9", LocalDate.of(2026, 3, 7))));
+        verifica("sin fecha no hay parentesis ni espacio de mas", "Anticipo O-9".equals(DocumentosTerceroCalculo.textoAnticipo(null, null, "O-9", null)));
+        verifica("sin ningun numero no hay texto", DocumentosTerceroCalculo.textoAnticipo(null, LocalDate.of(2026, 3, 7), null, LocalDate.of(2026, 3, 7)) == null);
+
+        // Saldo a favor (B6)
+        List<FilaDocumentoTercero> conAnexo = DocumentosTerceroCalculo.armar(filtroTitular(null, null), Arrays.asList(doc("B", 40, 1L)),
+                new ArrayList<Movimiento>(), new ArrayList<Tramite>(), Arrays.asList(n));
+        List<DocumentosTerceroCalculo.AnticipoDisponible> anticipos = new ArrayList<>();
+        anticipos.add(anticipo("ANT-2", 200, 150.5));
+        anticipos.add(anticipo("ANT-0", 50, 0.01));
+        List<FilaDocumentoTercero> conFavor = DocumentosTerceroCalculo.conSaldoAFavor(conAnexo, anticipos);
+        FilaDocumentoTercero fav = conFavor.get(conFavor.size() - 1);
+        verifica("el saldo a favor sale despues del anexo y solo con saldo sobre la tolerancia", conFavor.size() == conAnexo.size() + 1
+                && fav.getSeccion() == FilaDocumentoTercero.SALDO_A_FAVOR && "ANT-2".equals(fav.getNumero()) && conFavor.get(conFavor.size() - 2).getSeccion() == 2);
+        verifica("la fila de saldo a favor no aporta a ningun total", fav.getTotal() == null && fav.getSaldo() == null && fav.getPagado() == null
+                && fav.getIva() == null && fav.getAnticipo() == null && fav.getMovValor() == 200.0 && fav.getSinAplicar() == 150.5);
+        verifica("el saldo del encabezado no cuenta el anticipo", DocumentosTerceroCalculo.saldoDocumentos(conFavor) == 40.0);
+        verifica("sin anticipos la lista queda igual", DocumentosTerceroCalculo.conSaldoAFavor(conAnexo, new ArrayList<DocumentosTerceroCalculo.AnticipoDisponible>()).size() == conAnexo.size());
+        verifica("texto del saldo del encabezado", "Saldo por cobrar: 40,00".equals(DocumentosTerceroCalculo.textoSaldo("Saldo por cobrar", conFavor))
+                && "Saldo por pagar: 1.234,56".equals(DocumentosTerceroCalculo.textoSaldo("Saldo por pagar", armar(filtro(null, null), doc("D", 1234.56, 1L)))));
 
         System.out.println(pruebas + " verificaciones, " + fallos + " fallos");
         if (fallos > 0) {

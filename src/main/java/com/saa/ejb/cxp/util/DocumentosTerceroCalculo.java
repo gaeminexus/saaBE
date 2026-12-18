@@ -34,6 +34,9 @@ public final class DocumentosTerceroCalculo {
     /** Oracle admite hasta 1000 valores en un IN. */
     public static final int BLOQUE_IDS = 900;
 
+    /** Texto de la forma de un pago directo que no la tiene registrada. */
+    public static final String FORMA_SIN_REGISTRAR = "Sin registrar";
+
     private static final DateTimeFormatter DMA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private DocumentosTerceroCalculo() {
@@ -55,6 +58,8 @@ public final class DocumentosTerceroCalculo {
         public Long idEmpresa;
         public Long idTitular;
         public LocalDate desde;
+        /** false cuando el usuario no pidio 'desde' (solo se permite con titular): el reporte arranca en el primer documento. */
+        public boolean desdePedido = true;
         public LocalDate hasta;
         public LocalDate corte;
         public boolean cortePedido;
@@ -70,6 +75,22 @@ public final class DocumentosTerceroCalculo {
         public LocalDate emisionHasta() {
             return corte.isBefore(hasta) && cortePedido ? corte : hasta;
         }
+
+        /** Para el nombre del archivo: la fecha 'desde', o "inicio" cuando no se pidio. */
+        public String desdeArchivo() {
+            return desdePedido ? String.valueOf(desde) : "inicio";
+        }
+    }
+
+    /** Primer dia que se usa como 'desde' cuando, con titular, no se pide fecha de inicio. */
+    static final LocalDate INICIO = LocalDate.of(1900, 1, 1);
+
+    /** Texto del rango de emision para el titulo del reporte (P_RANGO). */
+    public static String rango(Filtro f) {
+        if (!f.desdePedido) {
+            return "Todos los documentos emitidos hasta el " + texto(f.hasta);
+        }
+        return "Emisión del " + texto(f.desde) + " al " + texto(f.hasta);
     }
 
     public static Filtro filtro(Long idEmpresa, String desde, String hasta, Long idTitular, String estado, String corte, String formato,
@@ -81,12 +102,17 @@ public final class DocumentosTerceroCalculo {
         f.idEmpresa = idEmpresa;
         f.idTitular = idTitular;
         f.idUsuario = idUsuario;
-        f.desde = fecha("desde", desde, true);
-        f.hasta = fecha("hasta", hasta, true);
+        // Con titular las dos fechas son opcionales y no hay tope de dias; sin titular, obligatorias y con tope.
+        boolean conTitular = idTitular != null;
+        LocalDate d = fecha("desde", desde, !conTitular);
+        LocalDate h = fecha("hasta", hasta, !conTitular);
+        f.desdePedido = d != null;
+        f.desde = d != null ? d : INICIO;
+        f.hasta = h != null ? h : hoy;
         if (f.desde.isAfter(f.hasta)) {
             throw new ReporteError(400, "La fecha 'desde' no puede ser posterior a 'hasta'.");
         }
-        if (java.time.temporal.ChronoUnit.DAYS.between(f.desde, f.hasta) >= MAX_DIAS) {
+        if (!conTitular && java.time.temporal.ChronoUnit.DAYS.between(f.desde, f.hasta) >= MAX_DIAS) {
             throw new ReporteError(400, "El rango no puede pasar de un año. Divida la consulta.");
         }
         LocalDate pedido = fecha("corte", corte, false);
@@ -146,6 +172,8 @@ public final class DocumentosTerceroCalculo {
         public String forma;
         public String referencia;
         public String asiento;
+        /** Observacion de la aplicacion (APLCOBSR / APLPOBSR); solo sale en el Excel y en /consultaDocumentos. */
+        public String observacion;
         /** Solo retenciones: valores retenidos por impuesto segun el detalle del comprobante. */
         public double detalleRenta;
         public double detalleIva;
@@ -227,6 +255,7 @@ public final class DocumentosTerceroCalculo {
                 f.setMovForma(m.forma);
                 f.setMovReferencia(m.referencia);
                 f.setMovAsiento(m.asiento);
+                f.setMovObservacion(m.observacion);
                 delDocumento.add(f);
             }
             for (Tramite t : enTramite.getOrDefault(d.clave, Collections.<Tramite>emptyList())) {
@@ -282,14 +311,77 @@ public final class DocumentosTerceroCalculo {
             }
         }
 
-        // Orden estable: tercero, seccion (documentos y despues anexo), fecha y numero. Las filas de un documento quedan juntas y en su orden.
+        ordenar(filas);
+        return filas;
+    }
+
+    /** Suma del saldo de los documentos (seccion 1) de las filas: lo mismo que suma la columna Saldo del PDF. */
+    public static double saldoDocumentos(List<FilaDocumentoTercero> filas) {
+        double s = 0;
+        for (FilaDocumentoTercero f : filas) {
+            if (f.getSeccion() != null && f.getSeccion() == FilaDocumentoTercero.DOCUMENTO && f.getSaldo() != null) {
+                s += f.getSaldo();
+            }
+        }
+        return CarteraCalculo.redondear(s);
+    }
+
+    /** "Saldo por cobrar: 1.234,56" (miles con punto, decimales con coma). */
+    public static String textoSaldo(String etiqueta, List<FilaDocumentoTercero> filas) {
+        java.text.DecimalFormatSymbols simbolos = new java.text.DecimalFormatSymbols();
+        simbolos.setGroupingSeparator('.');
+        simbolos.setDecimalSeparator(',');
+        return etiqueta + ": " + new java.text.DecimalFormat("#,##0.00", simbolos).format(saldoDocumentos(filas));
+    }
+
+    /** Anticipo disponible de un titular (saldo a favor). */
+    public static final class AnticipoDisponible {
+        public String numero;
+        public LocalDate fecha;
+        public double valor;
+        public double saldo;
+        public Long idTercero;
+        public String identificacion;
+        public String tercero;
+    }
+
+    /**
+     * Agrega al final de las filas del archivo la seccion «Saldo a favor»: una fila por anticipo con saldo mayor a la tolerancia. Los importes que
+     * entran en los totales del PDF (total, saldo, pagado...) van en null, asi que no suma ni resta nada.
+     */
+    public static List<FilaDocumentoTercero> conSaldoAFavor(List<FilaDocumentoTercero> filas, List<AnticipoDisponible> anticipos) {
+        List<FilaDocumentoTercero> r = new ArrayList<>(filas);
+        for (AnticipoDisponible a : anticipos) {
+            if (a.saldo <= CarteraCalculo.TOLERANCIA) {
+                continue;
+            }
+            FilaDocumentoTercero f = new FilaDocumentoTercero();
+            f.setSeccion(FilaDocumentoTercero.SALDO_A_FAVOR);
+            f.setIdTercero(a.idTercero);
+            f.setIdentificacion(a.identificacion);
+            f.setTercero(a.tercero);
+            f.setClaveDocumento("AN:" + a.numero);
+            f.setTipo("Anticipo");
+            f.setNumero(a.numero);
+            f.setFecha(texto(a.fecha));
+            f.setPrimera(Boolean.TRUE);
+            f.setMarca("");
+            f.setMovValor(CarteraCalculo.redondear(a.valor));
+            f.setSinAplicar(CarteraCalculo.redondear(a.saldo));
+            r.add(f);
+        }
+        ordenar(r);
+        return r;
+    }
+
+    /** Orden estable: tercero, seccion (documentos, anexo y saldo a favor), fecha y numero. Las filas de un documento quedan juntas y en su orden. */
+    public static void ordenar(List<FilaDocumentoTercero> filas) {
         filas.sort(Comparator.comparing((FilaDocumentoTercero f) -> f.getTercero() == null ? "" : f.getTercero(), String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(f -> f.getIdTercero() == null ? 0L : f.getIdTercero())
                 .thenComparing(FilaDocumentoTercero::getSeccion)
                 .thenComparing(f -> orden(f.getFecha()))
                 .thenComparing(f -> f.getNumero() == null ? "" : f.getNumero())
                 .thenComparing(f -> f.getClaveDocumento()));
-        return filas;
     }
 
     private static FilaDocumentoTercero base(Documento d) {
@@ -347,6 +439,29 @@ public final class DocumentosTerceroCalculo {
             case 4: return "Débito automático";
             default: return "Forma " + forma;
         }
+    }
+
+    /** Texto de la forma de un movimiento: un pago directo sin forma registrada sale como "Sin registrar"; los demas tipos no tienen forma. */
+    public static String formaMovimiento(int tipoDocPago, Long forma) {
+        if (forma == null && tipoDocPago == TipoDocPagoAplicacion.COBRO_DIRECTO) {
+            return FORMA_SIN_REGISTRAR;
+        }
+        return nombreForma(forma);
+    }
+
+    /** "Anticipo NUMERO (dd/MM/yyyy)": el anticipo de la aplicacion (an) y, si ese no trae numero, el anticipo de origen (ao); null si ninguno. */
+    public static String textoAnticipo(String numeroAn, LocalDate fechaAn, String numeroAo, LocalDate fechaAo) {
+        if (numeroAn != null) {
+            return anticipo(numeroAn, fechaAn);
+        }
+        if (numeroAo != null) {
+            return anticipo(numeroAo, fechaAo);
+        }
+        return null;
+    }
+
+    private static String anticipo(String numero, LocalDate fecha) {
+        return "Anticipo " + numero + (fecha == null ? "" : " (" + texto(fecha) + ")");
     }
 
     /** "numero (dd/MM/yyyy)" mas la marca si el asiento esta anulado o reversado; null sin asiento. */

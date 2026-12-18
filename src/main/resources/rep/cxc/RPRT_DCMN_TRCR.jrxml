@@ -6,6 +6,10 @@
 	<parameter name="P_SALDOS_AL" class="java.lang.String"/>
 	<parameter name="P_USUARIO" class="java.lang.String"/>
 	<parameter name="P_FECHA_GENERACION" class="java.lang.String"/>
+		<parameter name="P_TITULAR" class="java.lang.String"/>
+		<parameter name="P_IDENTIFICACION" class="java.lang.String"/>
+		<parameter name="P_ROL" class="java.lang.String"/>
+		<parameter name="P_SALDO" class="java.lang.String"/>
 	<field name="identificacion" class="java.lang.String"/>
 	<field name="tercero" class="java.lang.String"/>
 	<field name="claveDocumento" class="java.lang.String"/>
@@ -53,6 +57,7 @@
 	<variable name="saldo_T" class="java.lang.Double" resetType="Group" resetGroup="TERCERO" calculation="Sum"><expression><![CDATA[$F{saldo}]]></expression></variable>
 	<variable name="saldo_G" class="java.lang.Double" resetType="Report" calculation="Sum"><expression><![CDATA[$F{saldo}]]></expression></variable>
 	<variable name="descuadres" class="java.lang.Integer" calculation="Sum"><expression><![CDATA[$F{descuadre}]]></expression></variable>
+	<variable name="favor_S" class="java.lang.Double" resetType="Group" resetGroup="SECCION" calculation="Sum"><expression><![CDATA[$F{seccion}.intValue() == 3 ? $F{sinAplicar} : null]]></expression></variable>
 	<group name="TERCERO" minHeightToStartNewPage="60" reprintHeaderOnEachPage="true">
 		<expression><![CDATA[$F{idTercero}]]></expression>
 		<groupHeader>
@@ -80,10 +85,17 @@
 		<expression><![CDATA[$F{idTercero} + "/" + $F{seccion}]]></expression>
 		<groupHeader>
 			<band height="13">
-				<printWhenExpression><![CDATA[$F{seccion}.intValue() == 2]]></printWhenExpression>
-				<element kind="staticText" uuid="e87baf24-9a6d-417c-83c2-add7a796bc2b" x="0" y="2" width="802" height="11" fontSize="7.0" italic="true"><text><![CDATA[Anexo: notas de crédito y de débito sin aplicar (informativo, no suma al saldo)]]></text></element>
+				<printWhenExpression><![CDATA[$F{seccion}.intValue() >= 2]]></printWhenExpression>
+				<element kind="textField" uuid="e87baf24-9a6d-417c-83c2-add7a796bc2b" x="0" y="2" width="802" height="11" fontSize="7.0" italic="true"><expression><![CDATA[$F{seccion}.intValue() == 3 ? "Saldo a favor — anticipos disponibles (informativo, no resta del saldo)" : "Anexo: notas de crédito y de débito sin aplicar (informativo, no suma al saldo)"]]></expression></element>
 			</band>
 		</groupHeader>
+		<groupFooter>
+			<band height="15">
+				<printWhenExpression><![CDATA[$F{seccion}.intValue() == 3]]></printWhenExpression>
+				<element kind="textField" uuid="3c2d6c16-1fc2-42db-9cda-b9b88ddbf975" x="0" y="2" width="240" height="11" fontSize="7.5" bold="true"><expression><![CDATA["Subtotal del saldo a favor"]]></expression></element>
+				<element kind="textField" uuid="46fd282e-aeb7-4839-98a3-23d3f590c502" x="244" y="2" width="150" height="11" blankWhenNull="true" fontSize="7.5" bold="true" pattern="#,##0.00"><expression><![CDATA[$V{favor_S}]]></expression></element>
+			</band>
+		</groupFooter>
 	</group>
 	<title height="56">
 		<element kind="textField" uuid="a8674a91-9985-4a12-81ce-1fc84090eb3a" x="0" y="0" width="802" height="18" blankWhenNull="true" fontSize="13.0" bold="true" hTextAlign="Center"><expression><![CDATA["DOCUMENTOS POR CLIENTE"]]></expression></element>
@@ -91,6 +103,11 @@
 		<element kind="textField" uuid="919abd84-87d8-42f2-9051-a5aeae5a7b0a" x="0" y="32" width="802" height="11" blankWhenNull="true" fontSize="8.0" hTextAlign="Center"><expression><![CDATA[$P{P_RANGO}]]></expression></element>
 		<element kind="textField" uuid="4281b526-f13c-460c-9c38-4c9d67f79aa8" x="0" y="43" width="802" height="11" blankWhenNull="true" fontSize="8.0" bold="true" hTextAlign="Center"><expression><![CDATA[$P{P_SALDOS_AL}]]></expression></element>
 	</title>
+	<pageHeader height="26">
+		<printWhenExpression><![CDATA[$P{P_TITULAR} != null]]></printWhenExpression>
+		<element kind="textField" uuid="778ea171-dab5-453c-827a-46570a3d0cd2" x="0" y="2" width="802" height="13" blankWhenNull="true" fontSize="9.5" bold="true" hTextAlign="Center"><expression><![CDATA[$P{P_TITULAR} + ($P{P_ROL} == null ? "" : " (" + $P{P_ROL} + ")") + ($P{P_IDENTIFICACION} == null || $P{P_IDENTIFICACION}.isEmpty() ? "" : "   ·   " + $P{P_IDENTIFICACION})]]></expression></element>
+		<element kind="textField" uuid="b714736d-d66c-4306-9b8e-87cca2d485fd" x="0" y="14" width="802" height="11" blankWhenNull="true" fontSize="8.5" bold="true" hTextAlign="Center"><expression><![CDATA[$P{P_SALDO}]]></expression></element>
+	</pageHeader>
 	<columnHeader height="25">
 			<element kind="staticText" fontSize="7.0" bold="true" vTextAlign="Bottom" uuid="437f79f8-ca30-4de8-9b63-eeea648fbc6e" x="0" y="2" width="52" height="20" ><text><![CDATA[Tipo]]></text></element>
 			<element kind="staticText" fontSize="7.0" bold="true" vTextAlign="Bottom" uuid="670a01f3-fa30-44a8-91c5-46ae39954f8d" x="52" y="2" width="82" height="20" ><text><![CDATA[Número]]></text></element>
@@ -134,12 +151,12 @@
 			<element kind="textField" uuid="dfb83821-445b-4189-a371-9868e974a320" x="600" y="0" width="202" height="10" blankWhenNull="true" fontSize="6.5" forecolor="#333333" textAdjust="StretchHeight"><expression><![CDATA[$F{movAsiento}]]></expression></element>
 		</band>
 		<band height="13">
-			<printWhenExpression><![CDATA[$F{seccion}.intValue() == 2]]></printWhenExpression>
+			<printWhenExpression><![CDATA[$F{seccion}.intValue() >= 2]]></printWhenExpression>
 			<element kind="textField" uuid="616dc346-f7a6-42bf-9c1a-9722b9473ba3" x="0" y="1" width="52" height="11" blankWhenNull="true" fontSize="7.0" textAdjust="StretchHeight"><expression><![CDATA[$F{tipo}]]></expression></element>
 			<element kind="textField" uuid="7386ab43-cedd-4735-ab5a-73c68088abf2" x="52" y="1" width="82" height="11" blankWhenNull="true" fontSize="7.0"><expression><![CDATA[$F{numero}]]></expression></element>
 			<element kind="textField" uuid="86fc9282-44ee-4920-9d3a-02fdfaac8606" x="134" y="1" width="46" height="11" blankWhenNull="true" fontSize="7.0"><expression><![CDATA[$F{fecha}]]></expression></element>
 			<element kind="textField" uuid="8320c57e-cc2e-4075-8da2-882d9dc7e573" x="180" y="1" width="54" height="11" blankWhenNull="true" fontSize="7.0" hTextAlign="Right" pattern="#,##0.00"><expression><![CDATA[$F{movValor}]]></expression></element>
-			<element kind="textField" uuid="64453e75-9066-4127-93c1-2146d9d16ec1" x="244" y="1" width="150" height="11" blankWhenNull="true" fontSize="7.0"><expression><![CDATA[$F{sinAplicar} == null ? null : "Sin aplicar: " + new java.text.DecimalFormat("#,##0.00").format($F{sinAplicar})]]></expression></element>
+			<element kind="textField" uuid="64453e75-9066-4127-93c1-2146d9d16ec1" x="244" y="1" width="150" height="11" blankWhenNull="true" fontSize="7.0"><expression><![CDATA[$F{sinAplicar} == null ? null : ($F{seccion}.intValue() == 3 ? "Saldo: " : "Sin aplicar: ") + new java.text.DecimalFormat("#,##0.00").format($F{sinAplicar})]]></expression></element>
 			<element kind="textField" uuid="84973739-66af-4f63-bff5-fd91c7846fe3" x="600" y="1" width="202" height="11" blankWhenNull="true" fontSize="7.0" textAdjust="StretchHeight"><expression><![CDATA[$F{asientoEmision}]]></expression></element>
 		</band>
 	</detail>

@@ -9,6 +9,8 @@ public class FilaDocumentoTercero {
     public static final int DOCUMENTO = 1;
     /** Anexo: nota de credito o de debito sin aplicar (informativa, no suma al saldo). */
     public static final int ANEXO = 2;
+    /** Saldo a favor: anticipo disponible del titular (informativo, no suma ni resta del saldo). Solo en el archivo, nunca en /consultaDocumentos. */
+    public static final int SALDO_A_FAVOR = 3;
 
     private Integer seccion;
     private Long idTercero;
@@ -36,6 +38,7 @@ public class FilaDocumentoTercero {
     private String movForma;
     private String movReferencia;
     private String movAsiento;
+    private String movObservacion;
     private Double sinAplicar;
     private Integer descuadre;
 
@@ -91,6 +94,8 @@ public class FilaDocumentoTercero {
     public void setMovReferencia(String v) { movReferencia = v; }
     public String getMovAsiento() { return movAsiento; }
     public void setMovAsiento(String v) { movAsiento = v; }
+    public String getMovObservacion() { return movObservacion; }
+    public void setMovObservacion(String v) { movObservacion = v; }
     public Double getSinAplicar() { return sinAplicar; }
     public void setSinAplicar(Double v) { sinAplicar = v; }
     public Integer getDescuadre() { return descuadre; }

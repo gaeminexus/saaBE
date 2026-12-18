@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.Map;
 
 import com.saa.ejb.cxp.service.dto.FilaDocumentoTercero;
+import com.saa.ejb.cxp.util.CarteraCalculo;
 import com.saa.ejb.cxp.util.DocumentosTerceroCalculo;
+import com.saa.ejb.cxp.util.DocumentosTerceroCalculo.AnticipoDisponible;
 import com.saa.ejb.cxp.util.DocumentosTerceroCalculo.Documento;
 import com.saa.ejb.cxp.util.DocumentosTerceroCalculo.Filtro;
 import com.saa.ejb.cxp.util.DocumentosTerceroCalculo.Movimiento;
@@ -21,6 +23,7 @@ import com.saa.ejb.sri.serviceImpl.CriterioVentaVigente;
 import com.saa.model.scp.Empresa;
 import com.saa.model.scp.Usuario;
 import com.saa.rubros.Estado;
+import com.saa.rubros.EstadoAnticipoCliente;
 import com.saa.rubros.EstadoAplicacionPago;
 
 import jakarta.ejb.EJB;
@@ -46,7 +49,34 @@ public class ReporteDocumentosCxcServiceImpl implements ReporteDocumentosCxcServ
 
     @Override
     public byte[] generar(Filtro filtro) throws Exception {
-        return exportar(filtro, filas(filtro));
+        List<FilaDocumentoTercero> filas = filas(filtro);
+        // Saldo a favor: solo en el archivo, con titular y sin corte (el saldo del anticipo es el de hoy y no se reconstruye a otra fecha).
+        if (filtro.idTitular != null && !filtro.cortePedido) {
+            filas = DocumentosTerceroCalculo.conSaldoAFavor(filas, saldoAFavor(filtro));
+        }
+        return exportar(filtro, filas);
+    }
+
+    /** Anticipos del cliente que todavia tienen saldo: una sola consulta por titular. */
+    private List<AnticipoDisponible> saldoAFavor(Filtro filtro) {
+        List<AnticipoDisponible> r = new ArrayList<>();
+        for (Object[] f : filas("select x.numeroDoc, x.fechaAnticipo, x.valor, x.saldo, t.codigo, t.identificacion, t.razonSocial, t.nombre "
+                + "from AnticipoCliente x join x.titular t where x.empresa.codigo = :empresa and t.codigo = :titular "
+                + "and x.estado in :estados and x.saldo > :tolerancia",
+                con("empresa", filtro.idEmpresa, "titular", filtro.idTitular,
+                        "estados", List.of(Long.valueOf(EstadoAnticipoCliente.INGRESADO), Long.valueOf(EstadoAnticipoCliente.CONFIRMADO)),
+                        "tolerancia", Double.valueOf(CarteraCalculo.TOLERANCIA)))) {
+            AnticipoDisponible a = new AnticipoDisponible();
+            a.numero = (String) f[0];
+            a.fecha = DocumentosTerceroCalculo.dia(f[1]);
+            a.valor = valor(f[2]);
+            a.saldo = valor(f[3]);
+            a.idTercero = (Long) f[4];
+            a.identificacion = (String) f[5];
+            a.tercero = nombre(f[6], f[7]);
+            r.add(a);
+        }
+        return r;
     }
 
     @Override
@@ -82,9 +112,11 @@ public class ReporteDocumentosCxcServiceImpl implements ReporteDocumentosCxcServ
         }
 
         List<Object[]> aplicaciones = porIds("select f.id, a.id, a.tipoDocPago, a.montoAplicado, a.fechaAplicacion, a.estado, a.formaPago, a.referencia, a.banco, "
-                + "s.numeroAlterno, s.numero, s.fechaAsiento, s.estado, nc.numero, sn.numeroAlterno, sn.numero, sn.fechaAsiento, sn.estado, nd.numero, r1.id, r1.numero, r2.id, r2.numero, an.numeroDoc "
+                + "s.numeroAlterno, s.numero, s.fechaAsiento, s.estado, nc.numero, sn.numeroAlterno, sn.numero, sn.fechaAsiento, sn.estado, nd.numero, r1.id, r1.numero, r2.id, r2.numero, an.numeroDoc, "
+                // Columnas agregadas al final (k+23..k+26) para no correr los indices anteriores.
+                + "an.fechaAnticipo, ao.numeroDoc, ao.fechaAnticipo, a.observacion "
                 + "from AplicacionPagoCxc a join a.factura f left join a.asiento s left join a.notaCredito nc left join nc.asiento sn "
-                + "left join a.notaDebito nd left join a.retencion r1 left join a.retencionV2 r2 left join a.anticipo an "
+                + "left join a.notaDebito nd left join a.retencion r1 left join a.retencionV2 r2 left join a.anticipo an left join a.anticipoOrigen ao "
                 + "where a.estado = :activo and a.fechaAplicacion <= :corte and f.id in :ids", ids,
                 con("activo", Long.valueOf(EstadoAplicacionPago.ACTIVO), "corte", filtro.corte));
 
@@ -171,8 +203,9 @@ public class ReporteDocumentosCxcServiceImpl implements ReporteDocumentosCxcServ
             m.monto = valor(f[k + 2]);
             m.fecha = DocumentosTerceroCalculo.dia(f[k + 3]);
             m.estado = (Long) f[k + 4];
-            m.forma = DocumentosTerceroCalculo.nombreForma((Long) f[k + 5]);
+            m.forma = DocumentosTerceroCalculo.formaMovimiento(m.tipoDocPago, (Long) f[k + 5]);
             m.asiento = asiento(f, k + 8);
+            m.observacion = (String) f[k + 26];
             String documentoCruzado = null;
             if (f[k + 12] != null) {
                 documentoCruzado = "NC " + f[k + 12];
@@ -186,8 +219,10 @@ public class ReporteDocumentosCxcServiceImpl implements ReporteDocumentosCxcServ
                 documentoCruzado = "Retención " + f[k + 21];
             } else if (f[k + 19] != null) {
                 documentoCruzado = "Retención " + f[k + 19];
-            } else if (f[k + 22] != null) {
-                documentoCruzado = "Anticipo " + f[k + 22];
+            } else if (f[k + 22] != null || f[k + 24] != null) {
+                // an (anticipo de la aplicacion) primero; si no trae numero, ao (anticipo de origen, el que llena el cruce estandar).
+                documentoCruzado = DocumentosTerceroCalculo.textoAnticipo((String) f[k + 22], DocumentosTerceroCalculo.dia(f[k + 23]),
+                        (String) f[k + 24], DocumentosTerceroCalculo.dia(f[k + 25]));
             }
             double[] detalle = f[k + 20] != null ? d2.get(f[k + 20]) : f[k + 18] != null ? d1.get(f[k + 18]) : null;
             if (detalle != null) {
@@ -205,8 +240,15 @@ public class ReporteDocumentosCxcServiceImpl implements ReporteDocumentosCxcServ
         Usuario usuario = filtro.idUsuario != null ? em.find(Usuario.class, filtro.idUsuario) : null;
         Map<String, Object> p = new HashMap<>();
         p.put("P_EMPRESA", empresa != null ? empresa.getNombre() : "");
-        p.put("P_RANGO", "Emisión del " + DocumentosTerceroCalculo.texto(filtro.desde) + " al " + DocumentosTerceroCalculo.texto(filtro.hasta));
+        p.put("P_RANGO", DocumentosTerceroCalculo.rango(filtro));
         p.put("P_SALDOS_AL", "Saldos al " + DocumentosTerceroCalculo.texto(filtro.corte));
+        // Cabecera de titular: solo cuando el reporte es de un titular; sin ella el reporte sale como antes.
+        if (filtro.idTitular != null && !filas.isEmpty()) {
+            p.put("P_TITULAR", filas.get(0).getTercero());
+            p.put("P_IDENTIFICACION", filas.get(0).getIdentificacion());
+            p.put("P_ROL", "Cliente");
+            p.put("P_SALDO", DocumentosTerceroCalculo.textoSaldo("Saldo por cobrar", filas));
+        }
         p.put("P_USUARIO", usuario != null ? usuario.getNombre() : "");
         p.put("P_FECHA_GENERACION", LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")));
         return reporteService.generarReporteDesdeColeccion(MODULO, filtro.esExcel() ? "RPRT_DCMN_TRCR_XLS" : "RPRT_DCMN_TRCR", p, filas,

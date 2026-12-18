@@ -85,7 +85,7 @@ public class AplicacionPagoCxpRest {
                     formato, idUsuario, java.time.LocalDate.now());
             byte[] archivo = reporteDocumentosService.generar(filtro);
             String tipo = filtro.esExcel() ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/pdf";
-            return Response.ok(archivo).type(tipo).header("Content-Disposition", "attachment; filename=\"Documentos_cxp_" + filtro.desde
+            return Response.ok(archivo).type(tipo).header("Content-Disposition", "attachment; filename=\"Documentos_cxp_" + filtro.desdeArchivo()
                     + "_" + filtro.hasta + (filtro.esExcel() ? ".xlsx" : ".pdf") + "\"").build();
         } catch (DocumentosTerceroCalculo.ReporteError e) {
             return Response.status(e.estadoHttp).entity(java.util.Collections.singletonMap("mensaje", e.getMessage()))
