@@ -28,6 +28,7 @@ mvn clean package          # -> target/SaaBE.war  (context root /SaaBE)
 > |---|---|---|
 > | 2026-08-31 | OMEN (equipo B de crd) | Maven **3.9.8** en `C:\Program Files\maven`, JDK **21.0.8** — `mvn -q compile` corre bien |
 > | 2026-08-31 | máquina del equipo A de crd | `mvn` no se reconoce; `C:\Program Files\maven` no existe |
+> | 2026-12-18 | laptop GN-LIDE01 (equipos lap-saa-1 / lap-saa-2) | Maven **3.9.8** instalado ese día en `C:\Program Files\maven` (PATH de máquina), JDK **21.0.8** — `mvn -q compile` OK y `correr-pruebas-documentostercero.sh` 29/0. Las sesiones abiertas antes de la instalación no ven `mvn` en el PATH: usar la ruta completa `"C:\Program Files\maven\bin\mvn.cmd"` o reabrir la sesión |
 
 **Donde haya Maven, `mvn -q compile` se corre antes de dar por entregado cualquier cambio de Java.**
 No hay suite de tests, así que la compilación es la única verificación automática que existe.
