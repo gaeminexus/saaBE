@@ -862,9 +862,22 @@ encontrado (`ProcesoCargaDocumentosServiceImpl:683`, antes de grabar) y la excep
 (`MarcadoErrorDocumentoServiceImpl`, en transacción aparte mientras la del registro se revierte).
 Igual se exige `idDocumentoBD` nulo como guarda.
 
+**La diferencia real del 1905, medida en la base:** `serieComprobante` esperado `001-100-000000546`
+(fila del TXT), en el XML `001-100-000000046`. **La clave de acceso dice 046** (dígitos 31-39 =
+secuencial): el XML del SRI es el correcto y el que está mal es `DCXPSRCM` de la fila del TXT.
+**Volver a subir el XML no lo habría arreglado** — la validación compara contra esa serie y fallaría
+con cualquier XML de esa clave. Primera versión del script (sólo pasar a LEIDO) reemplazada antes de
+correrse.
+
+> **Por qué costaba verlo:** el usuario lo describió como «cargaron mal un XML», y la pantalla lo
+> confirma en apariencia (estado ERROR, sin botón de subir). El dato que decía otra cosa estaba en la
+> observación, cortada a 40 caracteres en la grilla. **Pedir la fila completa antes de escribir el
+> arreglo**, que es lo que finalmente cambió el script.
+
 **Decisión (usuario, 2026-12-18): las dos cosas.**
-1. **Este caso:** `cxp/sql/lap1-11-devolver-a-leido-documento-cxp-en-error.sql` lo pasa a 1 LEIDO,
-   conservando la observación detrás de una marca. Lo corre el usuario.
+1. **Este caso:** `cxp/sql/lap1-11-devolver-a-leido-documento-cxp-en-error.sql` corrige la serie a 046
+   según la clave y lo pasa a 1 LEIDO, conservando la observación detrás de una marca; antes verifica
+   que la 046 del proveedor no exista ya en otra fila. Lo corre el usuario.
 2. **Permanente, sólo frontend:** «Subir XML» también en estado 4 cuando `idDocumentoBD` es nulo. Sin
    cambio de backend ni de contrato.
 
@@ -875,5 +888,9 @@ Igual se exige `idDocumentoBD` nulo como guarda.
 - **Hallazgo, sin corregir:** `cargarXmlDocumento` no limpia `DCXPOBSR` al aceptar el XML, así que un
   documento que sale de ERROR pasa a XML_CARGADO **arrastrando la observación del error**. Es
   backend, en un archivo que `omen1` y `omen2` tocaron en diciembre; queda como decidible.
+- **Límite del arreglo de pantalla:** cubre el XML equivocado y el proveedor no encontrado, **no** una
+  fila del TXT con un dato distinto al de la clave, como el 1905. Para eso haría falta, en backend,
+  que la validación trate la clave de acceso como autoridad (si la clave coincide, corregir la serie
+  desde el XML en vez de rechazar). Decidible; no se implementa sin orden.
 - Ojo con el documento 1879 de la misma captura: nota de crédito con subtotal 200 000,25, IVA
   30 000,04 y total 0,00. Sin revisar.

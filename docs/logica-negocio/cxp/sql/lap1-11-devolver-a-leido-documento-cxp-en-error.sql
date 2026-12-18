@@ -1,74 +1,96 @@
 /* ============================================================================
-   lap1-11  DEVOLVER A LEIDO UN DOCUMENTO CXP EN ERROR PARA VOLVER A SUBIR SU XML
+   lap1-11  CORREGIR LA SERIE Y DEVOLVER A LEIDO EL DOCUMENTO CXP 1905 (ERROR)
    Equipo lap-saa-1 (laptop)  ·  2026-12-18  ·  modulo cxp
    ============================================================================
 
    ⚠️ ESTE MODIFICA DATOS: UNA fila de PGS.DCXP (DCXPCDGO = 1905).
-   Seguro de correr de corrido: el UPDATE solo toca la fila si sigue en las
-   mismas condiciones que se verificaron (estado 4 y sin registro destino).
+   Seguro de correr de corrido: el UPDATE solo toca la fila si sigue exactamente
+   como se verifico (estado 4, sin registro destino, serie 546).
 
    EL CASO
    -------
-   El documento 1905 (factura, RUC 0914298443001, serie 001-100-000000546) quedo
-   en estado 4 ERROR al bajar su XML del SRI, con la observacion "El XML
-   descargado del SRI no coincide con el TXT". La pantalla Gestion de
-   Documentos no ofrece ninguna accion para el estado 4 (gestion-documentos
-   .component.html: "Subir XML" solo en 1 y 6), asi que no hay forma de volver a
-   subirle el XML.
+   Factura de un proveedor persona natural (su RUC esta en DCXPRCEM de la fila;
+   no se copia aca a proposito). Quedo en estado 4 ERROR al bajar su XML del SRI:
 
-   El backend NO impide la subida en estado 4: cargarXmlDocumento solo rechaza
-   el estado 8. El bloqueo es solo de la pantalla. Devolverlo a 1 LEIDO hace que
-   aparezca el boton "Subir XML". El arreglo permanente (boton tambien en
-   estado 4) va por el frontend.
+     El XML descargado del SRI no coincide con el TXT:
+     [{esperado=001-100-000000546, enXml=001-100-000000046, campo=serieComprobante}]
 
-   POR QUE ES SEGURO
-   -----------------
-   Un documento en ERROR sin DCXPIDBD no tiene registro destino (FCTC/NTCC/...)
-   ni asiento: el registro nunca llego a grabarse. Pasarlo a LEIDO no deja nada
-   huerfano. Si el CONTROL 1 muestra DCXPIDBD con valor, NO correr el UPDATE
-   (no hara nada por su WHERE, pero avisame: es otro caso).
+   QUIEN TIENE RAZON: LA CLAVE DE ACCESO
+   -------------------------------------
+   La clave (DCXPCLAC, 49 digitos) se lee por posiciones:
 
-   ⛔ DESPUES DEL SCRIPT — dos avisos para quien opera la pantalla
-   ---------------------------------------------------------------
-     1. Subir el XML A MANO con "Subir XML" en la fila 1905. NO usar antes
-        "Descargar XML del lote" sobre esa carga: el documento no tiene XML, el
-        lote lo volveria a bajar del SRI, se compararia igual contra el TXT y
-        volveria a quedar en ERROR.
-     2. Si el XML que suben tampoco coincide con el TXT, el sistema muestra un
-        dialogo con el campo que difiere (clave, RUC, serie o total) y el
-        documento se queda en LEIDO. Eso no es una falla del arreglo: es que la
-        fila del TXT y el comprobante no son el mismo. Pasenme ese dialogo.
+     1-8 fecha · 9-10 tipo · 11-23 RUC · 24 ambiente
+     25-30 serie 001100 · 31-39 SECUENCIAL = 000000046 · 40-47 codigo · 48 emision · 49 DV
 
-   La observacion vieja NO se borra: se conserva detras de una marca, para que
-   quede el rastro de por que estuvo en ERROR.
+   El CONTROL 1 lo muestra calculado (columna SECUENCIAL_EN_CLAVE).
+
+   La clave dice 046, igual que el XML autorizado. El que esta mal es el
+   DCXPSRCM de la fila del TXT (546). Por eso NO alcanzaba con volver a subir el
+   XML: la validacion (validarXmlContraDocumento, paso 4) compara la serie del
+   XML contra DCXPSRCM, y fallaria igual con cualquier XML de esta clave.
+
+   QUE HACE
+   --------
+     - DCXPSRCM  001-100-000000546 -> 001-100-000000046
+     - DCXPESTD  4 ERROR -> 1 LEIDO (asi la pantalla ofrece "Subir XML")
+     - DCXPOBSR  conserva la observacion vieja detras de una marca, como rastro
+
+   Es seguro: en ERROR y sin DCXPIDBD el documento no tiene registro destino ni
+   asiento; el registro nunca llego a grabarse.
+
+   ⛔ ANTES DEL CAMBIO: mirar el CONTROL 2
+   --------------------------------------
+   Si devuelve filas, la factura 046 de este proveedor YA esta en otra fila de
+   DCXP. En ese caso NO correr el UPDATE (comentarlo) y pasarme la salida: la
+   1905 seria un duplicado y la salida correcta es "No aceptada", no recargarla.
+
+   DESPUES DEL SCRIPT — desde la pantalla
+   --------------------------------------
+   En Gestion de Documentos, fila 1905 (ahora LEIDO): "Subir XML" con el XML de
+   la factura 001-100-000000046, y luego "Registrar". Tambien sirve "Descargar
+   XML del lote": con la serie corregida la descarga del SRI ya coincide.
    ============================================================================ */
 
 
 /* ── CONTROL 1 · ANTES ─────────────────────────────────────────────────────
-   Esperado: UNA fila, DCXPESTD = 4, DCXPIDBD nulo.
-   DCXPOBSR trae el detalle completo de la diferencia: guardar esta salida. */
+   Esperado: UNA fila, DCXPESTD = 4, DCXPIDBD nulo, DCXPSRCM = 001-100-000000546
+   y SECUENCIAL_EN_CLAVE = 000000046. */
 SELECT DCXPCDGO, DCXPESTD, DCXPCLAC, DCXPRCEM, DCXPSRCM, DCXPIMTT,
-       DCXPPXML, DCXPIDBD, DCXPRSRI, DCXPMSRI, DCXPOBSR
+       SUBSTR(DCXPCLAC, 31, 9) AS SECUENCIAL_EN_CLAVE,
+       DCXPPXML, DCXPIDBD, DCXPRSRI, DCXPOBSR
   FROM PGS.DCXP
  WHERE DCXPCDGO = 1905;
 
 
+/* ── CONTROL 2 · ¿YA EXISTE LA FACTURA 046 DE ESTE PROVEEDOR? ──────────────
+   Esperado: CERO filas. Si hay alguna, NO correr el cambio (ver cabecera). */
+SELECT DCXPCDGO, DCXPESTD, DCXPCLAC, DCXPSRCM, DCXPIMTT, DCXPIDBD
+  FROM PGS.DCXP
+ WHERE DCXPRCEM = (SELECT d.DCXPRCEM FROM PGS.DCXP d WHERE d.DCXPCDGO = 1905)
+   AND DCXPSRCM = '001-100-000000046'
+   AND DCXPCDGO <> 1905;
+
+
 /* ── CAMBIO ────────────────────────────────────────────────────────────────
-   Solo actua si sigue en ERROR y sin registro destino. Esperado: 1 fila. */
+   Solo actua sobre la fila tal como se verifico. Esperado: 1 fila. */
 UPDATE PGS.DCXP
-   SET DCXPESTD = 1,
-       DCXPOBSR = SUBSTRB('[lap1-11 2026-12-18: devuelto de ERROR a LEIDO para volver a subir el XML] '
+   SET DCXPSRCM = '001-100-000000046',
+       DCXPESTD = 1,
+       DCXPOBSR = SUBSTRB('[lap1-11 2026-12-18: serie corregida de 001-100-000000546 a 001-100-000000046 segun la clave de acceso; devuelto de ERROR a LEIDO] '
                           || DCXPOBSR, 1, 2000)
  WHERE DCXPCDGO = 1905
    AND DCXPESTD = 4
-   AND DCXPIDBD IS NULL;
+   AND DCXPIDBD IS NULL
+   AND DCXPSRCM = '001-100-000000546'
+   AND SUBSTR(DCXPCLAC, 31, 9) = '000000046';
 
 COMMIT;
 
 
-/* ── CONTROL 2 · DESPUES ───────────────────────────────────────────────────
-   Esperado: DCXPESTD = 1 y la observacion empezando con "[lap1-11". */
-SELECT DCXPCDGO, DCXPESTD, DCXPIDBD, DCXPOBSR
+/* ── CONTROL 3 · DESPUES ───────────────────────────────────────────────────
+   Esperado: DCXPESTD = 1, DCXPSRCM = 001-100-000000046 y la observacion
+   empezando con "[lap1-11". */
+SELECT DCXPCDGO, DCXPESTD, DCXPSRCM, DCXPIDBD, DCXPOBSR
   FROM PGS.DCXP
  WHERE DCXPCDGO = 1905;
 
@@ -76,14 +98,15 @@ SELECT DCXPCDGO, DCXPESTD, DCXPIDBD, DCXPOBSR
 /* ============================================================================
    REVERSO · COMENTADO
    -------------------
-   Solo si todavia NO se subio el XML (sigue en 1). Despues de subirlo, el
-   documento ya avanzo a 2 y volver a 4 no tiene sentido.
+   Solo si todavia NO se subio el XML (sigue en 1). Despues de registrarlo, la
+   factura ya existe con la serie 046 y volver atras no tiene sentido.
 
    -- UPDATE PGS.DCXP
-   --    SET DCXPESTD = 4,
-   --        DCXPOBSR = SUBSTRB(REPLACE(DCXPOBSR,
-   --                   '[lap1-11 2026-12-18: devuelto de ERROR a LEIDO para volver a subir el XML] ', ''), 1, 2000)
+   --    SET DCXPSRCM = '001-100-000000546',
+   --        DCXPESTD = 4,
+   --        DCXPOBSR = SUBSTRB(SUBSTR(DCXPOBSR, INSTR(DCXPOBSR, '] ') + 2), 1, 2000)
    --  WHERE DCXPCDGO = 1905
-   --    AND DCXPESTD = 1;
+   --    AND DCXPESTD = 1
+   --    AND DCXPSRCM = '001-100-000000046';
    -- COMMIT;
    ============================================================================ */
