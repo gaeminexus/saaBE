@@ -944,3 +944,6 @@ son del reproceso: el congelamiento por fallecimiento (`ReglaCongelamientoFallec
   que hace hoy el código). Medido: **119 cuotas con pago ANCLA vigente, 66 con capital pendiente** — no sólo las 5.
 - `cuadre/L11-CONTROL-CONFIGURACION-BASE-UNIFICADA.md:31` espera `moraNoCobradaHasta = 2026-05-01`: ese control va
   a marcar la ausencia como desvío. El documento es del cuadre, no de este equipo; avisar a su dueño.
+
+**Ejecutado (2026-12-18):** el usuario retiró `saa.cartera.moraNoCobradaHasta` de producción desde la consola de
+WildFly. Desde ese momento ningún cobro queda exento de mora por su fecha.
