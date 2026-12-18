@@ -1,6 +1,82 @@
 # Traspaso — equipo omen-saa-1 (máquina omen, proyecto saa, equipo 1)
 
-# ESTADO VIGENTE AL 2026-12-10 (léase primero; lo de más abajo es historia)
+# ESTADO VIGENTE AL 2026-12-17 (léase primero; lo de más abajo es historia)
+
+**Alcance:** crd, cnt, cxp, cxc, pagos, tsr, rhh, sri, asoprep. **No nos toca** (desde 2026-12-16 es de omen-saa-2):
+Security Data / `crd/firma` y la reestructuración en estado 8; coordinar con ellos antes de tocar eso (los mensajes a
+omen-saa-2 los retiene el usuario hasta aprobarlos).
+
+**Producción:** el EAR para desplegar es **prod-1217c** (saaBE `9d3010bf`, saaFE `a9d25ef4`), entregado al usuario el
+17-12 y **todavía sin desplegar** a la hora del cierre. Reemplaza a prod-1217b, prod-1217 y los prod-1216. Registro,
+hashes y orden: `docs/logica-negocio/DESPLIEGUE-EAR-PROD-2026-12-08.md` §prod-1217, §1217b, §1217c. Carpetas en
+`F:\ears\asoprep\prod-1217{,b,c}`. Orden: 486 (si falta) → 490 → 491 (mirar la nacionalidad de EXTR antes del MERGE)
+→ 492 → 459 (0 faltantes) → desplegar → humo de solo lectura. Vuelta atrás: prod-1217b o prod-1217.
+
+**Ya hecho en producción el 17-12:** propiedad `saa.crd.licitudFondosAntesDeAprobar=true` encendida por el usuario en
+`D:\wildfly38` (verificada con `read-resource`); no hace nada hasta que esté prod-1217c. `JAVA_HOME` del servidor =
+`C:\Program Files\Java\jdk-21` (`setx /M`). Script 489 corrido (5 NC de compra con fecha).
+
+## Hecho el 2026-12-17 (todo en main)
+| Frente | Commits | Dónde |
+|---|---|---|
+| NC/ND de compra por XML guardan `fechaEmision` (antes leía un tag que no existe y quedaba NULL: la NC salía al final del estado de cuenta) | `c07990cc`, script 489 | `cxp/sql/489` |
+| ATS: NC/ND de compra con documento modificado (doc/estab/ptoEmi/sec/autModificado); NC sin formas de pago ni retención | `dbd3db7e` | `GeneradorAtsServiceImpl` |
+| Formulario de licitud de fondos (RPRT_PRST_LCFN), todo desde el sistema; tabla CRD.DOIM «documentos por monto» + pantalla; carga del firmado; exigencia al aprobar (propiedad) | `ca67d307`, `e416fb1a`; FE `a7ff68ff`; scripts 490/491 | `crd/API-DOCUMENTOS-IMPRESOS-POR-MONTO.md` |
+| Ficha: total de egresos (PRTCTTEG), nacionalidad (ENTDNCNL), PEP (ENTDPEPX); capacidad = fracción × max(0, base − egresos) en remuneración/neto/pensión; tope 70 % sin cambio | `aef27657`; FE `a9d25ef4`; script 492 | `EvaluacionOtorgamientoServiceImpl` |
+
+## Terminado pero SIN verificar
+- Scripts 490, 491, 492 y el SQL de los reportes LCFN / PRST_SLCT / SLPR_SLCT: nunca corridos contra Oracle.
+- Nada de prod-1217b/c probado en WildFly ni en navegador. ATS validado contra el XSD público 2020 (0 errores), no con DIMM.
+- El cambio de omen-saa-2 en prod-1217c (`9d3010bf`) llegó solo compilado.
+- El PDF del formulario LCFN con PEP y «Local» no se renderizó (solo compilado + verificar-fill OK).
+- De la suite de harnesses solo se corrieron documentos impresos (37) y reglas de otorgamiento (90); la completa no.
+- **Sin resolver:** los reportes PRST_SLCT/SLPR_SLCT calculan la capacidad con 50 % fijo; la evaluación usa el % de la
+  regla 4 de TPRQ si `saa.crd.reglasOtorgamiento` está encendida, así que el número impreso puede diferir del de pantalla.
+
+## Decisiones tomadas hablando (no están en otro archivo)
+- Licitud: umbral **igual o mayor** a 10.000 (parametrizable en CRD.DOIM); se exige **al aprobar** (aprobación final; la
+  reestructuración no). PEP = **casilla Sí/No en la ficha del partícipe** (persona políticamente expuesta), sin más proceso.
+  Ingresos del formulario = **solo remuneración**. Origen de fondos = siempre **«Local»**. Todo el formulario sale del
+  sistema; quedan en blanco solo «origen de fondos» y la sección 5 (listas/observaciones: no hay proceso de verificación).
+- Egresos restan en **toda** la capacidad (remuneración, neto, pensión), **no** en el tope del 70 %; egresos vacíos = 0.
+- Sección 5 del formulario: «Revisado por» = quien aprobó; listas y observaciones a mano, nunca «Sin coincidencias».
+- Simulación y Sustitución de préstamos no se tocan: son de omen-saa-2.
+- FE: PEP marcada = 1, desmarcada = 0, null = desmarcada; «Total de egresos» vacío viaja como null; entidad-edit reenvía
+  `totalEgresos` sin mostrarlo (si se quiere el campo ahí, es encargo nuevo); el FE no calcula la capacidad, muestra
+  `capacidadPago` y los egresos (> 0) en el panel de evaluación, solicitud-edit y solicitud-comite; prestamo-edit y
+  decision-solicitud-dialog no muestran capacidad.
+- FE sin probar en navegador contra el BE (GET/PUT de egresos, nacionalidad, PEP; pantalla doim); no quedan specs.
+- `F:/ears/asoprep/_wt-fe-contrato` tiene archivos sucios de otros frentes/equipos: **no commitear desde ahí**.
+- La regla «NC sin formasDePago» del ATS salió de una frase del árbitro, no de la ficha del SRI: si DIMM la rechaza, revisar.
+- La exigencia del firmado se encendió el 17-12 por decisión del usuario.
+
+## Pendiente — del usuario
+- Desplegar **prod-1217c** y reportar 490/491/492, el 459 y el humo. Avisar a crédito que carguen los firmados de los
+  préstamos ≥ 10.000 en trámite (con la exigencia encendida no se aprueban).
+- Error **ARJUNA016053** al actualizar datos del partícipe (PUT /prtc): falta el server.log (ORA-/Caused by ~15:50), la
+  cédula y el campo cambiado. Sin eso no hay diagnóstico.
+- ATS de octubre/noviembre: las NC 1, 41, 42 (oct) y 61 (nov) no salieron por no tener fecha de registro; decidir si
+  contabilidad regenera o presenta sustitutiva.
+- De antes: resultados de 485/486/487/488; opción A, regla 18b y decisiones de mora; errata del contrato («EI PARTICIPE»,
+  «su el economista»).
+- Super de Bancos (oficio 0379): los 19 Word y el anexo están hechos en `D:\Mike\Clientes\Asoprep\Auditoria super\`;
+  falta actualizar los índices (Ctrl+E, F9).
+
+## Pendiente — técnico (solo si se pide)
+- «Quitar firmado» en el préstamo (FE). En la solicitud el firmado solo se carga en INGRESADA/DEVUELTA (aceptado).
+- ND de compra con formas de pago > 500 en el ATS.
+- Avisar a omen-saa-2 que la capacidad que muestra la reestructuración ahora resta egresos (no bloquea).
+
+## Notas para retomar
+- El checkout `F:\work\saaBE\v1\saaBE` y el de saaFE están viejos y sucios con archivos de otras épocas/equipos: **no
+  tocarlos**; trabajar en worktrees desprendidos de `origin/main` bajo `F:/ears/asoprep/_wt-*`. El FE agent no puede
+  commitear: el árbitro copia sus archivos a un worktree limpio, compila (`mklink /J node_modules`; quitar el junction con
+  `rmdir` ANTES de `git worktree remove`) y commitea por nombre.
+- Último número de script usado: **492**.
+
+---
+
+# ESTADO AL 2026-12-10 (histórico)
 
 **Producción:** `.2.4` corre `prod-1210` (saaBE `b7df64f4`, saaFE `86fbf04`) y el borde `.2.3` corre `SaaMovilBE`
 `207591bb`. Registro: `docs/logica-negocio/DESPLIEGUE-EAR-PROD-2026-12-08.md` §prod-1210. **main** va por delante con el
