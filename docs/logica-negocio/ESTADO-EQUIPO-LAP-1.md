@@ -921,3 +921,26 @@ líder: lo decide la previsualización de diciembre.
    `moraBase + capitalPendiente × tasa × días desde max(inicio, moraAnclaDesde)`.
 Además: el criterio «cuota con pago ANCLA vigente» alcanza también a las de los otros 114 pagos `ANCLA-2025-05-D045`;
 las que tengan capital pendiente cambian de mora sin que D-306 las nombre. Hay que medirlo antes.
+
+### 14.6 ⛔ Decisión del usuario, 2026-12-18: la mora se calcula SIEMPRE — se acaba la limitación del reproceso
+
+> *«Ya no limitemos el cálculo de mora: como ya se reprocesó todo y los datos están cuadrados, el sistema debe
+> calcular mora siempre, siempre y cuando una cuota esté en mora».*
+
+**Qué significa en el sistema.** La limitación no estaba en el código, sino en una propiedad: `saa.cartera.moraNoCobradaHasta=2026-05-01`
+(D-156 / C43, puesta para el reproceso; runbook prod-1130 y control L11 del cuadre). Con ella, un **cobro** con fecha
+anterior al 2026-05-01 no cobraba mora (`ModoCorteCartera.moraNoCobrable`, usada en `MotorPagoPrestamoServiceImpl:723` y
+`ProcesoPagoPrestamoServiceImpl:1225/1245/1262`). **El usuario la quita a mano desde la consola de WildFly**; no hay
+cambio de código ni EAR. Sin ella, `moraNoCobrable` devuelve siempre `false`.
+
+Lo demás ya estaba como pide la decisión: el timer de las 02:00 corre a diario (`timerMoraSuspendido` no está definida
+en producción) y calcula desde el vencimiento sobre toda cuota vencida que no esté en 4 ni 7. Se mantienen, porque no
+son del reproceso: el congelamiento por fallecimiento (`ReglaCongelamientoFallecido`) y la mora pagada como base
+(`moraDeCuota`).
+
+**Consecuencias:**
+- El D-306 pierde su punto «desde el 1-may-2026»: la mora de las cuotas ANCLA corre desde el vencimiento, como el
+  resto. Queda abierto si va sobre el capital pendiente (decisión del líder del 14-12) o sobre la cuota completa (lo
+  que hace hoy el código). Medido: **119 cuotas con pago ANCLA vigente, 66 con capital pendiente** — no sólo las 5.
+- `cuadre/L11-CONTROL-CONFIGURACION-BASE-UNIFICADA.md:31` espera `moraNoCobradaHasta = 2026-05-01`: ese control va
+  a marcar la ausencia como desvío. El documento es del cuadre, no de este equipo; avisar a su dueño.
