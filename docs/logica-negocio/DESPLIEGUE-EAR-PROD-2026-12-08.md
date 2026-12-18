@@ -500,3 +500,11 @@ Armado por omen-saa-1-arb a pedido del líder, con los cambios de omen-saa-1 ent
 - Nuevo (omen-saa-1): formulario de licitud de fondos y documentos que se imprimen por monto (ca67d307, e416fb1a; FE a7ff68ff); ficha con egresos, nacionalidad y PEP; capacidad de pago sobre remuneración/neto/pensión menos egresos, tope del 70 % sin cambio (aef27657; FE a9d25ef4).
 - Scripts ANTES del EAR: 486 (si falta), 490, 491 (mirar la nacionalidad de EXTR antes del MERGE), 492; luego 459. Exigencia del firmado apagada (`saa.crd.licitudFondosAntesDeAprobar`). Vuelta atrás: prod-1217.
 - **No verificado:** el SQL de los reportes y los scripts 490–492 no corrieron contra Oracle; sin prueba en WildFly ni navegador.
+
+# prod-1217c (2026-12-17, reemplaza a prod-1217b)
+
+- `F:\ears\asoprep\prod-1217c\SaaEAR.ear`, SHA-256 `584359366b5b534b38cde4e03642d0724cc530f4f844f7cb2b15fc8990ac79c6`; zip (EAR + LEEME + 459/486/490/491/492 + CLI de licitud) partido en `prod-1217c\partes` (3), SHA-256 `693720bfdf849d9e7a9ba0ebf9a1c2b4f4d2d82cf0fc8684f8eb069bb90ad901`.
+- saaBE `9d3010bf`; saaFE `a9d25ef4` (mismo `SaaFE.war` que prod-1217b).
+- Nuevo respecto a prod-1217b (omen-saa-2): reestructurar un préstamo en plazo vencido (8) sin el tope de 60 días y sin cobrar el interés condonado; solo cálculo, sin scripts (9d3010bf).
+- Mismos scripts y orden que prod-1217b. Humo extra: simular la reestructuración de un préstamo en estado 8 sin grabar. Vuelta atrás: prod-1217b o prod-1217.
+- **No verificado:** lo mismo que prod-1217b; el cambio de omen-saa-2 llegó solo compilado.
