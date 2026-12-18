@@ -1,10 +1,12 @@
-# Traspaso — equipo `omen-saa-2` (cierre 2026-10-28; al día 2026-12-10)
+# Traspaso — equipo `omen-saa-2` (cierre 2026-10-28; al día 2026-12-17)
 
-> **Actualización 2026-12-10.** Lo último está en `docs/logica-negocio/ESTADO-EQUIPO-OMEN-2.md` §65: pólizas
-> de seguros de préstamos (S17–S26b, asignadas por el líder aunque sean crd) y pedidos de contabilidad
-> (retención sin factura, PDF del mayor analítico, asientos responsivos). Último EAR: `prod-1210b`
-> (`docs/logica-negocio/DESPLIEGUE-EAR-PROD-2026-12-08.md`). **El próximo script libre es `e2-148`.**
-> El resto de este archivo es el traspaso de octubre y queda como historia.
+> **Actualización 2026-12-17 (cierre de sesión).** Lo último está en `docs/logica-negocio/ESTADO-EQUIPO-OMEN-2.md`
+> §66. Incluye el «Reversado» del mayor analítico, el contrato de adhesión con la filial y la reestructuración de
+> préstamos en plazo vencido (8), los tres en main y en el EAR `prod-1217c` armado por omen-saa-1. También
+> están ahí los memorandos borrador del oficio SB-DNC1-2026-0418-O. **Alcance ampliado el 2026-12-16:** el
+> equipo 2 lleva también crd/firma (Security Data, contrato de adhesión) y la reestructuración del estado 8; el
+> resto de crd sigue siendo de omen-saa-1. §65 (pólizas y contabilidad, 2026-12-10) sigue vigente. **El próximo
+> script libre es `e2-148`.** El resto de este archivo es el traspaso de octubre y queda como historia.
 
 Este archivo es para la próxima sesión del equipo 2 de SAA en la OMEN. Léelo primero. El historial largo
 de frentes está en `docs/logica-negocio/ESTADO-EQUIPO-OMEN-2.md` (§1–§60); el trabajo de octubre está

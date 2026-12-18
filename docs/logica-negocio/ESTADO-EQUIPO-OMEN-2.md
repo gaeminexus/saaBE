@@ -5077,3 +5077,82 @@ Scripts: e2-142 corrido; **e2-145 y luego e2-143 (desde el bloque A2) sin correr
 **Lección:** un script de edición del ejecutor dejó un `.ts` en 0 bytes y restaurarlo fue denegado. Se resolvió
 con un worktree nuevo desde main; a los ejecutores se les pide ediciones puntuales y `git diff --stat` antes
 del commit.
+
+## §66 — Mayor «Reversado», contrato con filial, reestructuración de plazo vencido y memorandos de la SB (2026-12-16/17)
+
+Desde el 2026-12-16 el equipo 2 lleva también **crd/firma (Security Data, contrato de adhesión)** y la
+**reestructuración de préstamos en estado 8**, pasados por omen-saa-1 con aviso autorizado por el usuario.
+El resto de crd sigue siendo de omen-saa-1: coordinar antes de tocar.
+
+**Terminado y en main (compila; nada probado contra la base ni en WildFly)**
+
+| Qué | Commits | EAR |
+|---|---|---|
+| Mayor analítico: el estado de asiento 3 se muestra «Reversado», no «Preliminar» (rubro 21: 1 ACTIVO, 2 ANULADO, 3 REVERSADO, 4 INCOMPLETO) | saaFE `5f0afbc3` | prod-1216b (omen1) |
+| Contrato de adhesión: `P_EMPRESA` (cláusula PRIMERA «Trabajador de» y Anexo I «EMPRESA HIDROCARBURÍFERA») sale de `ENTD.FLLLCDGO → Filial.nombre`; respaldo `TPHD`; antes salía en blanco | saaBE `75f067eb` | prod-1217c (omen1) |
+| Reestructurar un préstamo en 8 (DE_PLAZO_VENCIDO), en solicitud y simulador; exento del tope de 60 días; la novación no lo admite. El valor de sustitución y el simulador excluyen el interés de las cuotas con vencimiento > `PLVNFCCR` de la PLVN viva (regla única `crd/util/InteresPlazoVencido`, sobrecarga `calcularDesgloseConceptos(id, fecha, true)` solo desde la sustitución) | saaBE `9d3010bf` | prod-1217c (omen1) |
+
+**Decisiones del usuario (2026-12-17) que no están en otro archivo**
+- El interés condonado por plazo vencido se excluye **solo** en reestructuración y su simulador. El usuario
+  primero eligió «en todo» y, al ver por qué no cuadraba, eligió «subir solo reestructuración». Razón: en la
+  sustitución las cuotas viejas pasan a 7 sin pasar por el motor, así que cuadra. La precancelación
+  (`calcularPrecancelacion` / `precancelar`, ProcesoPago ~1098-1585) cobra cada exigible con
+  `aplicarPagoACuota(totalPendiente)`. La liquidación por fallecimiento/desgravamen mezcla el desglose con
+  `simularPrecancelacion`. Excluirlo ahí sin cambiar el motor descuadra lo cobrado contra lo aplicado.
+- Contratos ya firmados con la empresa en blanco: no se decidió qué hacer (regenerar y volver a firmar).
+
+**Abierto**
+- **Diseño pendiente:** no cobrar el interés condonado de un 8 en precancelación, acuerdo de pago,
+  fallecimiento/desgravamen y `PendientePrestamoServiceImpl` (~85-115). Requiere enseñarle al motor de pagos
+  que ese interés no se debe, y decidir cómo queda la cuota (DTPRINTR/PGPR) y a qué cuenta va.
+- **(c) contabilidad de reestructurar un 8:** el análisis se hizo solo leyendo el código (`ContabilidadPrestamo`
+  1989-1999 bandea por vencimiento; el cierre incluye el 8 en vivos; la declaración no genera asiento). No se ve
+  un descuadre propio del 8, solo el desfase de banda dentro del mes que ya tienen 2 y 11. Medición sin correr:
+  `docs/logica-negocio/crd/sql/borradores/BORRADOR-medicion-contable-reestructuracion-plazo-vencido.sql`
+  (solo SELECT, columnas sin probar en base; `CRD.BDCC` no trae préstamo, por eso reconstruye por cuota). Sin
+  número de script: numerarlo (globales, revisar `git ls-files` de los `4xx_`) solo cuando se pruebe.
+- **Colgados conocidos del 8:**
+  - no hay reverso que devuelva el original de 13 a 8; `ReaperturaVigenteAlCorte:222` lo reabriría como 2;
+  - una PLVN declarada o liquidada sobre un préstamo en 13 no se puede revertir;
+  - las exclusiones de seguro de cancelados pueden salir PLAZO_VENCIDO además de REESTRUCTURACION.
+- **Security Data (bloqueado del lado del usuario):**
+  - reference id del representante y RUC;
+  - propiedades en el .4;
+  - ficha y token del webhook en el .3;
+  - apagar la propiedad de pruebas;
+  - rotar la clave.
+
+  Las credenciales viven solo como system-property del servidor: nunca en docs ni commits, y en jboss-cli se
+  leen por nombre, nunca listando todas.
+- **«Reemplazar firmado» por pantalla:** ofrecido por omen-saa-1. Hoy un trámite FIRMADO no se reemplaza
+  subiendo el PDF a mano; omen-saa-1 lo hizo por script 484 con el contrato 10582.
+
+**Oficio SB-DNC1-2026-0418-O (oficio 0379, TI): memorandos borrador, fuera del repo a propósito**
+- Generadores, sin commitear por ser material del cliente: saaBE
+  `docs/regulatorio/oficio-0379/formato-asoprep/generar_memo_gg.py` y `generar_memo_sistemas.py`, en el
+  checkout principal. Usan la plantilla `PoliticaSeguridadInformacion-ASOPREP-SISTEMAS-2026-004.docx`.
+- Salidas en `D:/Mike/Clientes/Asoprep/Auditoria super/`:
+  - `Memorando-GG-Disposiciones-SB-0418-BORRADOR.docx`: del Gerente al Jefe de Sistemas, 8 páginas;
+  - `Memorando-Sistemas-Plan-Accion-SB-0418-BORRADOR.docx`: respuesta con plan de acción, 11 páginas.
+- Cada observación lleva el ciclo elaboración → aprobación del GG → aprobación por la Administración →
+  difusión, más las acciones del Excel. Cumplimiento hasta el 20-04-2027.
+- Faltan los números de los dos memorandos, la fecha y la firma.
+- Las observaciones 11 y 13 («disponga a quien corresponda») quedaron fuera; se ofreció un memo a Talento
+  Humano.
+- Dudas abiertas:
+  - si «la Administración» es el Consejo de Administración;
+  - si el plan de acción de 10 días término ya se envió.
+
+**Limpieza pendiente de worktrees**
+- Del equipo, ya entregados: `F:/work/equipo2/wt/be-reestructurar-plazo-vencido`, `F:/work/equipo2/wt/be-cierre-1217`
+  y `F:/ears/wt-fe-omen2-reversado`.
+- `F:/ears/wt-fe-omen2-reversado/node_modules` es un **junction** a
+  `F:/work/equipo2/wt/fe-myan-pdf2/node_modules`. Quitar el junction antes de borrar cualquiera de los dos.
+- `F:/work/equipo2/wt/fe-myan-pdf`: tiene un `.ts` en 0 bytes. No se restaura, por decisión del usuario; el
+  worktree se borra entero.
+
+**Lección:** los mensajes del árbitro a los ejecutores quedaron retenidos varias veces esperando la
+aprobación del usuario, y el ejecutor «terminaba turno» sin haberlos leído. Ante un aviso de inactividad, mirar
+el worktree antes de dar el encargo por hecho. El ejecutor BE además commiteó una vez por su cuenta (20645da0,
+con la versión vieja). El árbitro lo enmendó con la tanda 4 antes de pushear: siempre revisar
+`git log` del worktree, no solo `git status`.
