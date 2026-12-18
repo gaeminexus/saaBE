@@ -894,3 +894,30 @@ correrse.
   desde el XML en vez de rechazar). Decidible; no se implementa sin orden.
 - Ojo con el documento 1879 de la misma captura: nota de crédito con subtotal 200 000,25, IVA
   30 000,04 y total 0,00. Sin revisar.
+
+### 14.5 Revisión de dos pedidos del líder (C33-ANCLA y D-306) — 2026-12-18
+
+**C33-ANCLA — ya hecho, y bien.** `7e43fbfc` (omen1, 2026-12-10): `PrelacionCuotas.TIPO_ANCLA`,
+`esAnclaAnteriorAlArranque` dentro de `esPagoExento` (la re-imputación lo respeta,
+`PrelacionCuotasServiceImpl:201,210`), `esTipoExento` sin tocar (el invariante del motor sigue igual), y la consulta
+`selectControlPrelacionAlCorte:793-798` con `:arranque` = `PrelacionCuotas.desde()` en vez del `:desde` que proponía el
+pedido — mejor que lo pedido: `:desde` vale `corte+1` cuando viene nulo y eximiría un ANCLA de cualquier fecha.
+Pruebas: `PrelacionCuotasPruebas` cubre los tres casos pedidos y cuatro más; `mvn -o compile` + `correr-pruebas-c33.sh`
+en esta laptop el 2026-12-18 → **120 correctas, 0 fallas**. Viaja en **prod-1210e** y todos los EAR posteriores. Que
+el pedido del 14-12 lo dé por pendiente sugiere que en producción corre un EAR anterior, o que nadie se lo avisó al
+líder: lo decide la previsualización de diciembre.
+
+**D-306 (mora de las cuotas con ANCLA) — no está hecho**, y la propuesta tiene dos problemas:
+1. **«La mora corre desde el 1-may-2026, igual que en el resto de la cartera» no es lo que hace el código.** El timer
+   llama `calcularMoraDiaria(fecha, usuario)` con `desde = null` (`ProcesoMoraPrestamoTimer:84`): el resto de la
+   cartera acumula mora **desde el vencimiento**. D-156 está implementado como `moraNoCobrable`
+   (`ModoCorteCartera:536`): un **pago** con fecha anterior a `saa.cartera.moraNoCobradaHasta` no cobra mora; la cuota
+   que sigue impaga conserva la mora retroactiva. Empezar las cuotas ANCLA el 1-may-2026 es una regla **distinta**
+   del resto (26,38 contra ~65,30 sobre el mismo capital pendiente desde el vencimiento). Decisión del líder, no técnica.
+2. **Tocar `calcularMoraCuota` tiene 15 llamadores**, entre ellos provisión de interés (`ProvisionInteresServiceImpl`
+   1132, 1483, 1544), plazo vencido, libro de arranque, ajuste del tope y el motor de pagos. Varios calculan
+   «`calcularMoraCuota` − mora pagada», que con tramos y sin `moraBase` ni el inicio al 1-may da otro número que el timer.
+   El cambio cabe en `moraDeCuota` (sólo el timer), como ya hace `ReglaMoraPagadaCongelada.moraTrasCobro`:
+   `moraBase + capitalPendiente × tasa × días desde max(inicio, moraAnclaDesde)`.
+Además: el criterio «cuota con pago ANCLA vigente» alcanza también a las de los otros 114 pagos `ANCLA-2025-05-D045`;
+las que tengan capital pendiente cambian de mora sin que D-306 las nombre. Hay que medirlo antes.
