@@ -508,3 +508,4 @@ Armado por omen-saa-1-arb a pedido del líder, con los cambios de omen-saa-1 ent
 - Nuevo respecto a prod-1217b (omen-saa-2): reestructurar un préstamo en plazo vencido (8) sin el tope de 60 días y sin cobrar el interés condonado; solo cálculo, sin scripts (9d3010bf).
 - Mismos scripts y orden que prod-1217b. Humo extra: simular la reestructuración de un préstamo en estado 8 sin grabar. Vuelta atrás: prod-1217b o prod-1217.
 - **No verificado:** lo mismo que prod-1217b; el cambio de omen-saa-2 llegó solo compilado.
+- **2026-12-17:** el líder encendió en producción `saa.crd.licitudFondosAntesDeAprobar` (`add(value=true)` → success). Apagar: `/system-property=saa.crd.licitudFondosAntesDeAprobar:remove`.
