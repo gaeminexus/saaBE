@@ -974,3 +974,10 @@ en los cinco `.jrxml`, recompilar y verificar fill.
   tienen nóminas APROBADA/PAGADA de quienes salieron en el mes, con NMNAFCHR 2026-11-26 y contadas en la
   cabecera. Contradice el comentario de `ContratoEmpleadoDaoServiceImpl.selectActivosEnPeriodo` ("Torres y
   Benítez no están en enero; Castro y Cevallos no en marzo"). Períodos cerrados: no se tocan sin decisión.
+
+### 14.8 Entregas del 2026-12-18 (modo directo con los ejecutores, autorizado por el usuario)
+
+| Frente | Repo | Commit | Verificación del árbitro |
+|---|---|---|---|
+| §14.7 reportes de nómina sin EXCLUIDA/ANULADA (5 `.jrxml` + `.jasper` + doc) | saaBE | `b7e61b4c` | diff revisado, `verificar-fill-jasper` 5/5 OK. Falta: rol consolidado de noviembre en producción = 21 personas |
+| §14.4 "Subir XML" en ERROR sin registro (`puedeSubirXml`) | saaFE | `334876d` | diff revisado, `ng build --configuration development` OK. Falta: `lap1-11` antes de recargar la 1905 |
