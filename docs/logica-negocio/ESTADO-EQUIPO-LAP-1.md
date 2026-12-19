@@ -947,3 +947,30 @@ son del reproceso: el congelamiento por fallecimiento (`ReglaCongelamientoFallec
 
 **Ejecutado (2026-12-18):** el usuario retiró `saa.cartera.moraNoCobradaHasta` de producción desde la consola de
 WildFly. Desde ese momento ningún cobro queda exento de mora por su fecha.
+
+### 14.7 Frente: ex empleados en el rol de pagos general — 2026-12-18
+
+**Reclamo de contabilidad:** el rol consolidado (`RPRT_ROLL_CNSL`) muestra a gente que ya no trabaja.
+Diagnóstico `rhh/sql/lap1-18` corrido por el usuario.
+
+**Causa (confirmada con datos):** noviembre 2026 (PRDN 141) tiene 29 NMNA, 8 en estado 6 EXCLUIDA y cabecera
+de 21. Los reportes imprimen toda NMNA del período **sin filtrar NMNAESTD**, mientras la cabecera
+(`NominaDaoServiceImpl.sumasByPeriodo`), `cerrarPeriodo` y `PlanillaControlIessServiceImpl` dejan fuera
+EXCLUIDA (6) y ANULADA (5). Las 8 excluidas son empleados CESANTES: 7 con contrato terminado en 2025
+(CNTEFCHF 2025-08-31 / 2025-10-31, sin CNTEFCTR) y una salida del 2026-11-13. Además `excluirEmpleado` pone
+en 0 solo ingresos/descuentos/neto/patronal: sueldo, días, base IESS y aportes quedan con lo calculado.
+
+Mismo defecto en `RPRT_ROLL_DTLL`, `RPRT_APRT_RSMN` (resumen de aportes: el que se cuadra con el IESS),
+`RPRT_IESS_CNTR` y `RPRT_F107_INDV`. `RPRT_ROLL_INDV` es por nómina y no se toca.
+
+**Corrección:** prompt BACKEND a lap-saa-1-be — filtro `(n.NMNAESTD IS NULL OR n.NMNAESTD NOT IN (5, 6))`
+en los cinco `.jrxml`, recompilar y verificar fill.
+
+**Hallazgos sin acción (decidibles):**
+- Las 7 NMNA de noviembre de quienes salieron en 2025 tienen NMNAFCHR 2026-11-29. Con su contrato vencido
+  y MPLDESTD = 4, `selectActivosEnPeriodo` no las crea: salieron por otro camino (posibles:
+  `NominaServiceImpl` / POST genérico, o un script). Origen no determinado.
+- Enero (PRDN 261: NMNA 1562, 1582, salidas 16-01 y 15-01) y marzo (PRDN 301: 2005, 2006, salidas 06-03)
+  tienen nóminas APROBADA/PAGADA de quienes salieron en el mes, con NMNAFCHR 2026-11-26 y contadas en la
+  cabecera. Contradice el comentario de `ContratoEmpleadoDaoServiceImpl.selectActivosEnPeriodo` ("Torres y
+  Benítez no están en enero; Castro y Cevallos no en marzo"). Períodos cerrados: no se tocan sin decisión.
