@@ -113,7 +113,7 @@ verifica `e3-15`, consulta 4): `TOT(1) = NMNATING + FR_IESS`, `TOT(2) = NMNATDSC
 
 - Una fila por nómina del período (`RHH.NMNA` del `PRDNCDGO`), **en los tres bloques**, aunque el
   colaborador no tenga renglones en un bloque. Mismas filas y mismo orden que `RPRT_ROLL_CNSL`:
-  apellidos, nombres, `NMNACDGO`. No se filtra por estado de la nómina (igual que el consolidado).
+  apellidos, nombres, `NMNACDGO`. Se dejan fuera las nóminas EXCLUIDA (6) y ANULADA (5) (`NMNAESTD IS NULL OR NOT IN (5, 6)`), igual que el consolidado y que la cabecera (`NominaDaoServiceImpl.sumasByPeriodo`): una nómina excluida/anulada no es un empleado de la nómina.
 - Columnas fijas a la izquierda: `#` (número de fila dentro del bloque), IDENTIFICACIÓN, EMPLEADO,
   DÍAS (`NMNADITR`, sin totalizar).
 - La muestra trae DEPARTAMENTO; aquí **no** va (ASOPREP usa un solo centro de costo y el ancho se

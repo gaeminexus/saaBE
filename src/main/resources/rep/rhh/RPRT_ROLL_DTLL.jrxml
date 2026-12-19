@@ -24,7 +24,7 @@ PER AS (
            LEFT JOIN CNT.ASNT a ON a.ASNTCDGO = p.PRDNASNT
     WHERE  p.PRDNCDGO = $P{P_PRDN_CODIGO}
 ),
--- Una fila por nomina del periodo (mismas filas y mismo orden que RPRT_ROLL_CNSL; no se filtra por estado).
+-- Una fila por nomina del periodo (mismas filas y mismo orden que RPRT_ROLL_CNSL; se dejan fuera las nominas EXCLUIDA (6) y ANULADA (5), igual que la cabecera).
 NOM AS (
     SELECT n.NMNACDGO                                                    AS NMNACDGO,
            n.MPLDCDGO                                                    AS MPLDCDGO,
@@ -58,6 +58,8 @@ NOM AS (
            JOIN RHH.MPLD e ON e.MPLDCDGO = n.MPLDCDGO
            JOIN RHH.CNTE ct ON ct.CNTECDGO = n.CNTECDGO
     WHERE  p.PRDNCDGO = $P{P_PRDN_CODIGO}
+           -- mismo criterio que NominaDaoServiceImpl.sumasByPeriodo: EXCLUIDA/ANULADA no es un empleado de la nomina
+           AND (n.NMNAESTD IS NULL OR n.NMNAESTD NOT IN (5, 6))
 ),
 -- Renglones de ingreso (1) y egreso (2). Clave del concepto: CPNMCDGO; sin concepto, la descripcion.
 REN AS (

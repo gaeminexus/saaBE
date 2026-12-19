@@ -54,6 +54,8 @@
          JOIN RHH.CNTE ct ON ct.CNTECDGO = n.CNTECDGO
          LEFT JOIN RHH.RLPG r ON r.NMNACDGO = n.NMNACDGO
     WHERE p.PRDNCDGO = $P{P_PRDN_CODIGO}
+      -- mismo criterio que NominaDaoServiceImpl.sumasByPeriodo: EXCLUIDA/ANULADA no es un empleado de la nomina
+      AND (n.NMNAESTD IS NULL OR n.NMNAESTD NOT IN (5, 6))
 )
 SELECT
     PERIODO_ANIO                                                        AS PERIODO_ANIO,

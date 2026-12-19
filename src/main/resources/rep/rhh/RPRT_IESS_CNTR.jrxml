@@ -34,6 +34,8 @@ FROM RHH.PRDN p
      JOIN RHH.RNGL r ON r.NMNACDGO = n.NMNACDGO
      JOIN RHH.CPNM c ON c.CPNMCDGO = r.CPNMCDGO
 WHERE p.PRDNCDGO = $P{P_PRDN_CODIGO}
+  -- mismo criterio que NominaDaoServiceImpl.sumasByPeriodo: EXCLUIDA/ANULADA no es un empleado de la nomina
+  AND (n.NMNAESTD IS NULL OR n.NMNAESTD NOT IN (5, 6))
   AND c.CPNMIESS IS NOT NULL
 ORDER BY e.MPLDAPLL, e.MPLDNMBR, c.CPNMIESS]]></query>
 	<field name="PERIODO_ANIO" class="java.math.BigDecimal"/>
