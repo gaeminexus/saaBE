@@ -41,6 +41,9 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
   - Archivo: `C:\ears\Asoprep\prod-1218\SaaEAR.ear`, SHA-256 `AA4BF1CE…AB9E5D9A`.
   - Nota: `DESPLIEGUE-EAR-PROD-1218-LAPTOP2.md`.
   - Es prod-1217c más este frente, así que lo reemplaza. Lo despliega el líder.
+  - **Reemplazado por prod-1218b**, también armado el 2026-12-18: `C:\ears\Asoprep\prod-1218b\SaaEAR.ear`, SHA-256
+    `D8A939FD…8F2E9BF5`. Lleva saaBE `e0bd100b` y saaFE `334876d`; es prod-1218 más los reportes de nómina y el
+    «Subir XML» en ERROR de lap-saa-1. Sin scripts nuevos.
 
 ## Hallazgos
 

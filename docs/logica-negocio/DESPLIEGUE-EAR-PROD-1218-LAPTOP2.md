@@ -2,6 +2,35 @@
 
 **Lo despliega el líder.** El equipo `lap-saa-2` no despliega.
 
+# prod-1218b (2026-12-18, reemplaza a prod-1218, que no se desplegó)
+
+- **Archivo:** `C:\ears\Asoprep\prod-1218b\SaaEAR.ear`, SHA-256
+  `D8A939FD31B1525D1A1866D63279530A2BCEDFF99B3F0DA0261B0BD08F2E9BF5`, 64.131.507 bytes.
+- **Backend:** saaBE `e0bd100b` (origin/main), worktree limpio, `mvn clean package -DskipTests`.
+- **Frontend:** saaFE `334876d` (origin/main), `ng build` de producción.
+- **Se arma igual que prod-1218** (más abajo): el mismo `application.xml`, los mismos `assets` y el mismo
+  `META-INF`/`web.xml` del FE.
+- **Es prod-1218 más dos cambios de `lap-saa-1`:**
+  - **rhh** (`b7e61b4c`): los reportes de nómina ya no imprimen las nóminas EXCLUIDA (6) ni ANULADA (5). Son el rol
+    consolidado y el detallado, el resumen de aportes, el control IESS y el F107. Solo cambian 5 plantillas
+    (`.jrxml` + `.jasper`).
+  - **cxp** (`334876d`, FE): Gestión de Documentos ofrece «Subir XML» también en ERROR (4), cuando el documento no
+    llegó a registrarse.
+- **Comprobado al abrir el EAR:**
+  - los 5 `.jasper` de rhh son idénticos a los del repo;
+  - el `.jasper` de cxp del estado de cuenta sigue igual (50.317 bytes);
+  - el FE trae «Con detalle de pagos» y el nuevo aviso de «Subir XML».
+- **Scripts:** ninguno nuevo. `rhh/sql/lap1-18` es un diagnóstico de solo lectura y no hace falta correrlo para
+  desplegar. Si los scripts de prod-1217c no se corrieron, van antes, como en prod-1218.
+- **Prueba de humo:** la de prod-1218, y además:
+  - el rol consolidado de noviembre de 2026 ya no muestra a los excluidos (eran 8 de 29);
+  - Gestión de Documentos abre, y un documento en ERROR sin registro muestra el botón «Subir XML».
+- **Vuelta atrás:** la misma que la de prod-1218.
+- **No verificado:** lo mismo que en prod-1218. El cambio de lap-saa-1 lo verificó su propio equipo; aquí solo se
+  comprobó que está dentro del EAR.
+
+# prod-1218
+
 ## El EAR
 
 - **Archivo:** `C:\ears\Asoprep\prod-1218\SaaEAR.ear`, en la laptop GN-LIDE01.
