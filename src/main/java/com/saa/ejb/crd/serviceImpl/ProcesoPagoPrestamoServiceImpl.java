@@ -1268,6 +1268,43 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
     }
 
     /**
+     * Precancelación con fecha de pago anterior a hoy: la mora que grabó el proceso de las 02:00 está calculada a HOY,
+     * no a la fecha de pago. La simulación ({@link #recalcularMoraALaFecha}) cobra la mora a la fecha; el motor
+     * ({@code aplicarPagoACuota}) solo cobra lo que está grabado en la cuota. Aquí se graba en la cuota NO pagada la
+     * misma mora a la fecha que mostró la simulación, para que el motor cobre exactamente lo mismo.
+     *
+     * <p>Misma fórmula que {@link #recalcularMoraALaFecha}: sin mora antes de que ASOPREP la cobrara (C43), si no
+     * {@code calcularMoraCuota} a la fecha; la mora pagada es {@code DTPRMRPG}. El saldo de mora que ve el motor es
+     * {@code DTPRMRAA - mora de los PGPR} (con pagos) o {@code DTPRMRAA} (sin pagos), y el total pendiente
+     * {@code DTPRTTLL + interés vencido} (sin pagos) o la suma de los saldos por componente (con pagos).</p>
+     *
+     * <p>No se usa tal cual {@link PrelacionCuotas#fijarMoraALaFecha}: recompone {@code DTPRTTLL} como la suma de los
+     * componentes, y la simulación parte del {@code DTPRTTLL} grabado (que en datos migrados puede diferir de esa suma).
+     * Aquí se usa el helper para los campos de mora y se corrige el total sumando solo la diferencia de mora
+     * ({@code DTPRTTLL - mora anterior + mora nueva}), que es exactamente lo que hace la simulación.</p>
+     */
+    private DetallePrestamo fijarMoraExigibleALaFecha(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha)
+            throws Throwable {
+        long dias = cuota.getFechaVencimiento() != null
+            ? java.time.temporal.ChronoUnit.DAYS.between(cuota.getFechaVencimiento().toLocalDate(), fecha) : 0L;
+        double moraPagada = nvl(cuota.getMoraPagado());
+        // C43 (D-156): sin mora antes de que ASOPREP la cobrara. Igual que recalcularMoraALaFecha.
+        double moraALaFecha = com.saa.ejb.crd.service.ModoCorteCartera.moraNoCobrable(fecha.atStartOfDay())
+            ? moraPagada : procesoMoraPrestamoService.calcularMoraCuota(cuota, tasaDiaria, fecha);
+        double moraAntes = nvl(cuota.getMora());
+        Double totalAntes = cuota.getTotal();
+        PrelacionCuotas.fijarMoraALaFecha(cuota, moraALaFecha, dias, moraPagada);
+        if (totalAntes != null) {
+            double total = redondear(totalAntes - moraAntes + nvl(cuota.getMora()));
+            cuota.setTotal(total);
+            cuota.setTotalConSeguro(total);
+        }
+        System.out.println("  Mora de la cuota #" + cuota.getNumeroCuota() + " (" + cuota.getCodigo() + ") fijada al "
+            + fecha + ": $" + moraAntes + " -> $" + cuota.getMora() + ", total $" + cuota.getTotal());
+        return detallePrestamoService.saveSingle(cuota);
+    }
+
+    /**
      * Desglose de lo ADEUDADO de un préstamo, para el acuerdo de pago con condonación (Frente
      * K) — ver {@code AcuerdoCondonacionServiceImpl#verificarAdeudados} y la previsualización
      * (`GET /rest/accn/.../desglose`, `AcuerdoCondonacionRest`). Único llamador: la condonación
@@ -1588,8 +1625,26 @@ public class ProcesoPagoPrestamoServiceImpl implements ProcesoPagoPrestamoServic
                 // C33c: marca 4 vencida con saldo real. Se cobra completa, como las demás vencidas: su mora a la fecha
                 // queda grabada para que el motor la cobre (la simulación ya la sumó en valorExigible).
                 cuota = fijarMoraMarcaExigible(cuota, tasaDiariaMarcas, fecha);
+            } else {
+                // La mora grabada por el proceso de las 02:00 es a HOY; la simulación la cobró a la fecha de pago.
+                // Se fija la de la fecha (la simulación usa su propia fecha: la efectiva tras el congelamiento).
+                cuota = fijarMoraExigibleALaFecha(cuota, tasaDiariaMarcas, simulacion.getFecha());
             }
             SaldosCuota saldos = motorPagoPrestamoService.calcularSaldosRealesCuota(cuota);
+            // Barrera: lo que el motor va a cobrar de esta cuota debe ser lo que mostró la simulación. Un desfase
+            // aquí terminaría en el asiento (control "aportes consumidos vs. liquidado"), así que no se graba nada.
+            double pendienteSimulado = 0.0;
+            for (CuotaExigible ce : simulacion.getExigibles()) {
+                if (ce.getIdCuota() != null && ce.getIdCuota().equals(cuota.getCodigo())) {
+                    pendienteSimulado = nvl(ce.getPendiente());
+                    break;
+                }
+            }
+            if (Math.abs(redondear(saldos.getTotalPendiente()) - pendienteSimulado) > TOLERANCIA) {
+                throw new IncomeException("Préstamo " + prestamo.getCodigo() + ", cuota #" + cuota.getNumeroCuota()
+                    + ": pendiente a cobrar $" + redondear(saldos.getTotalPendiente()) + " vs. simulado $"
+                    + pendienteSimulado + "; la mora de la cuota no coincide con la simulada; no se graba nada.");
+            }
             if (saldos.getTotalPendiente() <= TOLERANCIA) {
                 continue;
             }
