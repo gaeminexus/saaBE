@@ -981,3 +981,20 @@ en los cinco `.jrxml`, recompilar y verificar fill.
 |---|---|---|---|
 | §14.7 reportes de nómina sin EXCLUIDA/ANULADA (5 `.jrxml` + `.jasper` + doc) | saaBE | `b7e61b4c` | diff revisado, `verificar-fill-jasper` 5/5 OK. Falta: rol consolidado de noviembre en producción = 21 personas |
 | §14.4 "Subir XML" en ERROR sin registro (`puedeSubirXml`) | saaFE | `334876d` | diff revisado, `ng build --configuration development` OK. Falta: `lap1-11` antes de recargar la 1905 |
+
+### 14.9 Hallazgo 2026-12-21: precancelación con fecha de pago anterior a hoy no cuadra (préstamo 69830, evento 3479)
+
+Error: "El cruce de aportes de la precancelación no cuadra: aportes consumidos $10967.45 vs. liquidado $10972.35"
+(`ContabilidadPrestamoServiceImpl:998`). Fecha de pago 01-12, contable 21-12, 4 cuotas vencidas. Nada quedó
+grabado: `IncomeException` es `@ApplicationException(rollback = true)`.
+
+Causa (leída en el código, sin confirmar con datos): `ProcesoPagoPrestamoServiceImpl.calcularPrecancelacion` recalcula
+la mora de cada cuota exigible **a la fecha de pago** (`recalcularMoraExigible` → `recalcularMoraALaFecha`), y con eso
+se arma el total que paga el partícipe. Pero el bucle de pago de `precancelar` (~línea 1585) solo fija la mora a la
+fecha en las marcas PAGADAS (`fijarMoraMarcaExigible`); en las vencidas normales paga
+`calcularSaldosRealesCuota(cuota).getTotalPendiente()`, que trae la mora **grabada por el proceso de las 02:00 al día
+de hoy**. Diferencia = mora del 01-12 al 21-12 de las vencidas ($4,90). Pasa con toda precancelación con fecha de pago
+anterior a hoy y cuotas vencidas; el control contable la frena.
+
+Corrección propuesta (pendiente de decisión del usuario): en el bucle, fijar también en las vencidas normales la mora
+a la fecha, con la misma fórmula que la simulación. Rodeo inmediato: fecha de pago = hoy (cobra 20 días más de mora).
