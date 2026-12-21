@@ -2,6 +2,23 @@
 
 **Lo despliega el líder.** El equipo `lap-saa-2` no despliega.
 
+# prod-1221 (2026-12-21, reemplaza a prod-1218b)
+
+- **Archivo:** `C:\ears\Asoprep\prod-1221\SaaEAR.ear`, SHA-256
+  `177FBD1659412EB4AE713C1C7675D55E051255AC62D751273F24853B4061094C`, 64.134.681 bytes.
+- **Backend:** saaBE `3bdc0188` (origin/main), worktree limpio, `mvn clean package -DskipTests`.
+- **Frontend:** el mismo `SaaFE.war` de prod-1218b (saaFE `334876d`). saaFE no cambió.
+- **Es prod-1218b más el arreglo del ATS** (`sri/ATS-CLIENTE-EXTERIOR-DENOCLI-IDCLIENTE.md`):
+  - el nombre de un cliente con pasaporte o del exterior (`denoCli`) sale sin tildes, ñ ni signos;
+  - la pantalla del ATS avisa cuando una identificación de cliente o proveedor no tiene de 3 a 13 letras o dígitos.
+    El valor se declara igual, así que el DIMM lo sigue rechazando hasta que se corrija el titular.
+- **Scripts:** ninguno nuevo. Si los de prod-1217c no se corrieron, van antes, como en prod-1218.
+- **Prueba de humo:** la de prod-1218b, y además generar el ATS del periodo del cliente del exterior sin enviarlo:
+  - sale el aviso del nombre ajustado;
+  - sale el aviso de la identificación de 15 dígitos, una sola vez;
+  - el XML lleva `denoCli` sin el punto.
+- **Vuelta atrás:** prod-1218b; si no se desplegó, la de prod-1218.
+
 # prod-1218b (2026-12-18, reemplaza a prod-1218, que no se desplegó)
 
 - **Archivo:** `C:\ears\Asoprep\prod-1218b\SaaEAR.ear`, SHA-256
