@@ -109,6 +109,15 @@ public class DocumentoImpresoServiceImpl implements DocumentoImpresoService {
     }
 
     @Override
+    public boolean esFirmadoExigidoDeSolicitud(Long idTipoAdjunto) throws Throwable {
+        System.out.println("esFirmadoExigidoDeSolicitud - idTipoAdjunto=" + idTipoAdjunto);
+        if (idTipoAdjunto == null) {
+            return false;
+        }
+        return ReglaDocumentoImpreso.esFirmadoExigidoDeSolicitud(documentoImpresoDaoService.selectActivos(), idTipoAdjunto);
+    }
+
+    @Override
     public String errorAlAprobar(Prestamo prestamo) throws Throwable {
         if (!ReglaDocumentoImpreso.activa() || prestamo == null || prestamo.getCodigo() == null) {
             return null;

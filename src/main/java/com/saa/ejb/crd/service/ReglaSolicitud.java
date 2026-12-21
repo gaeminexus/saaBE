@@ -344,6 +344,17 @@ public final class ReglaSolicitud {
         return CODIGO_NO_EDITABLE + ": la solicitud está en estado " + estado + "; solo se escribe en ella cuando está INGRESADA (1) o DEVUELTA (3).";
     }
 
+    /**
+     * Como {@link #errorDeEdicion}, para crear un adjunto: además de INGRESADA (1) y DEVUELTA (3), con la solicitud EN_APROBACION (2) pasa
+     * solo si el adjunto es el firmado exigido de un documento aplicable. Los demás estados y tipos siguen cerrados. {@code null} si se puede.
+     */
+    public static String errorDeEdicionAdjunto(Long estado, boolean esFirmadoExigido) {
+        if (estado != null && estado == 2L && esFirmadoExigido) {
+            return null;
+        }
+        return errorDeEdicion(estado);
+    }
+
     /** Un nivel pendiente cumple el filtro de la bandeja si no se pidió ninguno o es el pedido. */
     public static boolean cumpleNivel(Long nivelPedido, Long nivelPendiente) {
         return nivelPedido == null || nivelPedido.equals(nivelPendiente);

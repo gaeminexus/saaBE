@@ -122,6 +122,12 @@ public interface SolicitudPrestamoService extends EntityService<SolicitudPrestam
      */
     void exigeEditable(Long idSolicitud) throws Throwable;
 
+    /**
+     * Igual que {@link #exigeEditable}, para CREAR un adjunto: con la solicitud EN_APROBACION (2) también pasa si {@code idTipoAdjunto} es el firmado
+     * exigido de un documento aplicable a la solicitud (CRD.DOIM). Cualquier otro caso responde el mismo {@code SOLICITUD_NO_EDITABLE}.
+     */
+    void exigeEditableParaAdjunto(Long idSolicitud, Long idTipoAdjunto) throws Throwable;
+
     /** La bandeja con el nivel pendiente de cada solicitud en aprobación; con {@code nivel}, solo las que lo tienen pendiente (orden del nivel). */
     List<SolicitudPrestamo> bandeja(List<Long> estados, Long idUsuario, Long nivel) throws Throwable;
 }

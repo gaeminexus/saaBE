@@ -45,6 +45,24 @@ public final class ReglaDocumentoImpreso {
         return d.getExigeFirmado() != null && d.getExigeFirmado().longValue() == 1L && d.getIdTipoAdjunto() != null;
     }
 
+    /**
+     * ¿Es {@code idTipoAdjunto} el firmado exigido de algún documento aplicable a una solicitud? Basta una fila activa (estado 1) con
+     * exigeFirmado = 1, ese tipo de adjunto y aplica S o A. No se mira el monto ni la propiedad: con la solicitud en aprobación el firmado se puede
+     * subir aunque no hiciera falta, y no hace daño.
+     */
+    public static boolean esFirmadoExigidoDeSolicitud(List<DocumentoImpreso> filas, Long idTipoAdjunto) {
+        if (idTipoAdjunto == null || filas == null) {
+            return false;
+        }
+        for (DocumentoImpreso d : filas) {
+            if (d != null && d.getEstado() != null && d.getEstado().longValue() == 1L && exigeFirmado(d)
+                && idTipoAdjunto.equals(d.getIdTipoAdjunto()) && aplicaEnContexto(d.getAplica(), false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Motivo por el que la fila NO se puede guardar, o null. */
     public static String errorDeFila(DocumentoImpreso d) {
         if (d == null) {

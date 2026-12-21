@@ -17,6 +17,9 @@ public interface DocumentoImpresoService extends EntityService<DocumentoImpreso>
     /** Los documentos que se imprimen con un préstamo, según su monto. Solo lectura. */
     Map<String, Object> aplicablesDePrestamo(Long idPrestamo) throws Throwable;
 
+    /** ¿El tipo de adjunto es el firmado exigido de algún documento aplicable a una solicitud (fila activa, exigeFirmado = 1, aplica S o A)? Solo lectura. */
+    boolean esFirmadoExigidoDeSolicitud(Long idTipoAdjunto) throws Throwable;
+
     /**
      * Motivo por el que NO se puede aprobar el préstamo por falta de un documento firmado, o null si se puede. Siempre null con
      * {@code saa.crd.licitudFondosAntesDeAprobar} apagada.

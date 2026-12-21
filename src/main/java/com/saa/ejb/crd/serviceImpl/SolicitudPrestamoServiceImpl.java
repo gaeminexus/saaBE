@@ -108,6 +108,9 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
     private com.saa.ejb.crd.service.CalificacionRiesgoService calificacionRiesgoService;
 
     @EJB
+    private com.saa.ejb.crd.service.DocumentoImpresoService documentoImpresoService;
+
+    @EJB
     private SolicitudPrestamoDaoService solicitudDao;
 
     @EJB
@@ -916,6 +919,23 @@ public class SolicitudPrestamoServiceImpl implements SolicitudPrestamoService {
             throw new IncomeException(CODIGO_NO_ENCONTRADA + ": no existe la solicitud " + idSolicitud);
         }
         String error = ReglaSolicitud.errorDeEdicion(s.getEstado());
+        if (error != null) {
+            throw new IncomeException(error);
+        }
+    }
+
+    @Override
+    public void exigeEditableParaAdjunto(Long idSolicitud, Long idTipoAdjunto) throws Throwable {
+        if (idSolicitud == null || !ReglaSolicitud.activa()) {
+            return;
+        }
+        SolicitudPrestamo s = solicitudDao.find(new SolicitudPrestamo(), idSolicitud);
+        if (s == null) {
+            throw new IncomeException(CODIGO_NO_ENCONTRADA + ": no existe la solicitud " + idSolicitud);
+        }
+        // Solo con la solicitud en aprobación hace falta saber si el tipo es el firmado exigido: se evita la consulta en los demás estados.
+        boolean firmadoExigido = s.getEstado() != null && s.getEstado() == 2L && documentoImpresoService.esFirmadoExigidoDeSolicitud(idTipoAdjunto);
+        String error = ReglaSolicitud.errorDeEdicionAdjunto(s.getEstado(), firmadoExigido);
         if (error != null) {
             throw new IncomeException(error);
         }

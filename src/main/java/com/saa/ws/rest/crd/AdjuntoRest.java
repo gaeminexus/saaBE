@@ -102,7 +102,9 @@ public class AdjuntoRest {
         System.out.println("LLEGA AL SERVICIO POST - ADJUNTO");
         try {
             if (registro != null && registro.getIdSolicitud() != null) {
-                solicitudPrestamoService.exigeEditable(registro.getIdSolicitud());
+                // Con la solicitud en aprobación solo se crea el firmado exigido; el tipo viaja en tipoAdjunto.codigo.
+                solicitudPrestamoService.exigeEditableParaAdjunto(registro.getIdSolicitud(),
+                        registro.getTipoAdjunto() != null ? registro.getTipoAdjunto().getCodigo() : null);
             }
             Adjunto resultado = adjuntoService.saveSingle(registro);
             return Response.status(Response.Status.CREATED).entity(resultado).type(MediaType.APPLICATION_JSON).build();
