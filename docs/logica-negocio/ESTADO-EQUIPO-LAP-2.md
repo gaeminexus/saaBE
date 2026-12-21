@@ -53,7 +53,7 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
   Revisado por el árbitro.
 - **El número de 15 dígitos lo sigue rechazando el DIMM:** el contador tiene que dar uno de hasta 13 caracteres. El
   código solo avisa.
-- EAR: prod-1221 (`C:earsAsoprepprod-1221SaaEAR.ear`, SHA-256 `177FBD16…4061094C`), que reemplaza a prod-1218b.
+- EAR: prod-1221 (`C:\ears\Asoprep\prod-1221\SaaEAR.ear`, SHA-256 `177FBD16…4061094C`), que reemplaza a prod-1218b.
 
 ## Hallazgos
 
