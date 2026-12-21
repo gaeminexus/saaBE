@@ -2,6 +2,28 @@
 
 **Lo despliega el líder.** El equipo `lap-saa-2` no despliega.
 
+# prod-1221b (2026-12-21, reemplaza a prod-1221)
+
+- **Archivo:** `C:\ears\Asoprep\prod-1221b\SaaEAR.ear`, SHA-256
+  `8AA9D0F2F4FDE560394DB178A6BD0101CB59D5699EE4DC04F3930C7EE469AE0A`, 64.136.500 bytes.
+- **Backend:** saaBE `76052839` (origin/main), worktree limpio, `mvn clean package -DskipTests`.
+- **Frontend:** saaFE `526c456` (origin/main), `ng build` de producción. Se arma igual que prod-1218.
+- **Es prod-1221 más el firmado con la solicitud en comité** (`crd/API-FIRMADO-CON-SOLICITUD-EN-COMITE.md`):
+  - con la solicitud en aprobación se puede subir el firmado exigido (formulario de licitud de fondos) desde la
+    tarjeta «Documentos que se firman»;
+  - los demás adjuntos, cambios y borrados siguen cerrados;
+  - antes, el comité no podía aprobar una solicitud de USD 10.000 o más que llegara sin el firmado.
+- **Verificado:** `mvn -q compile`; pruebas `correr-pruebas-firmadoencomite.sh` 30/0 y
+  `correr-pruebas-documentoimpreso.sh` 37/0 (las de omen-saa-1 siguen pasando); `ng build` sin errores. Dentro del
+  EAR están las clases nuevas y el texto nuevo del FE.
+- **Scripts:** ninguno nuevo. Si los de prod-1217c no se corrieron, van antes, como en prod-1218.
+- **Prueba de humo:** la de prod-1221, y además:
+  - en una solicitud de USD 10.000 o más que esté en comité, subir el firmado desde la tarjeta → «Firmado cargado»;
+    después, el comité aprueba sin `LICITUD_SIN_FIRMA`;
+  - en esa misma solicitud, la sección Adjuntos sigue rechazando otro tipo.
+- **Vuelta atrás:** prod-1221, o lo que corresponda de prod-1218b y prod-1218 si esos no se desplegaron.
+- **No verificado:** el flujo contra Oracle y WildFly.
+
 # prod-1221 (2026-12-21, reemplaza a prod-1218b)
 
 - **Archivo:** `C:\ears\Asoprep\prod-1221\SaaEAR.ear`, SHA-256

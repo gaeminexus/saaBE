@@ -55,6 +55,17 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
   código solo avisa.
 - EAR: prod-1221 (`C:\ears\Asoprep\prod-1221\SaaEAR.ear`, SHA-256 `177FBD16…4061094C`), que reemplaza a prod-1218b.
 
+### §3 — Firmado de licitud con la solicitud en comité (2026-12-21)
+- **Defecto:** con la exigencia encendida, el comité no podía aprobar una solicitud de USD 10.000 o más sin el
+  firmado, y en EN_APROBACION la solicitud no admitía adjuntos.
+- Diseño: `docs/logica-negocio/crd/API-FIRMADO-CON-SOLICITUD-EN-COMITE.md` (espejo en saaFE).
+- Código: BE `76052839` (pruebas 30/0, y las de omen-saa-1 37/0), FE `526c456` (`ng build` OK). Revisado por el
+  árbitro.
+- Amplía el trabajo de omen-saa-1 del 17-dic sin cambiar su comportamiento. Avisarles requiere autorización del
+  usuario.
+- EAR: prod-1221b (`C:\ears\Asoprep\prod-1221b\SaaEAR.ear`, SHA-256 `8AA9D0F2…C7EE469AE0A`), que reemplaza a
+  prod-1221.
+
 ## Hallazgos
 
 ### H-1 — Un cobro aprobado queda colgado si el préstamo se cancela antes de procesarlo (2026-12-18, sin corregir)
