@@ -998,3 +998,11 @@ anterior a hoy y cuotas vencidas; el control contable la frena.
 
 Corrección propuesta (pendiente de decisión del usuario): en el bucle, fijar también en las vencidas normales la mora
 a la fecha, con la misma fórmula que la simulación. Rodeo inmediato: fecha de pago = hoy (cobra 20 días más de mora).
+
+**Corregido (2026-12-21, autorizado por el usuario):** saaBE `2f0568ad`. Las vencidas no pagadas se cobran con la mora
+a la fecha de la simulación (`fijarMoraExigibleALaFecha`) y hay una barrera por cuota contra el pendiente simulado.
+Árbitro: diff revisado, `mvn -q -o compile` OK, C33 120/0. No probado contra base. Pendiente menor: las marcas usan
+`fecha` sin el ajuste por fallecimiento (la simulación usa la ajustada); solo afecta a préstamos congelados, y esa
+propiedad está apagada.
+**EAR:** por decisión del usuario, NO se arma todavía. Se hará UN solo EAR con los cambios de todos los equipos cuando
+el otro equipo termine.
