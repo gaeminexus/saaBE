@@ -45,6 +45,16 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
     `D8A939FD…8F2E9BF5`. Lleva saaBE `e0bd100b` y saaFE `334876d`; es prod-1218 más los reportes de nómina y el
     «Subir XML» en ERROR de lap-saa-1. Sin scripts nuevos.
 
+### §2 — ATS: nombre del cliente del exterior y aviso de identificación (2026-12-21)
+- El DIMM rechazó el ATS por un cliente del exterior: identificación de 15 dígitos y nombre con un punto. Es una venta
+  (el arriendo de un piso del edificio del fondo) y se declara con pasaporte (06), por decisión del usuario.
+- Diseño: `docs/logica-negocio/sri/ATS-CLIENTE-EXTERIOR-DENOCLI-IDCLIENTE.md`.
+- Código: `TextoAts` + `GeneradorAtsServiceImpl`. Compilado y con pruebas 20/0 (`correr-pruebas-textoats.sh`).
+  Revisado por el árbitro.
+- **El número de 15 dígitos lo sigue rechazando el DIMM:** el contador tiene que dar uno de hasta 13 caracteres. El
+  código solo avisa.
+- EAR: prod-1221, que reemplaza a prod-1218b.
+
 ## Hallazgos
 
 ### H-1 — Un cobro aprobado queda colgado si el préstamo se cancela antes de procesarlo (2026-12-18, sin corregir)

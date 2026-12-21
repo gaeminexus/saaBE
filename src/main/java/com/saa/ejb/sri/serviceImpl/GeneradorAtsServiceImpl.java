@@ -8,6 +8,7 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -39,6 +40,7 @@ import com.saa.model.cxp.FacturaCompra;
 import com.saa.model.cxp.LiquidacionCompraCompra;
 import com.saa.model.cxp.NotaCreditoCompra;
 import com.saa.model.cxp.NotaDebitoCompra;
+import com.saa.ejb.sri.util.TextoAts;
 import com.saa.model.tsr.Titular;
 import com.saa.rubros.Estado;
 import com.saa.rubros.Rubros;
@@ -1096,8 +1098,11 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
         w.writeCharacters("  ");
         w.writeStartElement("compras");
         w.writeCharacters("\n");
+        // Titulares ya avisados por identificación inválida: un aviso por titular, no por documento.
+        Set<Long> proveedoresAvisados = new HashSet<Long>();
+        Set<Long> clientesAvisados = new HashSet<Long>();
         for (LineaCompra c : compras) {
-            writeDetalleCompra(w, c, retencionesCompra, clavesRetencionUsadas, avisos);
+            writeDetalleCompra(w, c, retencionesCompra, clavesRetencionUsadas, avisos, proveedoresAvisados);
         }
         w.writeCharacters("  ");
         w.writeEndElement();
@@ -1127,7 +1132,7 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
         w.writeStartElement("ventas");
         w.writeCharacters("\n");
         for (LineaVenta v : ventas) {
-            writeDetalleVenta(w, v, avisos);
+            writeDetalleVenta(w, v, avisos, clientesAvisados);
         }
         w.writeCharacters("  ");
         w.writeEndElement();
@@ -1186,7 +1191,8 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
     }
 
     private void writeDetalleCompra(XMLStreamWriter w, LineaCompra c, Map<String, RetencionInfo> retenciones,
-            Set<String> clavesRetencionUsadas, List<String> avisos) throws Exception {
+            Set<String> clavesRetencionUsadas, List<String> avisos, Set<Long> proveedoresAvisados)
+            throws Exception {
         w.writeCharacters("    ");
         w.writeStartElement("detalleCompras");
         w.writeCharacters("\n");
@@ -1196,6 +1202,7 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
         String tpIdProv = tipoIdentificacionCompra(c.titular);
         writeElement(w, "tpIdProv", tpIdProv, 6);
         writeElement(w, "idProv", nvl(c.titular.getIdentificacion(), ""), 6);
+        avisarIdentificacionInvalida("Proveedor", c.titular, proveedoresAvisados, avisos);
         writeElement(w, "tipoComprobante", nvl(c.tipoComprobante, ""), 6);
         // Decisión del usuario 2026-09-09 (DIAGNOSTICO-ATS-RECHAZADO-VALIDADOR.md §A.5): NULL ->
         // "NO". Es una afirmación tributaria, no un default técnico -- el archivo autorizado de
@@ -1354,13 +1361,34 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
         w.writeCharacters("\n");
     }
 
-    private void writeDetalleVenta(XMLStreamWriter w, LineaVenta v, List<String> avisos) throws Exception {
+    /**
+     * Avisa, una vez por titular, que la identificación no cumple el XSD (3 a 13 letras o dígitos). El valor
+     * se escribe igual en el archivo: qué identificación lleva el titular lo decide quien declara.
+     */
+    private void avisarIdentificacionInvalida(String rol, Titular titular, Set<Long> yaAvisados,
+            List<String> avisos) {
+        String identificacion = nvl(titular.getIdentificacion(), "").trim();
+        if (TextoAts.identificacionValida(identificacion) || !yaAvisados.add(titular.getCodigo())) {
+            return;
+        }
+        String nombre = nvl(titular.getRazonSocial(), "").trim();
+        if (nombre.isEmpty()) {
+            nombre = nvl(titular.getNombre(), "").trim();
+        }
+        avisos.add(rol + " " + titular.getCodigo() + " (" + nombre + "): la identificación '" + identificacion
+                + "' tiene " + identificacion.length() + " caracteres o signos no permitidos; el SRI admite "
+                + "de 3 a 13 letras o dígitos. El DIMM rechazará el archivo. Corregir el titular antes de declarar.");
+    }
+
+    private void writeDetalleVenta(XMLStreamWriter w, LineaVenta v, List<String> avisos, Set<Long> clientesAvisados)
+            throws Exception {
         w.writeCharacters("    ");
         w.writeStartElement("detalleVentas");
         w.writeCharacters("\n");
         String tpIdCliente = tipoIdentificacionVenta(v.titular);
         writeElement(w, "tpIdCliente", tpIdCliente, 6);
         writeElement(w, "idCliente", nvl(v.titular.getIdentificacion(), ""), 6);
+        avisarIdentificacionInvalida("Cliente", v.titular, clientesAvisados, avisos);
         // parteRelVtas (no "parteRel" -- nombre distinto del lado compras, DIAGNOSTICO-ATS-
         // RECHAZADO-VALIDADOR.md §3). Mismo default "NO" que en compras y por la misma decisión
         // del usuario (§A.5): NULL -> "NO", afirmación tributaria a revertir si contabilidad marca
@@ -1388,11 +1416,15 @@ public class GeneradorAtsServiceImpl implements GeneradorAtsService {
             String nombreTitular = v.titular.getNombre();
             String denoCli = (razonSocial != null && !razonSocial.trim().isEmpty()) ? razonSocial.trim()
                     : (nombreTitular != null && !nombreTitular.trim().isEmpty() ? nombreTitular.trim() : null);
-            // Sin límite de largo documentado para "denoCli" en CATALOGO-ATS.md ni en
-            // LEVANTAMIENTO-ATS-103-104.md (a diferencia de razonSocial del facturador, que sí lo
-            // tiene -- ver resolverRazonSocial): no se trunca, se emite tal cual.
-            if (denoCli != null) {
-                writeElement(w, "denoCli", denoCli, 6);
+            // El XSD (denoProvType) sólo admite letras y dígitos ASCII y espacios, así que
+            // se normaliza (ver TextoAts) y, si cambió, se avisa. Máximo 500 caracteres.
+            String denoNormalizada = TextoAts.normalizarDenominacion(denoCli);
+            if (denoNormalizada != null) {
+                writeElement(w, "denoCli", denoNormalizada, 6);
+                if (!denoNormalizada.equals(denoCli)) {
+                    avisos.add("Cliente " + v.titular.getCodigo() + ": el nombre se declaró como '"
+                            + denoNormalizada + "' (el SRI no acepta tildes, ñ ni signos)");
+                }
             } else {
                 avisos.add("Cliente " + v.titular.getCodigo() + " (tpIdCliente=06, pasaporte) sin razón "
                         + "social ni nombre: el SRI exige <denoCli> para ese tipo de identificación y no "
