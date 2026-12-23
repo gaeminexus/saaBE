@@ -2,6 +2,29 @@
 
 **Lo despliega el líder.** El equipo `lap-saa-2` no despliega.
 
+# prod-1223 (2026-12-23, reemplaza a prod-1221b)
+
+- **Archivo:** `C:\ears\Asoprep\prod-1223\SaaEAR.ear`, SHA-256
+  `ADEB7B6DDE0F170B2F059712A33A4DDBA3582C2324EB374EB3F5C32610B3156C`, 64.137.387 bytes.
+- **Backend:** saaBE `eb2f7ddd` (origin/main), worktree limpio, `mvn clean package -DskipTests`.
+- **Frontend:** el mismo `SaaFE.war` de prod-1221b (saaFE `526c456`), comparado byte a byte. saaFE no cambió.
+- **Es prod-1221b más el valor del día de vacaciones** (`rhh/VALOR-DIA-VACACIONES-MESES-SIN-BASE.md`):
+  - la base sale de los renglones de la nómina, y solo cuentan los meses con base y días;
+  - solo se ponderan los saldos de apertura.
+- **Verificado:** `mvn -q compile` y las pruebas `correr-pruebas-valordiavacaciones.sh`, 17/0. Las clases nuevas
+  están dentro del EAR.
+- **Scripts:** ninguno nuevo.
+- **Después de desplegar, en este orden:**
+  1. **Prueba de solo lectura:** `GET /SaaBE/rest/sldv/valorDia/{idEmpleado}/2026-12-01` del colaborador de la
+     solicitud #81 → unos 66,67, antes 39,10. Si da error, la JPQL nueva falla: volver a prod-1221b.
+  2. **Volver a correr la acreditación de vacaciones** de 2026 (pantalla «Acreditar vacaciones» o
+     `POST /rest/sldv/acreditar`), con un corte **igual o posterior** al de la última corrida. Con un corte anterior,
+     los días asignados bajan.
+  3. **Solicitudes de diciembre #81, #82, #83 y #84:** anular la aprobación y volver a aprobar cada una, y
+     recalcular diciembre.
+- **Vuelta atrás:** prod-1221b.
+- **No verificado:** las dos consultas JPQL nuevas contra Oracle y WildFly.
+
 # prod-1221b (2026-12-21, reemplaza a prod-1221)
 
 - **Archivo:** `C:\ears\Asoprep\prod-1221b\SaaEAR.ear`, SHA-256

@@ -66,6 +66,16 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
 - EAR: prod-1221b (`C:\ears\Asoprep\prod-1221b\SaaEAR.ear`, SHA-256 `8AA9D0F2…C7EE469AE0A`), que reemplaza a
   prod-1221.
 
+### §4 — Valor del día de vacaciones (2026-12-23, H-2)
+- Diseño: `docs/logica-negocio/rhh/VALOR-DIA-VACACIONES-MESES-SIN-BASE.md`.
+- Código: BE `eb2f7ddd`, pruebas 17/0. Revisado por el árbitro.
+- La consulta C1 confirmó la causa: de enero a julio, `PVNM` tipo 3 tiene filas con valor pero sin base (carga
+  histórica).
+- La consulta C2 encontró 7 solicitudes de 2026: 3 en periodos cerrados (#21, #41, #62) y 4 en diciembre, abierto
+  (#81 a #84).
+- La consulta C3: varios saldos 2026 `'N'` tienen un valor del día por debajo del SBU/30. Por ejemplo, 9,84.
+- EAR: prod-1223 (`C:\ears\Asoprep\prod-1223\SaaEAR.ear`, SHA-256 `ADEB7B6D…10B3156C`), que reemplaza a prod-1221b.
+
 ## Hallazgos
 
 ### H-2 — El valor del día de vacaciones cuenta días de meses sin base (2026-12-23, sin corregir)
