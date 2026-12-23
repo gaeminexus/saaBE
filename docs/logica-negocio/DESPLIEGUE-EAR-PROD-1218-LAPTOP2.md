@@ -20,8 +20,12 @@
   2. **Volver a correr la acreditación de vacaciones** de 2026 (pantalla «Acreditar vacaciones» o
      `POST /rest/sldv/acreditar`), con un corte **igual o posterior** al de la última corrida. Con un corte anterior,
      los días asignados bajan.
-  3. **Solicitudes de diciembre #81, #82, #83 y #84:** anular la aprobación y volver a aprobar cada una, y
-     recalcular diciembre.
+  3. **Solicitudes de diciembre #81, #82, #83 y #84:**
+     - en Gestión → Vacaciones, filtrar por estado «Aprobada» y, en cada una, pulsar el botón «Cancelar» (ícono
+       `block`) con un motivo. Eso llama a `anularAprobacion`: la novedad queda anulada, los días vuelven al saldo
+       y la solicitud pasa a ANULADA, **que ya no se puede volver a aprobar**;
+     - crear una **solicitud nueva** con las mismas fechas y aprobarla;
+     - recalcular diciembre.
 - **Vuelta atrás:** prod-1221b.
 - **No verificado:** las dos consultas JPQL nuevas contra Oracle y WildFly.
 
