@@ -2,7 +2,27 @@
 
 **Lo despliega el líder.** El equipo `lap-saa-2` no despliega.
 
-# prod-1223b (2026-12-23, reemplaza a prod-1223)
+# prod-1223c (2026-12-23, reemplaza a prod-1223; prod-1223b NO SE USA)
+
+- **Archivo:** `C:\ears\Asoprep\prod-1223c\SaaEAR.ear`, SHA-256
+  `75C52726F23F91E31515F751E0F49731B745AD9FAAA4301D788F2D4C9AE26422`, 64.138.096 bytes.
+- **Backend:** saaBE `d22b0e36` (el código es el de `860a34e9`; después solo cambiaron documentos).
+  **Frontend:** saaFE `f96342fc`, con `ng build` de producción.
+- **Es lo de prod-1223b más:** Novedades no ofrece para aprobar las novedades anuladas. Las muestra como «No ·
+  anulada», sin editar ni borrar.
+- **Por qué prod-1223b no sirve:** su `SaaFE.war` llevaba el sitio dentro de una carpeta `browser/` en vez de en la
+  raíz, y `/Saa/` respondía **Forbidden**. Se desplegó, falló, y el usuario volvió a prod-1223. En prod-1223c se
+  comparó la lista de archivos del `SaaFE.war` con la de prod-1223: es idéntica salvo el hash de `main-*.js`.
+- **Comprobado dentro del EAR:**
+  - en el FE, los textos «Anular aprobación» y «Novedad anulada: no entra en el rol»;
+  - en el BE, `ReglaAnularSinNovedad` y `ReglaValorDiaVacaciones`.
+- **Scripts:** ninguno.
+- **Después de desplegar:**
+  1. abrir `/Saa/`, que debe cargar el inicio de sesión;
+  2. terminar la #82: anular la aprobación, crear la solicitud nueva, aprobarla y recalcular diciembre.
+- **Vuelta atrás:** prod-1223.
+
+# prod-1223b (2026-12-23) — DEFECTUOSO, NO USAR: `/Saa/` da Forbidden
 
 - **Archivo:** `C:\ears\Asoprep\prod-1223b\SaaEAR.ear`, SHA-256
   `6DEE26B6CE264D916EBECA47BB82C262526263E54CD8D3875BF471243DDDAD60`, 64.137.839 bytes.

@@ -80,7 +80,13 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
   (pruebas 9/0).
 - **Pantalla de Vacaciones:** filtros, textos en los botones y protección en Novedades
   (`rhh/PANTALLA-VACACIONES-FILTROS-Y-AYUDAS.md`). FE `e521f1d`.
-- EAR: prod-1223b (`C:\ears\Asoprep\prod-1223b\SaaEAR.ear`, SHA-256 `6DEE26B6…3DDDAD60`), que reemplaza a prod-1223.
+- EAR prod-1223b: **DEFECTUOSO**. El sitio quedó dentro de `browser/` en el `SaaFE.war` y `/Saa/` respondía
+  Forbidden. El usuario volvió a prod-1223.
+- **Novedades sin anuladas en «Por aprobar»:** FE `f96342fc`.
+- EAR: prod-1223c (`C:\ears\Asoprep\prod-1223c\SaaEAR.ear`, SHA-256 `75C52726…C9AE26422`), que reemplaza a
+  prod-1223. Su `SaaFE.war` se comparó con el de prod-1223.
+- **Lección:** al volver a armar el `SaaFE.war`, el contenido de `dist/saaFE/browser/` va en la **raíz** del WAR.
+  Antes de entregar, comparar la lista de archivos con la del EAR anterior.
 
 ## Hallazgos
 
