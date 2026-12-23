@@ -2,6 +2,31 @@
 
 **Lo despliega el líder.** El equipo `lap-saa-2` no despliega.
 
+# prod-1223d (2026-12-23, reemplaza a prod-1223c)
+
+- **Archivo:** `C:\ears\Asoprep\prod-1223d\SaaEAR.ear`, SHA-256
+  `379588C8BB27F560CA0339A2B2BED6917952F66C7595007EB389BA41720C952C`, 64.139.361 bytes.
+- **Backend:** saaBE `c49dcd0b`. **Frontend:** saaFE `f7a4a828`, con `ng build` de producción. La estructura del
+  `SaaFE.war` es igual a la de prod-1223.
+- **Es prod-1223c más:**
+  - **vacaciones gozadas pagadas al sueldo**, con la propiedad nueva `saa.rhh.vacacionesGozadasAlSueldo`
+    (`rhh/VACACIONES-GOZADAS-AL-SUELDO.md`). Encendida, sueldo más vacaciones da exacto el sueldo mensual;
+  - el aviso de «novedades sin aprobar» del periodo ya no cuenta las anuladas.
+- **Verificado:** `mvn -q compile`; pruebas 15/0 (`vacacionesgozadas`), 9/0 y 17/0; `ng build` sin errores. Las
+  clases nuevas están dentro del EAR.
+- **Antes de desplegar: encender la propiedad** en el WildFly de producción. Sin ella, todo sigue como en
+  prod-1223c. Con jboss-cli:
+  `/system-property=saa.rhh.vacacionesGozadasAlSueldo:add(value=true)`
+  O en `standalone.xml`, dentro de `<system-properties>`:
+  `<property name="saa.rhh.vacacionesGozadasAlSueldo" value="true"/>`.
+- **Scripts:** ninguno.
+- **Después de desplegar:**
+  1. abrir `/Saa/`, que debe cargar el inicio de sesión;
+  2. rehacer **solo** las dos solicitudes de diciembre que no cerraban al sueldo: anular la aprobación, crear una
+     nueva con las mismas fechas, aprobar y recalcular. La novedad debe ser sueldo × días / 30, y sueldo más
+     vacaciones debe dar el sueldo mensual exacto.
+- **Vuelta atrás:** prod-1223c. Si solo se quiere volver a 1/24, basta poner la propiedad en `false`.
+
 # prod-1223c (2026-12-23, reemplaza a prod-1223; prod-1223b NO SE USA)
 
 - **Archivo:** `C:\ears\Asoprep\prod-1223c\SaaEAR.ear`, SHA-256
