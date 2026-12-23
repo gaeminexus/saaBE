@@ -68,6 +68,25 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
 
 ## Hallazgos
 
+### H-2 — El valor del día de vacaciones cuenta días de meses sin base (2026-12-23, sin corregir)
+- **Caso.** Un colaborador con sueldo de 2.000 tomó 4 días en diciembre de 2026 (solicitud #81). La novedad «Vacaciones
+  pagadas» salió en 156,38, es decir 39,10 por día. Con el sueldo descontado (1.733,33), cobra 110,29 menos que su
+  sueldo.
+- **Datos (los corrió el usuario).**
+  - De enero a julio, los meses están cerrados y tienen días en `ACMN` tipo 10 (12 y 30), pero **no tienen base de
+    vacaciones** en `PVNM` tipo 3.
+  - De agosto a noviembre, base 2.000 y 30 días.
+  - Saldo migrado: 10,25 días pendientes a 49,4846 por día.
+- **Causa** (`AcreditacionVacacionesServiceImpl.valorDiaVacaciones`).
+  - La base sale de `PVNM` y los días salen de `ACMN`, con el mismo filtro de periodos. Pero los meses sin fila en
+    `PVNM` aportan días y no aportan base.
+  - Por eso la ventana da unos 26 por día (8.000 de base entre 300 días o más), en vez de 66,67. Ponderada con el
+    saldo migrado, da unos 39.
+  - El comentario del código cuida el caso contrario («una base sin sus días inflaría la tarifa»), pero no este.
+- **Sin verificar:**
+  - por qué de enero a julio no hay `PVNM` tipo 3;
+  - el saldo exacto que había el día de aprobar. Con 14,25 días, el cálculo da unos 38,8, no exactamente 39,10.
+
 ### H-1 — Un cobro aprobado queda colgado si el préstamo se cancela antes de procesarlo (2026-12-18, sin corregir)
 - **Caso.** Cobro 1228 ($1.44, 04-12) contra el préstamo 3576. El 08-12 un usuario de crédito cubrió el mismo
   saldo de la cuota 60 **con aportes** (PGPR 377847, evento 3261), y eso canceló el préstamo (PRSTIDST 3). Al
