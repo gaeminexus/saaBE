@@ -30,6 +30,8 @@ import com.saa.rubros.RhhEstadoPeriodoNomina;
 import com.saa.rubros.RhhModalidadVacaciones;
 import com.saa.rubros.RhhOrigenCorridaAcreditacion;
 import com.saa.rubros.RhhTipoAcumulado;
+import com.saa.ejb.rhh.util.ReglaValorDiaVacaciones;
+import com.saa.rubros.RhhEstadoNomina;
 import com.saa.rubros.RhhTipoProvision;
 
 import jakarta.ejb.EJB;
@@ -524,129 +526,97 @@ public class AcreditacionVacacionesServiceImpl implements AcreditacionVacaciones
 		}
 
 		// -------------------------------------------------------------------------
-		// LA VENTANA SALE DE PVNM, NO DE ACMN, Y ESA ES LA CORRECCION DE FONDO
+		// LA VENTANA SALE DE LOS RENGLONES DE LA NOMINA, MES A MES
 		// -------------------------------------------------------------------------
-		// ACMN tipo 7 BASE_VACACIONES tiene UN LECTOR --este metodo-- y CERO
-		// ESCRITORES: cerrarPeriodo acumula ocho tipos y ese no esta. La ventana de
-		// doce meses no se llenaba "poco a poco": estaba vacia hoy y lo habria seguido
-		// estando en 2030, asi que la tarifa salia 0,00 para todo el mundo.
+		// Antes la base salia de PVNM (la base de la provision de vacaciones). Los meses
+		// que entraron por la carga historica tienen renglones pero no base de provision,
+		// y sus dias de ACMN tipo 10 se sumaban igual: dinero de siete meses faltaba y los
+		// dias de siete meses sobraban, y la tarifa salia ~39 en vez de ~66,67 con sueldo
+		// de 2.000. Ahora la base de cada mes es la misma que calcula el motor
+		// (ProcesoNominaServiceImpl, sumaPorBandera(renglones, "BSVC")): la suma de
+		// RNGLVLRO de los renglones cuyo concepto lleva la bandera de base de vacaciones
+		// (CPNMBSVC = 'S'), con el signo con que esta grabado el renglon, y sin las
+		// nominas ANULADA ni EXCLUIDA. Un mes entra solo si base y dias son mayores que
+		// cero (ver ReglaValorDiaVacaciones).
 		//
-		// La misma base SI esta persistida: el motor la calcula --baseVac, la suma de
-		// los renglones con CPNMBSVC-- y la graba como base de la provision de
-		// vacaciones, que se genera SIEMPRE PARA TODOS por decision tomada. Leerla de
-		// ahi no toca el motor congelado ni pide columna nueva.
-		//
-		// SOLO PERIODOS CERRADOS: PVNM se escribe al calcular, y un mes calculado y no
-		// cerrado no es historia todavia. Es la misma condicion que daba ACMN, y la que
-		// impide que un recalculo a medias mueva la tarifa de alguien.
+		// SOLO PERIODOS CERRADOS: un mes calculado y no cerrado no es historia todavia, y
+		// un recalculo a medias no debe mover la tarifa de nadie.
 		LocalDate desde = fechaCorte.minusMonths(MESES_VENTANA_VALOR - 1L);
 		int claveDesde = desde.getYear() * 100 + desde.getMonthValue();
 		int claveHasta = fechaCorte.getYear() * 100 + fechaCorte.getMonthValue();
 
-		List<Object[]> ventana = em.createQuery(" select p.periodoNomina.anio, p.periodoNomina.mes,"
-				+ "        sum(p.baseCalculo) "
-				+ " from   ProvisionNomina p "
-				+ " where  p.empleado.codigo = :idEmpleado "
-				+ "        and p.tipoProvision = :tipoVacaciones "
-				+ "        and p.periodoNomina.estado = :cerrado "
-				+ "        and (p.periodoNomina.anio * 100 + p.periodoNomina.mes) between :desde and :hasta "
-				+ " group by p.periodoNomina.anio, p.periodoNomina.mes ", Object[].class)
+		List<Object[]> basesMes = em.createQuery(" select n.periodoNomina.anio, n.periodoNomina.mes, sum(r.valor) "
+				+ " from   ReglonNomina r "
+				+ " join   r.nomina n "
+				+ " join   r.conceptoNomina c "
+				+ " where  n.empleado.codigo = :idEmpleado "
+				+ "        and c.baseVacaciones = :si "
+				+ "        and (n.estado is null or n.estado not in (:anulada, :excluida)) "
+				+ "        and n.periodoNomina.estado = :cerrado "
+				+ "        and (n.periodoNomina.anio * 100 + n.periodoNomina.mes) between :desde and :hasta "
+				+ " group by n.periodoNomina.anio, n.periodoNomina.mes ", Object[].class)
 				.setParameter("idEmpleado", idEmpleado)
-				.setParameter("tipoVacaciones", Long.valueOf(RhhTipoProvision.VACACIONES))
+				.setParameter("si", SI)
+				.setParameter("anulada", Long.valueOf(RhhEstadoNomina.ANULADA))
+				.setParameter("excluida", Long.valueOf(RhhEstadoNomina.EXCLUIDA))
 				.setParameter("cerrado", Long.valueOf(RhhEstadoPeriodoNomina.CERRADO))
 				.setParameter("desde", Integer.valueOf(claveDesde))
 				.setParameter("hasta", Integer.valueOf(claveHasta))
 				.getResultList();
 
-		int mesesConDatos = ventana.size();
-		double baseVentana = 0D;
-		for (Object[] fila : ventana) {
-			baseVentana += fila[2] != null ? ((Number) fila[2]).doubleValue() : 0D;
-		}
-
-		// El divisor son los DIAS EFECTIVAMENTE TRABAJADOS, no meses por treinta. Un mes
-		// incompleto --el primero de quien ingresa a mitad de mes-- tiene una base
-		// proporcional, y dividirla entre treinta daria una tarifa diaria mas baja de la
-		// que esa persona gana de verdad. Con los dias reales, "la tarifa de ese mes" es
-		// literalmente la tarifa de ese mes.
-		//
-		// Los dias salen de ACMN tipo 10, que SI se escribe --es el centinela del cierre--
-		// y que los guarda en ACMNDIAS y no en ACMNVLOR, asi que no sirve sumaValor. El
-		// filtro de periodo es el MISMO que el de la base, para que las dos sumas cubran
-		// exactamente los mismos meses: una base sin sus dias inflaria la tarifa.
-		Double diasQuery = em.createQuery(" select sum(a.dias) "
+		// Los dias salen de ACMN tipo 10 (centinela del cierre, en ACMNDIAS), por mes y con
+		// el mismo filtro de periodos, para emparejarlos con la base del mismo mes.
+		List<Object[]> diasMes = em.createQuery(" select a.periodoNomina.anio, a.periodoNomina.mes, sum(a.dias) "
 				+ " from   AcumuladoNomina a "
 				+ " where  a.empleado.codigo = :idEmpleado "
 				+ "        and a.tipoAcumulado = :tipoDias "
 				+ "        and a.periodoNomina.estado = :cerrado "
-				+ "        and (a.periodoNomina.anio * 100 + a.periodoNomina.mes) between :desde and :hasta ",
-				Double.class)
+				+ "        and (a.periodoNomina.anio * 100 + a.periodoNomina.mes) between :desde and :hasta "
+				+ " group by a.periodoNomina.anio, a.periodoNomina.mes ", Object[].class)
 				.setParameter("idEmpleado", idEmpleado)
 				.setParameter("tipoDias", Long.valueOf(RhhTipoAcumulado.DIAS_TRABAJADOS))
 				.setParameter("cerrado", Long.valueOf(RhhEstadoPeriodoNomina.CERRADO))
 				.setParameter("desde", Integer.valueOf(claveDesde))
 				.setParameter("hasta", Integer.valueOf(claveHasta))
-				.getSingleResult();
-		double diasTrabajadosVentana = diasQuery != null ? diasQuery.doubleValue() : 0D;
+				.getResultList();
 
-		Double tarifaVentana = Double.valueOf(0D);
-		double diasVentana = 0D;
-		if (diasTrabajadosVentana > 0D) {
-			tarifaVentana = RedondeoNomina.redondea(
-					Double.valueOf(baseVentana / diasTrabajadosVentana),
-					RedondeoNomina.DECIMALES_CANTIDAD);
-			// Dias de vacaciones que esa historia devengo, con la misma convencion de
-			// siempre: dias trabajados por PRNMDIVC/PRNMDANO. Es el peso con el que la
-			// ventana entra en el promedio contra el saldo de apertura.
-			if (prnm.getDiasVacaciones() != null) {
-				diasVentana = diasTrabajadosVentana * prnm.getDiasVacaciones().doubleValue()
-						/ prnm.getDiasAnio().doubleValue();
-			}
+		Map<Integer, Double> diasPorClave = new LinkedHashMap<Integer, Double>();
+		for (Object[] fila : diasMes) {
+			int clave = ((Number) fila[0]).intValue() * 100 + ((Number) fila[1]).intValue();
+			diasPorClave.put(Integer.valueOf(clave), Double.valueOf(fila[2] != null ? ((Number) fila[2]).doubleValue() : 0D));
 		}
-
-		// Con doce meses reales la ventana se basta: el saldo de apertura ya no cae
-		// dentro de ella y sale solo, sin ninguna condicion que lo eche.
-		if (mesesConDatos >= MESES_VENTANA_VALOR) {
-			return tarifaVentana;
+		List<ReglaValorDiaVacaciones.Mes> meses = new ArrayList<ReglaValorDiaVacaciones.Mes>();
+		for (Object[] fila : basesMes) {
+			int clave = ((Number) fila[0]).intValue() * 100 + ((Number) fila[1]).intValue();
+			double base = fila[2] != null ? ((Number) fila[2]).doubleValue() : 0D;
+			Double dias = diasPorClave.get(Integer.valueOf(clave));
+			meses.add(new ReglaValorDiaVacaciones.Mes(base, dias != null ? dias.doubleValue() : 0D));
 		}
 
 		// -------------------------------------------------------------------------
-		// EL SALDO DE APERTURA ES HISTORIA: la anterior al sistema
+		// SOLO EL SALDO DE APERTURA ES HISTORIA: la anterior al sistema
 		// -------------------------------------------------------------------------
-		// Mientras la ventana sea parcial, el saldo pondera junto a ella POR SUS DIAS.
-		// Desplazarlo en cuanto aparece una fila tiraria la tarifa mezclada de los que
-		// tienen adenda anterior al corte, que es justo la que el acta del Ministerio
-		// del Trabajo valido en el finiquito de enero.
-		//
-		// Se pondera por dias y no se toma la de un saldo cualquiera: con varios
-		// periodos abiertos cada uno tiene su tarifa, y el ponderado es el unico que
-		// devuelve el importe total al multiplicarlo por los dias.
-		double diasSaldo = 0D;
-		double valorSaldo = 0D;
+		// Mientras la ventana sea parcial, el saldo de apertura pondera junto a ella POR
+		// SUS DIAS (el acta del Ministerio del Trabajo valido esa mezcla en el finiquito de
+		// enero). Los saldos que acredita el sistema (SLDVAPRT = 'N') NO entran: su valor
+		// del dia salio de este mismo metodo, y ponderarlos contaria la ventana dos veces
+		// y arrastraria un error de un calculo al siguiente.
+		List<ReglaValorDiaVacaciones.SaldoApertura> saldos = new ArrayList<ReglaValorDiaVacaciones.SaldoApertura>();
 		for (SaldoVacaciones saldo : saldoVacacionesDaoService.selectDisponibles(idEmpleado)) {
-			if (saldo.getDiasPendientes() == null || saldo.getValorDia() == null) {
+			if (!SI.equals(saldo.getAperturaMigracion())
+					|| saldo.getDiasPendientes() == null || saldo.getValorDia() == null) {
 				continue;
 			}
-			diasSaldo += saldo.getDiasPendientes().doubleValue();
-			valorSaldo += saldo.getDiasPendientes().doubleValue()
-					* saldo.getValorDia().doubleValue();
+			saldos.add(new ReglaValorDiaVacaciones.SaldoApertura(saldo.getDiasPendientes().doubleValue(),
+					saldo.getValorDia().doubleValue()));
 		}
 
-		double diasTotales = diasSaldo + diasVentana;
-		if (diasTotales == 0D) {
-			System.out.println("valorDiaVacaciones: el empleado " + idEmpleado + " no tiene ni"
-					+ " saldo de apertura ni periodos cerrados antes de " + fechaCorte
-					+ ". La tarifa sale en cero.");
-			return Double.valueOf(0D);
-		}
-		Double ponderada = RedondeoNomina.redondea(
-				Double.valueOf((valorSaldo + diasVentana * tarifaVentana.doubleValue())
-						/ diasTotales),
-				RedondeoNomina.DECIMALES_CANTIDAD);
-		System.out.println("valorDiaVacaciones del empleado " + idEmpleado + " a " + fechaCorte
-				+ ": " + ponderada + " (saldo " + diasSaldo + " dias, ventana de " + mesesConDatos
-				+ " mes(es) con " + diasVentana + " dias a " + tarifaVentana + ").");
-		return ponderada;
+		double tarifa = ReglaValorDiaVacaciones.calcula(meses, saldos, prnm.getDiasVacaciones() != null
+				? Double.valueOf(prnm.getDiasVacaciones().doubleValue()) : null,
+				prnm.getDiasAnio().doubleValue(), MESES_VENTANA_VALOR);
+		System.out.println("valorDiaVacaciones del empleado " + idEmpleado + " a " + fechaCorte + ": " + tarifa
+				+ " (" + meses.size() + " mes(es) con base, " + saldos.size() + " saldo(s) de apertura).");
+		return Double.valueOf(tarifa);
 	}
 
 	// =====================================================================

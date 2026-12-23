@@ -223,3 +223,26 @@ con 2, delega en `acreditarDevengoMensual` (días 30/360 europea inclusivos entr
 corte de "menos de un año no acredita"; saldo del año calendario; idempotente igual que la
 modalidad 1). Contrato completo, con la fórmula y las verificaciones:
 `docs/logica-negocio/rhh/API-VACACIONES-MODALIDAD-ACREDITACION.md`.
+
+## Valor del día de vacaciones (2026-12-23)
+
+Diseño y caso: `docs/logica-negocio/rhh/VALOR-DIA-VACACIONES-MESES-SIN-BASE.md`. El cálculo puro está en
+`com.saa.ejb.rhh.util.ReglaValorDiaVacaciones`; `AcreditacionVacacionesServiceImpl.valorDiaVacaciones` solo hace las consultas.
+Pruebas: `tools/pruebas/correr-pruebas-valordiavacaciones.sh`.
+
+- **La base de cada mes sale de los renglones, no de `PVNM`.** Para cada periodo CERRADO (7) de los últimos 12 meses, la base es la suma de
+  `RNGL.RNGLVLRO` de la nómina del colaborador con los conceptos de bandera `CPNMBSVC = 'S'`, con el signo con que está grabado el renglón y
+  sin las nóminas ANULADA (5) ni EXCLUIDA (6). Es la misma regla del motor (`ProcesoNominaServiceImpl`, `sumaPorBandera(renglones, "BSVC")`).
+  Los meses de la carga histórica tienen renglones aunque no tengan base de provisión.
+- **Los días** siguen saliendo de `ACMN` tipo 10 (`ACMNDIAS`), por mes.
+- **Un mes entra solo si su base y sus días son mayores que cero**, y siempre juntos. Antes, un mes sin base metía sus días en el divisor y bajaba
+  la tarifa (con sueldo de 2.000 salía ~39 en vez de ~66,67). `mesesConDatos` cuenta los meses que entraron.
+- **Con 12 meses con datos** la tarifa es base de la ventana / días de la ventana. **Con menos**, se pondera por días de vacaciones contra los saldos
+  de **apertura** (`SLDVAPRT = 'S'`, disponibles, no caducados, con días y valor del día). Los saldos que acredita el sistema (`'N'`) no entran:
+  su `SLDVVLDI` salió de este mismo cálculo y ponderarlos contaría la ventana dos veces.
+- Sin cambio: el corte de 12 meses, la ponderación por días (`días trabajados × PRNMDIVC / PRNMDANO`) y el redondeo a 4 decimales.
+- **Los valores ya grabados no se corrigen solos.** `SLDV.SLDVVLDI` de los saldos acreditados por el sistema se recalcula al volver a correr la
+  acreditación del año (`POST /sldv/acreditar`): `acreditar` y `acreditarDevengoMensual` buscan el saldo del empleado y año
+  (`selectByEmpleadoYAnio`) y, si existe, lo reescriben, incluido `setValorDia(valorDiaVacaciones(...))`, sin tocar los días usados. La bitácora
+  `CRVC` solo registra la corrida: no impide repetirla manualmente. La única guarda es la de la corrida automática del cierre de nómina
+  (`existeOkConCortePosterior`), que no se reacredita con un corte anterior a una corrida OK; el endpoint manual no la tiene.
