@@ -85,6 +85,11 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
 - **Novedades sin anuladas en «Por aprobar»:** FE `f96342fc`.
 - EAR: prod-1223c (`C:\ears\Asoprep\prod-1223c\SaaEAR.ear`, SHA-256 `75C52726…C9AE26422`), que reemplaza a
   prod-1223. Su `SaaFE.war` se comparó con el de prod-1223.
+- **Diciembre, rehecho por el usuario el 2026-12-23** con prod-1223c:
+  - las solicitudes #81 a #84 se anularon y se volvieron a crear;
+  - los roles se verificaron en pantalla;
+  - acreditación de 2026 con corte 2026-12-23: 21 acreditados.
+- Pendiente de subir: FE `f7a4a828` (el aviso del periodo no cuenta las novedades anuladas). Entra en el próximo EAR.
 - **Lección:** al volver a armar el `SaaFE.war`, el contenido de `dist/saaFE/browser/` va en la **raíz** del WAR.
   Antes de entregar, comparar la lista de archivos con la del EAR anterior.
 
