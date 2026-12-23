@@ -345,3 +345,19 @@ Es un campo de texto libre sin ningún consumidor previo — normalizarlo a un r
 numérico (como el resto del sistema) es viable sin romper nada existente, porque no
 hay comparaciones legadas que migrar; solo las tres que se acaban de agregar. Queda
 la decisión en manos del usuario.
+
+## Propiedad `saa.rhh.vacacionesGozadasAlSueldo` (2026-12-23)
+
+Diseño: `docs/logica-negocio/rhh/VACACIONES-GOZADAS-AL-SUELDO.md`. Regla pura: `com.saa.ejb.rhh.util.ReglaVacacionesGozadas`.
+Pruebas: `tools/pruebas/correr-pruebas-vacacionesgozadas.sh`.
+
+- **Apagada (por defecto):** el valor de la novedad «Vacaciones pagadas» es `días × valorDiaVacaciones` (1/24 de lo ganado, art. 71), como siempre.
+- **Encendida (`true`):** al aprobar, el valor es `redondea(salarioBase × días / PRNMDIAS)`, de modo que el sueldo del motor
+  (`salarioBase × (días − días de vacación) / diasMes`) más las vacaciones suman el sueldo mensual.
+  - `salarioBase` es el del contrato activo del colaborador en el periodo de `fechaDesde`, buscado igual que el motor
+    (`ContratoEmpleadoDaoService.selectActivosEnPeriodo` con las fechas del periodo).
+  - `PRNMDIAS` es `prnm.getDiasMes()` del año de `fechaDesde`.
+  - Sin contrato con sueldo o sin parámetros del año, `aprobar` falla con un error claro, antes de consumir saldo: no se cae a 1/24 sin avisar.
+- **No cambian:** `valorDiaVacaciones` ni el valor del día de los saldos, el finiquito (sigue a 1/24), la provisión ni el motor.
+- **Advertencia registrada:** pagar al sueldo puede quedar por debajo del mínimo del art. 71 (1/24 de lo ganado). Decisión del usuario del 2026-12-23.
+- Aplica solo a las vacaciones gozadas, y solo a las aprobaciones nuevas: las novedades ya creadas no se recalculan.

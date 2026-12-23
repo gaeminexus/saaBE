@@ -20,6 +20,11 @@ import com.saa.ejb.rhh.dao.DetalleConsumoVacacionesDaoService;
 import com.saa.ejb.rhh.dao.NovedadNominaDaoService;
 import com.saa.ejb.rhh.dao.PeriodoNominaDaoService;
 import com.saa.ejb.rhh.util.ReglaAnularSinNovedad;
+import com.saa.ejb.rhh.util.ReglaVacacionesGozadas;
+import com.saa.ejb.rhh.dao.ContratoEmpleadoDaoService;
+import com.saa.ejb.rhh.dao.ParametroNominaDaoService;
+import com.saa.model.rhh.ContratoEmpleado;
+import com.saa.model.rhh.ParametroNomina;
 import com.saa.ejb.rhh.dao.SaldoVacacionesDaoService;
 import com.saa.ejb.rhh.dao.SolicitudVacacionesDaoService;
 import com.saa.ejb.rhh.service.AcreditacionVacacionesService;
@@ -91,6 +96,12 @@ public class SolicitudVacacionesServiceImpl implements SolicitudVacacionesServic
 
 	@EJB
 	private DetalleConsumoVacacionesDaoService detalleConsumoVacacionesDaoService;
+
+	@EJB
+	private ContratoEmpleadoDaoService contratoEmpleadoDaoService;
+
+	@EJB
+	private ParametroNominaDaoService parametroNominaDaoService;
 
 	/* (non-Javadoc)
 	 * @see com.compuseg.income.sistema.ejb.util.EntityService#save(java.lang.Object[][], java.lang.Object[])
@@ -281,13 +292,46 @@ public class SolicitudVacacionesServiceImpl implements SolicitudVacacionesServic
 					+ " con codigo alterno " + CODIGO_ALTERNO_VACACIONES_PAGADAS + " (Vacaciones pagadas).");
 		}
 
+		// Propiedad saa.rhh.vacacionesGozadasAlSueldo: encendida, la novedad vale salarioBase x dias / diasMes
+		// (sueldo + vacaciones = sueldo mensual); apagada, dias x valor del dia a 1/24, como siempre.
+		// Con la propiedad encendida se resuelven ANTES de consumir saldo, para que un contrato o
+		// parametros faltantes no dejen nada a medias.
+		boolean alSueldo = ReglaVacacionesGozadas.estaEncendida();
+		Double salarioBase = null;
+		Double diasMes = null;
+		if (alSueldo) {
+			// El mismo contrato que usa el motor para el sueldo del periodo (ProcesoNominaServiceImpl.localizaContrato).
+			ContratoEmpleado contrato = null;
+			for (ContratoEmpleado c : contratoEmpleadoDaoService.selectActivosEnPeriodo(idEmpresa,
+					periodo.getFechaInicio(), periodo.getFechaFin())) {
+				if (c.getEmpleado() != null && idEmpleado.equals(c.getEmpleado().getCodigo())) {
+					contrato = c;
+					break;
+				}
+			}
+			if (contrato == null || contrato.getSalarioBase() == null) {
+				throw new IncomeException("El empleado " + idEmpleado + " no tiene contrato activo con sueldo en el periodo "
+						+ periodo.getMes() + "/" + periodo.getAnio() + " y la propiedad " + ReglaVacacionesGozadas.PROPIEDAD
+						+ " esta encendida: no se puede valorar la novedad de la solicitud " + idSolicitud + ".");
+			}
+			ParametroNomina prnm = parametroNominaDaoService.selectByAnio(idEmpresa,
+					Integer.valueOf(solicitud.getFechaDesde().getYear()));
+			if (prnm == null || prnm.getDiasMes() == null || prnm.getDiasMes().intValue() <= 0) {
+				throw new IncomeException("No hay parametros de nomina con dias del mes para el anio "
+						+ solicitud.getFechaDesde().getYear() + " y la propiedad " + ReglaVacacionesGozadas.PROPIEDAD
+						+ " esta encendida: no se puede valorar la novedad de la solicitud " + idSolicitud + ".");
+			}
+			salarioBase = contrato.getSalarioBase();
+			diasMes = Double.valueOf(prnm.getDiasMes().doubleValue());
+		}
+
 		String usuario = usuarioNombre(idUsuario);
 
 		consumeSaldoFifo(idEmpleado, dias, solicitud, usuario);
 
-		Double valorDia = acreditacionVacacionesService.valorDiaVacaciones(idEmpleado, solicitud.getFechaDesde());
-		Double valorNovedad = RedondeoNomina.redondea(Double.valueOf(
-				dias.doubleValue() * (valorDia != null ? valorDia.doubleValue() : 0D)));
+		Double valorDia = alSueldo ? null
+				: acreditacionVacacionesService.valorDiaVacaciones(idEmpleado, solicitud.getFechaDesde());
+		Double valorNovedad = ReglaVacacionesGozadas.valorNovedad(alSueldo, salarioBase, diasMes, dias, valorDia);
 
 		NovedadNomina novedad = new NovedadNomina();
 		novedad.setPeriodoNomina(periodo);
