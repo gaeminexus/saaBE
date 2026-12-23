@@ -75,6 +75,12 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
   (#81 a #84).
 - La consulta C3: varios saldos 2026 `'N'` tienen un valor del día por debajo del SBU/30. Por ejemplo, 9,84.
 - EAR: prod-1223 (`C:\ears\Asoprep\prod-1223\SaaEAR.ear`, SHA-256 `ADEB7B6D…10B3156C`), que reemplaza a prod-1221b.
+  El usuario confirmó que lo desplegó el 2026-12-23.
+- **Solicitud #82:** su novedad se borró desde Novedades y la anulación se trababa. Se corrigió en BE `860a34e9`
+  (pruebas 9/0).
+- **Pantalla de Vacaciones:** filtros, textos en los botones y protección en Novedades
+  (`rhh/PANTALLA-VACACIONES-FILTROS-Y-AYUDAS.md`). FE `e521f1d`.
+- EAR: prod-1223b (`C:\ears\Asoprep\prod-1223b\SaaEAR.ear`, SHA-256 `6DEE26B6…3DDDAD60`), que reemplaza a prod-1223.
 
 ## Hallazgos
 

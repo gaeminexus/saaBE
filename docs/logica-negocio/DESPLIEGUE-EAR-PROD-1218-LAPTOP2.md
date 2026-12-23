@@ -2,6 +2,26 @@
 
 **Lo despliega el líder.** El equipo `lap-saa-2` no despliega.
 
+# prod-1223b (2026-12-23, reemplaza a prod-1223)
+
+- **Archivo:** `C:\ears\Asoprep\prod-1223b\SaaEAR.ear`, SHA-256
+  `6DEE26B6CE264D916EBECA47BB82C262526263E54CD8D3875BF471243DDDAD60`, 64.137.839 bytes.
+- **Backend:** saaBE `860a34e9`. **Frontend:** saaFE `e521f1d`, con `ng build` de producción. Se arma igual que
+  prod-1218.
+- **Es prod-1223 más:**
+  - **anular la aprobación de una solicitud de vacaciones cuya novedad ya se borró.** Devuelve los días y deja la
+    solicitud ANULADA, si el periodo no está pagado. Caso: la solicitud #82;
+  - **la pantalla de Vacaciones** (`rhh/PANTALLA-VACACIONES-FILTROS-Y-AYUDAS.md`): colaborador por cédula o nombre,
+    estado «Todos», filtro por mes o periodo, textos en los botones y acciones según el estado;
+  - **en Novedades de nómina,** una línea creada por una solicitud de vacaciones no se puede borrar.
+- **Verificado:** `mvn -q compile`; pruebas 9/0 (`anularsinnovedad`) y 17/0 (`valordiavacaciones`); `ng build` sin
+  errores. Dentro del EAR están las clases nuevas y el texto «Anular aprobación».
+- **Scripts:** ninguno.
+- **Después de desplegar:** anular la aprobación de la #82, crear una solicitud nueva con las mismas fechas,
+  aprobarla y recalcular diciembre de ese colaborador.
+- **Vuelta atrás:** prod-1223.
+- **No verificado:** nada se probó en el navegador ni contra Oracle.
+
 # prod-1223 (2026-12-23, reemplaza a prod-1221b)
 
 - **Archivo:** `C:\ears\Asoprep\prod-1223\SaaEAR.ear`, SHA-256
