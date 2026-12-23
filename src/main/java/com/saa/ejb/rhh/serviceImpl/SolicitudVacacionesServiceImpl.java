@@ -19,6 +19,7 @@ import com.saa.ejb.rhh.dao.ConceptoNominaDaoService;
 import com.saa.ejb.rhh.dao.DetalleConsumoVacacionesDaoService;
 import com.saa.ejb.rhh.dao.NovedadNominaDaoService;
 import com.saa.ejb.rhh.dao.PeriodoNominaDaoService;
+import com.saa.ejb.rhh.util.ReglaAnularSinNovedad;
 import com.saa.ejb.rhh.dao.SaldoVacacionesDaoService;
 import com.saa.ejb.rhh.dao.SolicitudVacacionesDaoService;
 import com.saa.ejb.rhh.service.AcreditacionVacacionesService;
@@ -388,8 +389,23 @@ public class SolicitudVacacionesServiceImpl implements SolicitudVacacionesServic
 							marcadorNovedad(idSolicitud))
 					: null;
 			if (novedad == null) {
-				throw new IncomeException("No se encontro la novedad de nomina que genero la aprobacion de"
-						+ " la solicitud " + idSolicitud + "; no se puede anular de forma automatica.");
+				// La novedad ya no existe (alguien la borro desde Novedades de nomina): sin esto la
+				// solicitud quedaba trabada, aprobada y con los dias consumidos. Se anula igual, con
+				// la misma regla de periodo que cuando hay novedad: si el periodo ya se pago o cerro,
+				// no se puede. No se toca ninguna novedad.
+				PeriodoNomina periodoSolicitud = idEmpresa != null && solicitud.getFechaDesde() != null
+						? periodoNominaDaoService.selectByFechaEmpresa(idEmpresa, solicitud.getFechaDesde()) : null;
+				Long estadoPeriodo = periodoSolicitud != null ? periodoSolicitud.getEstado() : null;
+				if (!ReglaAnularSinNovedad.sePuedeAnular(estadoPeriodo)) {
+					throw new IncomeException("La solicitud " + idSolicitud + " esta en el periodo "
+							+ periodoSolicitud.getMes() + "/" + periodoSolicitud.getAnio()
+							+ ", ya pagado o cerrado, y su novedad ya no existe: no se puede anular.");
+				}
+				devuelveDiasAlSaldo(solicitud, idEmpleado, usuario);
+				solicitud.setEstado(ESTADO_ANULADA);
+				solicitud.setObservacion(nvl(solicitud.getObservacion()) + " | ANULACION: " + motivo.trim()
+						+ " (usuario: " + usuario + ", " + LocalDate.now() + ") - la novedad ya no existia");
+				return solicitudVacaciones.save(solicitud, solicitud.getCodigo());
 			}
 			PeriodoNomina periodoNovedad = novedad.getPeriodoNomina();
 			if (periodoNovedad != null && periodoNovedad.getEstado() != null
@@ -400,33 +416,7 @@ public class SolicitudVacacionesServiceImpl implements SolicitudVacacionesServic
 						+ " se puede anular una novedad que ya se pago.");
 			}
 
-			// Devolucion EXACTA via RHH.DVAC: cada fila vigente dice de que anio salieron
-			// los dias de ESTA solicitud, asi que se devuelven a exactamente esos anios,
-			// sin importar que se haya consumido despues. Si la solicitud se aprobo antes
-			// de que existiera esta tabla (no hay backfill, a proposito - ver
-			// docs/logica-negocio/rhh/sql/03-detalle-consumo-vacaciones.sql), no hay filas
-			// y se cae al heuristico revertirConsumo, con su imprecision documentada.
-			List<DetalleConsumoVacaciones> consumos = detalleConsumoVacacionesDaoService
-					.selectVigentesPorSolicitud(idSolicitud);
-			if (!consumos.isEmpty()) {
-				for (DetalleConsumoVacaciones detalle : consumos) {
-					SaldoVacaciones saldo = detalle.getSaldo();
-					double pendientes = saldo.getDiasPendientes() != null ? saldo.getDiasPendientes().doubleValue() : 0D;
-					double usados = saldo.getDiasUsados() != null ? saldo.getDiasUsados().doubleValue() : 0D;
-					double dias = detalle.getDias().doubleValue();
-					saldo.setDiasPendientes(RedondeoNomina.redondeaCantidad(Double.valueOf(pendientes + dias)));
-					saldo.setDiasUsados(RedondeoNomina.redondeaCantidad(Double.valueOf(Math.max(0D, usados - dias))));
-					saldo.setUsuarioRegistro(usuario);
-					saldoVacacionesDaoService.save(saldo, saldo.getCodigo());
-
-					detalle.setEstado(Long.valueOf(0L));
-					detalleConsumoVacacionesDaoService.save(detalle, detalle.getCodigo());
-				}
-			} else {
-				System.out.println("⚠ Solicitud " + idSolicitud + " sin filas en RHH.DVAC (aprobada antes"
-						+ " de esa tabla): la devolucion usa el heuristico revertirConsumo, no exacto.");
-				acreditacionVacacionesService.revertirConsumo(idEmpleado, solicitud.getDiasSolicitados(), usuario);
-			}
+			devuelveDiasAlSaldo(solicitud, idEmpleado, usuario);
 
 			novedad.setAprobada("N");
 			novedad.setEstado(Long.valueOf(0L));
@@ -441,6 +431,41 @@ public class SolicitudVacacionesServiceImpl implements SolicitudVacacionesServic
 		solicitud.setObservacion(nvl(solicitud.getObservacion()) + " | ANULACION: " + motivo.trim()
 				+ " (usuario: " + usuario + ", " + LocalDate.now() + ")");
 		return solicitudVacaciones.save(solicitud, solicitud.getCodigo());
+	}
+
+	/**
+	 * Devuelve al saldo los dias de una solicitud aprobada. Lo usan los dos caminos de anularAprobacion
+	 * (con novedad y sin ella), para que la devolucion sea una sola.
+	 */
+	private void devuelveDiasAlSaldo(SolicitudVacaciones solicitud, Long idEmpleado, String usuario) throws Throwable {
+		Long idSolicitud = solicitud.getCodigo();
+		// Devolucion EXACTA via RHH.DVAC: cada fila vigente dice de que anio salieron
+		// los dias de ESTA solicitud, asi que se devuelven a exactamente esos anios,
+		// sin importar que se haya consumido despues. Si la solicitud se aprobo antes
+		// de que existiera esta tabla (no hay backfill, a proposito - ver
+		// docs/logica-negocio/rhh/sql/03-detalle-consumo-vacaciones.sql), no hay filas
+		// y se cae al heuristico revertirConsumo, con su imprecision documentada.
+		List<DetalleConsumoVacaciones> consumos = detalleConsumoVacacionesDaoService
+				.selectVigentesPorSolicitud(idSolicitud);
+		if (!consumos.isEmpty()) {
+			for (DetalleConsumoVacaciones detalle : consumos) {
+				SaldoVacaciones saldo = detalle.getSaldo();
+				double pendientes = saldo.getDiasPendientes() != null ? saldo.getDiasPendientes().doubleValue() : 0D;
+				double usados = saldo.getDiasUsados() != null ? saldo.getDiasUsados().doubleValue() : 0D;
+				double dias = detalle.getDias().doubleValue();
+				saldo.setDiasPendientes(RedondeoNomina.redondeaCantidad(Double.valueOf(pendientes + dias)));
+				saldo.setDiasUsados(RedondeoNomina.redondeaCantidad(Double.valueOf(Math.max(0D, usados - dias))));
+				saldo.setUsuarioRegistro(usuario);
+				saldoVacacionesDaoService.save(saldo, saldo.getCodigo());
+
+				detalle.setEstado(Long.valueOf(0L));
+				detalleConsumoVacacionesDaoService.save(detalle, detalle.getCodigo());
+			}
+		} else {
+			System.out.println("⚠ Solicitud " + idSolicitud + " sin filas en RHH.DVAC (aprobada antes"
+					+ " de esa tabla): la devolucion usa el heuristico revertirConsumo, no exacto.");
+			acreditacionVacacionesService.revertirConsumo(idEmpleado, solicitud.getDiasSolicitados(), usuario);
+		}
 	}
 
 	// ===== INICIO consumo FIFO extraido + reparacion (equipo omen-saa-2, 2026-09-08) =====
