@@ -1460,8 +1460,8 @@ public class GeneracionArchivoPetroServiceImpl implements GeneracionArchivoPetro
 
         System.out.println("Cuotas pendientes hasta " + finMesDate + ": " + cuotasPendientes.size());
 
-        // Lo ya pagado de cada cuota, tomado de PagoPrestamo (misma fuente que
-        // usa el proceso de carga para decidir el saldo real).
+        // Lo ya pagado de cada cuota, tomado de PagoPrestamo: pagos vigentes, mismo criterio
+        // que la carga (C4) para decidir el saldo real.
         Map<Long, PagosCuota> pagosPorCuota = obtenerPagosPorCuota(cuotasPendientes);
 
         // Una línea por préstamo, con la suma de los saldos de sus cuotas
@@ -1560,7 +1560,9 @@ public class GeneracionArchivoPetroServiceImpl implements GeneracionArchivoPetro
     }
 
     /**
-     * Lo ya pagado de cada cuota, agrupado desde PagoPrestamo (CRD.PGPR).
+     * Lo ya pagado de cada cuota, agrupado desde PagoPrestamo (CRD.PGPR). Solo cuentan los pagos VIGENTES
+     * (PGPRANUL nulo o 0): un pago anulado no salda nada (2026-12-28: sumarlos hacía pedir de menos, caso
+     * diciembre 2026).
      *
      * Se hace en bloques con una consulta agregada por bloque para no disparar
      * una consulta por cuota, y porque Oracle no admite más de 1000 elementos
@@ -1586,6 +1588,9 @@ public class GeneracionArchivoPetroServiceImpl implements GeneracionArchivoPetro
                      "SUM(p.moraPagada), SUM(p.interesVencidoPagado), SUM(p.valorSeguroIncendio) " +
                      "FROM PagoPrestamo p " +
                      "WHERE p.detallePrestamo.codigo IN :codigos " +
+                     // Solo pagos VIGENTES (PGPRANUL nulo = pagos históricos, o 0): un pago anulado no salda nada.
+                     // Mismo criterio que PagoPrestamoDaoServiceImpl.selectVigentesByIdDetallePrestamo.
+                     "AND (p.anulado IS NULL OR p.anulado = 0) " +
                      "GROUP BY p.detallePrestamo.codigo";
 
         for (int inicio = 0; inicio < codigos.size(); inicio += TAMANIO_BLOQUE) {

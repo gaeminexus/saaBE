@@ -168,6 +168,11 @@ real carga Petro DESPUÉS del cierre/apertura del mes).
 - **Se cobra el SALDO pendiente, no el valor original**: lo pagado se obtiene de `PGPR` con una
   query agregada por bloques de 500 cuotas (`obtenerPagosPorCuota`); si esa consulta falla, el
   proceso **se corta** (mejor no generar que cobrar dos veces).
+  **Se suman solo los `PGPR` VIGENTES** (`PGPRANUL` nulo o 0; el nulo son pagos históricos, vigentes),
+  el mismo criterio de la carga (C4) y de `selectVigentesByIdDetallePrestamo`. **Desde el 2026-12-28**:
+  antes se sumaban también los anulados, que figuraban como pagados sin serlo y hacían **pedir de menos**
+  (diciembre 2026: 2.933,67 de menos en 45 cuotas). Un pago anulado no salda nada, tampoco su parte de
+  seguro de incendio (HS).
   `saldoCuota = Σ max(0, componente − pagado)` sobre capital, interés, mora, interés vencido y
   desgravamen — **sin** seguro de incendio, que viaja aparte.
   > **Desde el 2026-08-14 el archivo cobra mora de verdad.** La fórmula ya incluía el término
