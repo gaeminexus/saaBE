@@ -93,6 +93,17 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
 - **Lección:** al volver a armar el `SaaFE.war`, el contenido de `dist/saaFE/browser/` va en la **raíz** del WAR.
   Antes de entregar, comparar la lista de archivos con la del EAR anterior.
 
+### §5 — Nota de crédito de compra con un cargo que no se devuelve (2026-12-29)
+- **Caso.** Una aseguradora emitió una NC por la cancelación de una póliza, autorizada por el SRI. La línea «Derecho de
+  emisión» (0,45) es un cargo, pero en el XML va como línea positiva y la cabecera la resta. El asiento la sumaba como
+  reverso de gasto: diferencia de 0,90 contra una tolerancia de 0,50, y la NC no se puede registrar. El proveedor
+  confirmó por correo que la NC es correcta.
+- **Defecto aparte:** el mensaje de error de la NC mostraba el importeTotal y la suma cruzados.
+- Diseño: `docs/logica-negocio/cxp/NC-COMPRA-CARGOS-NO-DEVUELTOS.md`. Aprobado por el usuario. Prompt enviado a
+  `lap-saa-2-be` el 2026-12-29.
+- **Después:** volver a registrar la NC desde la bandeja. El depósito del proveedor va por CXP → Pagos → «Devolución
+  Saldo a Favor», en la sección de notas de crédito.
+
 ## Hallazgos
 
 ### H-2 — El valor del día de vacaciones cuenta días de meses sin base (2026-12-23, sin corregir)
