@@ -1030,3 +1030,19 @@ el otro equipo termine.
      de enero del proyecto y el exceso cobrado el ajuste D-326.
   Propiedad del EAR: `saa.cartera.moraSobreCapitalPendienteDesde=2027-01-01`, sin la booleana vieja.
   Mientras no se despliega: Crédito debe evitar precancelar cuotas pagadas en parte, o anotar las que precancele.
+
+### 14.11 2026-12-29: matriz de permisos del área financiera (4 perfiles, 4 niveles)
+
+- Insumo del cliente: matriz de ~190 opciones de menú × 4 perfiles (F1 Asistente Junior, F2 Asistente Senior, F3 Jefe de
+  Contabilidad y TH, F4 Jefe Financiero), con niveles SA/C/R/M/A, más un formulario por persona. Los formularios traen
+  nombres y cédulas: NO se copian al repo; en los documentos se usa F1-F4.
+- El árbol de permisos que armamos en septiembre (`lap1-15`, más C17 y C25) es **un nodo por pantalla**: no distingue
+  consulta, registro, modificación ni autorización. **El usuario decidió implementar los 4 niveles completos antes de
+  activar seguridades.**
+- Hecho: `seguridad/sql/lap1-21` (diagnóstico de solo lectura: estado del árbol en la base, tablas de asignación
+  SCP.PENP/PCXU/PEEN/PDCN, código del SP `pc_crct_espc`, interruptor, usuarios). Pendiente de que lo corra el usuario.
+- En curso: lap-saa-1-fe hace el inventario por fila de la matriz (nodo, acciones por clase, nodos nuevos propuestos) en
+  `saaFE/docs/seguridad/INVENTARIO-NIVELES-MATRIZ-FINANCIERA.md`; lap-saa-1-be prepara la propuesta de validación en el
+  backend (`seguridad/PROPUESTA-PERMISOS-BACKEND.md`). Los dos sin cambiar código.
+- Riesgo a resolver antes de encender el interruptor: es GLOBAL. Todo usuario que no esté en la matriz (crédito,
+  sistemas, gerencia) queda sin acceso el día que pase a 1.
