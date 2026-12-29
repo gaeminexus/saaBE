@@ -697,6 +697,9 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
      * </ul>
      */
     private double moraDeCuota(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha, LocalDate desde) {
+        // D-325: la fórmula (capital completo o por tramos) se elige UNA vez, por la fecha del cálculo, y se usa en
+        // f(fecha) y en f(inicio): una mora cobrada en 2026 con tramos de 2027 no mezcla regímenes.
+        final boolean porTramos = com.saa.ejb.crd.service.PrelacionCuotas.moraPorTramosAplica(fecha);
         // Nivel préstamo: con reanudación el cálculo por cuota (calcularMoraCuota) quita los días congelados; aquí solo se evita limitar la fecha después de PRSTFCRN.
         fecha = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.fechaEfectivaPrestamo(fecha, cuota.getPrestamo() != null ? cuota.getPrestamo().getFechaCongelamiento() : null,
             cuota.getPrestamo() != null ? cuota.getPrestamo().getFechaReanudacion() : null);
@@ -722,7 +725,7 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
             if (ultimoCobro == null) {
                 System.out.println("      Cuota #" + cuota.getNumeroCuota() + ": mora pagada $" + moraPagado
                     + " sin PGPR con fecha; se conserva la fórmula de siempre");
-                return calcularMoraCuota(cuota, tasaDiaria, fecha);
+                return calcularMoraCuota(cuota, tasaDiaria, fecha, porTramos);
             }
             moraBase = moraPagado;
             if (ultimoCobro.isAfter(inicio)) {
@@ -740,13 +743,19 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
         if (!inicio.isBefore(fecha)) {
             return redondear(moraBase);
         }
-        double hasta = calcularMoraCuota(cuota, tasaDiaria, fecha);
-        double previa = inicio.isAfter(vencimiento) ? calcularMoraCuota(cuota, tasaDiaria, inicio) : 0.0;
+        double hasta = calcularMoraCuota(cuota, tasaDiaria, fecha, porTramos);
+        double previa = inicio.isAfter(vencimiento) ? calcularMoraCuota(cuota, tasaDiaria, inicio, porTramos) : 0.0;
         return redondear(moraBase + Math.max(0.0, hasta - previa));
     }
 
     @Override
     public double calcularMoraCuota(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha) {
+        // D-325: la fórmula se elige por la fecha de ESTE cálculo (saa.cartera.moraSobreCapitalPendienteDesde).
+        return calcularMoraCuota(cuota, tasaDiaria, fecha, com.saa.ejb.crd.service.PrelacionCuotas.moraPorTramosAplica(fecha));
+    }
+
+    @Override
+    public double calcularMoraCuota(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha, boolean porTramos) {
         if (cuota == null || cuota.getFechaVencimiento() == null || fecha == null) {
             return 0.0;
         }
@@ -757,9 +766,9 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
             return 0.0;
         }
         double capital = nvl(cuota.getCapital());
-        if (capital > 0.0 && com.saa.ejb.crd.service.PrelacionCuotas.moraSobreCapitalPendienteActiva()
-                && cuota.getCodigo() != null) {
-            // C33 (punto 5, saa.cartera.moraSobreCapitalPendiente=true): sobre el capital pendiente de cada tramo;
+        if (capital > 0.0 && porTramos && cuota.getCodigo() != null) {
+            // C33 (punto 5, saa.cartera.moraSobreCapitalPendiente=true, o D-325 con fecha de cálculo >= la de
+            // saa.cartera.moraSobreCapitalPendienteDesde): sobre el capital pendiente de cada tramo;
             // los pagos de capital (vigentes, con fecha <= la del cálculo) la detienen desde su fecha.
             List<Object[]> pagosCapital = new ArrayList<>();
             List<PagoPrestamo> pagos = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());

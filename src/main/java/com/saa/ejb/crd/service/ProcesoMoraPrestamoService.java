@@ -193,6 +193,15 @@ public interface ProcesoMoraPrestamoService {
     double calcularMoraCuota(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha);
 
     /**
+     * D-325: igual que {@link #calcularMoraCuota(DetallePrestamo, double, LocalDate)} pero con la fórmula ELEGIDA por
+     * quien llama: {@code porTramos = true} sobre el capital pendiente de cada tramo, {@code false} sobre el capital
+     * completo. Un cálculo que evalúa f más de una vez (p. ej. {@code f(fecha) − f(inicio)}) elige la fórmula UNA vez,
+     * por la fecha del cálculo ({@code PrelacionCuotas.moraPorTramosAplica(fecha)}), y la pasa a todas las evaluaciones:
+     * la versión de tres argumentos elegiría por su propio {@code fecha} y mezclaría regímenes.
+     */
+    double calcularMoraCuota(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha, boolean porTramos);
+
+    /**
      * Reproceso Petro (cuadre Superintendencia C4): calcula y GUARDA la mora de UNA cuota a la
      * fecha dada, dentro de la transacción del llamador (no abre una propia, a diferencia de
      * {@link #calcularMoraPrestamo}). Lo usa el reproceso para las cuotas que acaba de reabrir

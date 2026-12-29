@@ -183,6 +183,51 @@ public final class PrelacionCuotas {
         return "true".equalsIgnoreCase(String.valueOf(System.getProperty(PROPIEDAD_MORA_CAPITAL_PENDIENTE)).trim());
     }
 
+    /**
+     * D-325: fecha desde la cual la mora se calcula sobre el capital pendiente (por tramos), {@code AAAA-MM-DD}.
+     * Con la propiedad presente, MANDA ELLA sobre {@link #PROPIEDAD_MORA_CAPITAL_PENDIENTE}: un cálculo con fecha
+     * anterior usa el capital completo aunque la booleana esté encendida. Ver {@link #moraPorTramosAplica}.
+     */
+    public static final String PROPIEDAD_MORA_CAPITAL_PENDIENTE_DESDE = "saa.cartera.moraSobreCapitalPendienteDesde";
+
+    private static volatile String desdeTramosInvalidoYaAvisado;
+
+    /** Valor de {@link #PROPIEDAD_MORA_CAPITAL_PENDIENTE_DESDE}, o {@code null} si no está (o no es AAAA-MM-DD: se avisa una vez). */
+    public static LocalDate moraTramosDesde() {
+        String v = System.getProperty(PROPIEDAD_MORA_CAPITAL_PENDIENTE_DESDE);
+        if (v == null || v.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(v.trim());
+        } catch (Exception e) {
+            if (!v.equals(desdeTramosInvalidoYaAvisado)) {
+                desdeTramosInvalidoYaAvisado = v;
+                System.out.println("D-325: " + PROPIEDAD_MORA_CAPITAL_PENDIENTE_DESDE + "=" + v
+                    + " no es AAAA-MM-DD; se ignora (rige solo " + PROPIEDAD_MORA_CAPITAL_PENDIENTE + ")");
+            }
+            return null;
+        }
+    }
+
+    /**
+     * D-325: ¿un cálculo con fecha {@code fechaCalculo} usa la fórmula por tramos (capital pendiente)? La fecha es la
+     * del CÁLCULO (proceso diario: la del proceso; pago/precancelación: la de pago; cierre/G48: el corte). Se decide UNA
+     * vez por cálculo y se usa en todas las evaluaciones de f dentro de él (f(fecha) y f(inicio) de la misma fórmula).
+     * <ul>
+     * <li>Con {@link #PROPIEDAD_MORA_CAPITAL_PENDIENTE_DESDE}: {@code fechaCalculo >= desde}. La booleana vieja se
+     * ignora (no puede aplicar tramos a cortes anteriores a la fecha).</li>
+     * <li>Sin ella: {@link #moraSobreCapitalPendienteActiva()} (comportamiento anterior, byte a byte).</li>
+     * </ul>
+     */
+    public static boolean moraPorTramosAplica(LocalDate fechaCalculo) {
+        LocalDate desdeTramos = moraTramosDesde();
+        if (desdeTramos != null) {
+            return fechaCalculo != null && !fechaCalculo.isBefore(desdeTramos);
+        }
+        return moraSobreCapitalPendienteActiva();
+    }
+
     /** Fecha de la propiedad {@link #PROPIEDAD_DESDE}; inválida o vacía = {@link #DESDE_POR_DEFECTO}. */
     public static LocalDate desde() {
         String v = System.getProperty(PROPIEDAD_DESDE);
