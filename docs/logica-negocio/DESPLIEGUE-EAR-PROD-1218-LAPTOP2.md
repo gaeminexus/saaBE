@@ -2,6 +2,29 @@
 
 **Lo despliega el líder.** El equipo `lap-saa-2` no despliega.
 
+# prod-1229 (2026-12-29, reemplaza a prod-1228)
+
+- **Archivo:** `C:\ears\Asoprep\prod-1229\SaaEAR.ear`, SHA-256
+  `2B94E615F7CE71A9EAA20FD1E7F46CE647C2EAEDF4E03B39A938436EC2C0B503`, 64.142.379 bytes.
+- **Base: prod-1228 de lap-saa-1**, que ya está desplegado: saaBE `34c3dc57` y el `SaaFE.war` de prod-1223d, que
+  quedó **idéntico byte a byte**. Sobre esa base se aplicó solo el commit `b038ff42` (cherry-pick sin commit, en un
+  worktree temporal).
+- **No lleva el D-325 de lap-saa-1** (`8e3f764b` y `83cb4a4e`, mora por tramos), que ya está en `main`. Ese cambio
+  necesita su script lap1-20 antes del EAR, y lo publica su equipo.
+- **Es prod-1228 más:** la NC de compra con un cargo que no se devuelve (`cxp/NC-COMPRA-CARGOS-NO-DEVUELTOS.md`). El
+  cargo, por ejemplo el derecho de emisión de una póliza cancelada, se toma como cobro y no como reverso de gasto.
+  Además, el mensaje de diferencia de la NC ya no cruza los valores.
+- **Verificado:** `mvn package`; pruebas 16/0 (`cargosncompra`); `ReglaCargosNotaCreditoCompra.class` está dentro del
+  EAR; la lista de archivos del EAR es igual a la de prod-1228.
+- **Scripts y propiedades:** ninguno.
+- **Después de desplegar:**
+  1. abrir `/Saa/`, que debe cargar el inicio de sesión;
+  2. la NC 001-004-000082614 quedó en estado ERROR, así que **no se reintenta con «Registrar»: hay que volver a
+     subir su XML**;
+  3. revisar el asiento: DEBE proveedor 6.853,00; HABER gasto 5.959,13 (o 5.959,58 más un DEBE de 0,45 si el
+     derecho de emisión es de otra cuenta); HABER IVA 893,87.
+- **Vuelta atrás:** prod-1228.
+
 # prod-1223d (2026-12-23, reemplaza a prod-1223c)
 
 - **Archivo:** `C:\ears\Asoprep\prod-1223d\SaaEAR.ear`, SHA-256

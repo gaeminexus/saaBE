@@ -101,7 +101,11 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
 - **Defecto aparte:** el mensaje de error de la NC mostraba el importeTotal y la suma cruzados.
 - Diseño: `docs/logica-negocio/cxp/NC-COMPRA-CARGOS-NO-DEVUELTOS.md`. Aprobado por el usuario. Prompt enviado a
   `lap-saa-2-be` el 2026-12-29.
-- **Después:** volver a registrar la NC desde la bandeja. El depósito del proveedor va por CXP → Pagos → «Devolución
+- Código: BE `b038ff42`, pruebas 16/0, revisado por el árbitro. La NC fallida queda en estado ERROR: hay que volver a
+  subir su XML (no basta con «Registrar»).
+- EAR: prod-1229 (`C:\ears\Asoprep\prod-1229\SaaEAR.ear`, SHA-256 `2B94E615…2C0B503`). Es prod-1228 más
+  `b038ff42`, **sin** el D-325 de lap-saa-1, que ya está en main y necesita su script.
+- **Después:** volver a registrar la NC. El depósito del proveedor va por CXP → Pagos → «Devolución
   Saldo a Favor», en la sección de notas de crédito.
 
 ## Hallazgos
