@@ -1006,3 +1006,27 @@ a la fecha de la simulación (`fijarMoraExigibleALaFecha`) y hay una barrera por
 propiedad está apagada.
 **EAR:** por decisión del usuario, NO se arma todavía. Se hará UN solo EAR con los cambios de todos los equipos cuando
 el otro equipo termine.
+
+### 14.10 2026-12-28: TXT de Petro sin pagos anulados (prod-1228) y pedido D-325 (mora sobre capital pendiente)
+
+- **TXT Petro:** saaBE `34c3dc57` (solo pagos vigentes en `obtenerPagosPorCuota`), EAR `prod-1228` (`c83bd3d4`). El
+  usuario lo despliega. Control del TXT de enero por préstamo: `petro/sql/lap1-19` (`c3dce564`). En producción hoy,
+  `02-enero-2027.sql`: 47 cuotas / 36 préstamos / 2.889,19 que el código viejo pediría de menos (18-dic: 48/37/3.107,51).
+- **Pedido D-325** (Crédito, aprobado por el líder; cambia D-130 (1)), revisado por el árbitro y con visto bueno del
+  usuario a las correcciones. Enviado a lap-saa-1-be el 28-dic. **Fecha tope: desplegado antes del 10-ene-2027**
+  (generación del TXT de enero). No hace falta desplegar el 1-ene: el proceso de las 02:00 recalcula la mora completa
+  cada noche, y la propiedad rige por la fecha del cálculo.
+  Correcciones del árbitro incorporadas:
+  1. La fórmula (tramos o capital completo) se elige UNA vez por cálculo; `moraDeCuota` evalúa f(fecha) − f(inicio) y
+     las dos tienen que salir de la misma fórmula aunque `inicio` sea de 2026.
+  2. El cambio vive dentro de `calcularMoraCuota` (unos 15 llamadores lo heredan); además se reescriben los cuatro SQL
+     con capital completo (cierre `moraBruta` y devengo, G48/CCPM, mora del mes).
+  3. Fecha de inicio de mora por cuota, columna nueva `CRD.DTPR.DTPRFCIM` (DDL lo escribe el árbitro): 11 cuotas 1
+     quirografarias con 2027-01-31 (parte B) y 5 cuotas ANCLA de D-306 con 2026-05-01. Esto cierra la decisión
+     pendiente de las cuotas ANCLA (capital pendiente) y el D-306.
+  4. `saa.mora.respetarMoraPagada` no existe en producción (confirmado por el usuario) y queda reemplazada: no
+     encenderla.
+  5. La baja de mora es retroactiva al vencimiento (~1.926,80 al 18-dic); el exceso devengado lo corrige un asiento
+     de enero del proyecto y el exceso cobrado el ajuste D-326.
+  Propiedad del EAR: `saa.cartera.moraSobreCapitalPendienteDesde=2027-01-01`, sin la booleana vieja.
+  Mientras no se despliega: Crédito debe evitar precancelar cuotas pagadas en parte, o anotar las que precancele.
