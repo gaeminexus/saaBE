@@ -169,6 +169,40 @@ public class MoraSobreCapitalDesdePruebas {
             igual("i) sin mezcla de regímenes: 2,35 + 16,15 - 2,35", 16.15, mezcla);
             verdad("i) no es el valor de la mezcla (14,75)", Math.abs(mezcla - 14.75) > 0.01);
 
+            // h) pago con mora NEGATIVA (AJUSTE_D326): cobrada 2,50 el 10-dic, ajuste de -1,00 el 20-ene. La cobrada neta es
+            // 1,50 y lo quitado no reaparece: 1,50 + (tramos(31-ene) 5,10 - tramos(10-dic) 2,50) = 4,10
+            m = new Mundo();
+            c = m.cuota(VENCE, 1000.0);
+            m.pago(c, dic10, 800.0, 2.50);
+            m.pago(c, LocalDate.of(2027, 1, 20), 0.0, -1.00);
+            igual("h) ajuste parcial: lo quitado no reaparece", 4.10, m.procesoDiario(c, ene31));
+
+            // h2) cobrada 2,50 + ajuste -2,50 (neta 0, DTPRMRPG = 0): no se vuelve a cobrar lo anterior al último cobro (10-dic);
+            // corre solo lo nuevo: 0 + (5,10 - 2,50) = 2,60. Sin la rama por PGPR sería 5,10 (reaparecen los 2,50).
+            m = new Mundo();
+            c = m.cuota(VENCE, 1000.0);
+            m.pago(c, dic10, 800.0, 2.50);
+            m.pago(c, LocalDate.of(2027, 1, 20), 0.0, -2.50);
+            verdad("h2) DTPRMRPG neto = 0", Math.abs(c.getMoraPagado()) < 0.001);
+            igual("h2) neta 0: solo lo nuevo", 2.60, m.procesoDiario(c, ene31));
+
+            // j) fechaInicioMora = 2027-01-31: mora 0 al 31-ene y corre después; con pago de 800 el 10-dic, desde el 31-ene sobre 200
+            m = new Mundo();
+            c = m.cuota(VENCE, 1000.0);
+            c.setFechaInicioMora(ene31);
+            igual("j) 31-ene: 0", 0.0, m.mora.calcularMoraCuota(c, TASA, ene31));
+            igual("j) 10-feb: 10 días sobre 1.000", 2.50, m.mora.calcularMoraCuota(c, TASA, LocalDate.of(2027, 2, 10)));
+            igual("j) proceso diario 10-feb", 2.50, m.procesoDiario(c, LocalDate.of(2027, 2, 10)));
+            igual("j) antes de la fecha de inicio: 0", 0.0, m.procesoDiario(c, LocalDate.of(2027, 1, 15)));
+            m.pago(c, dic10, 800.0, 0.0);
+            igual("j) con pago de 800: 10 días sobre 200", 0.50, m.mora.calcularMoraCuota(c, TASA, LocalDate.of(2027, 2, 10)));
+            // ancla anterior al vencimiento: no cambia nada
+            c.setFechaInicioMora(LocalDate.of(2026, 5, 1));
+            igual("j) DTPRFCIM anterior al vencimiento se ignora", 5.10, m.mora.calcularMoraCuota(c, TASA, ene31));
+            // antes de la fecha de la propiedad (capital completo) también se respeta DTPRFCIM
+            c.setFechaInicioMora(LocalDate.of(2026, 12, 15));
+            igual("j) capital completo desde DTPRFCIM: 16 días sobre 1.000", 4.00, m.mora.calcularMoraCuota(c, TASA, dic31));
+
             // Precedencia: con la propiedad con fecha, la booleana vieja no aplica tramos a cortes anteriores
             System.setProperty(PROP_BOOL, "true");
             m = new Mundo();

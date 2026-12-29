@@ -158,6 +158,25 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
         if (corte == null) {
             return PAGOS_VIGENTES;
         }
+        return pagosAlCorte(corte, eliminadasALaCola) + " g ";
+    }
+
+    /**
+     * D-325: {@link #pagos(LocalDate)} para las consultas que usan {@link #moraBruta}. Con corte {@code >=
+     * saa.cartera.moraSobreCapitalPendienteDesde}, a las columnas de pagos se suman las de la mora por tramos
+     * ({@link com.saa.ejb.crd.service.MoraTramosSql}); una cuota sin pagos no tiene fila y vale como capital completo sin pagos.
+     * En cualquier otro caso es exactamente {@link #pagos(LocalDate)}.
+     */
+    private static String pagosConMora(LocalDate corte) {
+        if (corte == null || !com.saa.ejb.crd.service.PrelacionCuotas.moraPorTramosAplica(corte)) {
+            return pagos(corte);
+        }
+        return " (SELECT g1.*, t.TP0, t.TSC, t.TSI, t.TULT, t.TMNETA, t.TCPAG, t.TINI2 FROM " + pagosAlCorte(corte, true)
+                + " g1 LEFT JOIN (" + com.saa.ejb.crd.service.MoraTramosSql.vista(false) + ") t ON t.DTPRCDGO = g1.DTPRCDGO) g ";
+    }
+
+    /** La tabla derivada de pagos al corte, SIN alias (el llamador le pone el suyo). */
+    private static String pagosAlCorte(LocalDate corte, boolean eliminadasALaCola) {
         return " (SELECT DTPRCDGO, SUM(cap) cap, SUM(intr) intr, SUM(intv) intv, "
                 + "         SUM(mora) mora, SUM(dsgr) dsgr, SUM(segi) segi "
                 + "  FROM ( "
@@ -168,7 +187,7 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
                 + "   UNION ALL "
                 + "   SELECT ap.DTPRCDGO, ap.cap, 0, 0, 0, 0, 0 FROM ("
                 + ModoCorteCartera.abonosPosterioresSql(eliminadasALaCola) + ") ap "
-                + "  ) GROUP BY DTPRCDGO) g ";
+                + "  ) GROUP BY DTPRCDGO) ";
     }
 
     /**
@@ -189,10 +208,16 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
         }
         // Fallecimiento (saa.crd.fallecimiento.congelarPrestamos, apagada): el corte efectivo es el menor entre el corte y la fecha de
         // congelamiento del préstamo; apagada, {@code ce} es el mismo ":corte" y el SQL no cambia.
+        if (com.saa.ejb.crd.service.PrelacionCuotas.moraPorTramosAplica(corte)) {
+            // D-325: mora por tramos (capital pendiente) con las columnas de MoraTramosSql que trae g (ver pagos).
+            return com.saa.ejb.crd.service.MoraTramosSql.brutaSql("g", false);
+        }
         String ce = com.saa.ejb.crd.service.ReglaCongelamientoFallecido.sqlCorteEfectivo(":corte");
-        return " (CASE WHEN TRUNC(d.DTPRFCVN) < " + ce + " THEN ROUND(NVL(d.DTPRCPTL,0)"
+        // D-325 (ítem 3): la mora cuenta desde max(vencimiento, DTPRFCIM); con DTPRFCIM vacía es el vencimiento, igual que antes.
+        String ini = "GREATEST(TRUNC(d.DTPRFCVN), NVL(TRUNC(d.DTPRFCIM), TRUNC(d.DTPRFCVN)))";
+        return " (CASE WHEN " + ini + " < " + ce + " THEN ROUND(NVL(d.DTPRCPTL,0)"
                 + " * (CASE WHEN NVL(p.PRSTINNM,0) > 0 THEN p.PRSTINNM ELSE 9 END) / 36000"
-                + " * (" + ce + " - TRUNC(d.DTPRFCVN)), 2) ELSE 0 END) ";
+                + " * (" + ce + " - " + ini + "), 2) ELSE 0 END) ";
     }
 
     /** Interés condonado de plazo vencido (D25/D27): al corte, solo si la declaración ya existía. */
@@ -359,7 +384,7 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
                 + " FROM   CRD.DTPR d "
                 + " JOIN   CRD.PRST p  ON p.PRSTCDGO = d.PRSTCDGO "
                 + " JOIN   CRD.PRDC pr ON pr.PRDCCDGO = p.PRDCCDGO "
-                + " LEFT JOIN " + pagos(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
+                + " LEFT JOIN " + pagosConMora(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
                 + " WHERE  " + universo(corte)
                 + " AND    " + pendiente(corte)
                 + " AND    TRUNC(d.DTPRFCVN) BETWEEN :desde AND :hasta "
@@ -393,7 +418,7 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
                 + " FROM   CRD.DTPR d "
                 + " JOIN   CRD.PRST p  ON p.PRSTCDGO = d.PRSTCDGO "
                 + " JOIN   CRD.PRDC pr ON pr.PRDCCDGO = p.PRDCCDGO "
-                + " LEFT JOIN " + pagos(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
+                + " LEFT JOIN " + pagosConMora(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
                 + " WHERE  " + universo(corte)
                 + " AND    " + pendiente(corte)
                 + " AND    TRUNC(d.DTPRFCVN) BETWEEN :desde AND :hasta "
@@ -430,7 +455,7 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
                 + "        COUNT(*) "
                 + " FROM   CRD.DTPR d "
                 + " JOIN   CRD.PRST p ON p.PRSTCDGO = d.PRSTCDGO "
-                + " LEFT JOIN " + pagos(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
+                + " LEFT JOIN " + pagosConMora(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
                 + " WHERE  " + universo(corte)
                 + " AND    " + pendiente(corte)
                 + " AND    TRUNC(d.DTPRFCVN) <= :hasta "
@@ -462,7 +487,7 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
                 + "          + GREATEST(NVL(d.DTPRVLSI,0) - NVL(g.segi,0), 0)) "
                 + " FROM   CRD.DTPR d "
                 + " JOIN   CRD.PRST p ON p.PRSTCDGO = d.PRSTCDGO "
-                + " LEFT JOIN " + pagos(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
+                + " LEFT JOIN " + pagosConMora(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
                 + " WHERE  " + universo(corte)
                 + " AND    " + pendiente(corte)
                 + " AND    TRUNC(d.DTPRFCVN) <= :hasta "
@@ -624,7 +649,7 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
                 + "   FROM   CRD.DTPR d "
                 + "   JOIN   CRD.PRST p  ON p.PRSTCDGO = d.PRSTCDGO "
                 + "   JOIN   CRD.PRDC pr ON pr.PRDCCDGO = p.PRDCCDGO "
-                + "   LEFT JOIN " + pagos(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
+                + "   LEFT JOIN " + pagosConMora(corte) + " ON g.DTPRCDGO = d.DTPRCDGO "
                 + "   WHERE  " + universo(corte)
                 + "   AND    " + pendiente(corte)
                 + "   AND    d.DTPRFCVN IS NOT NULL "
@@ -684,10 +709,18 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
         // inicioDevengo (opcional): la mora se cuenta desde max(vencimiento, inicioDevengo). Con la
         // fecha del ancla, la mora anterior al ancla (que Delta no tenía en el balance) no se
         // devenga: cuando se cobre irá directo a ingreso como excedente no devengado.
-        String bruta = inicioDevengo == null ? moraBruta(corte)
-                : " (CASE WHEN GREATEST(TRUNC(d.DTPRFCVN), :inicioMora) < " + com.saa.ejb.crd.service.ReglaCongelamientoFallecido.sqlCorteEfectivo(":corte") + " THEN ROUND(NVL(d.DTPRCPTL,0)"
+        // D-325: con corte >= saa.cartera.moraSobreCapitalPendienteDesde la bruta es la de tramos (MoraTramosSql), con su propia
+        // vista unida como t (esta consulta no usa la tabla de pagos g). Antes, la fórmula de siempre (más DTPRFCIM, ítem 3).
+        final boolean tramos = corte != null && com.saa.ejb.crd.service.PrelacionCuotas.moraPorTramosAplica(corte);
+        final String iniLegacy = "GREATEST(TRUNC(d.DTPRFCVN), NVL(TRUNC(d.DTPRFCIM), TRUNC(d.DTPRFCVN))"
+                + (inicioDevengo != null ? ", :inicioMora" : "") + ")";
+        String bruta = tramos ? com.saa.ejb.crd.service.MoraTramosSql.brutaSql("t", inicioDevengo != null)
+                : inicioDevengo == null ? moraBruta(corte)
+                : " (CASE WHEN " + iniLegacy + " < " + com.saa.ejb.crd.service.ReglaCongelamientoFallecido.sqlCorteEfectivo(":corte") + " THEN ROUND(NVL(d.DTPRCPTL,0)"
                 + " * (CASE WHEN NVL(p.PRSTINNM,0) > 0 THEN p.PRSTINNM ELSE 9 END) / 36000"
-                + " * (" + com.saa.ejb.crd.service.ReglaCongelamientoFallecido.sqlCorteEfectivo(":corte") + " - GREATEST(TRUNC(d.DTPRFCVN), :inicioMora)), 2) ELSE 0 END) ";
+                + " * (" + com.saa.ejb.crd.service.ReglaCongelamientoFallecido.sqlCorteEfectivo(":corte") + " - " + iniLegacy + "), 2) ELSE 0 END) ";
+        final String joinMora = tramos
+                ? "   LEFT JOIN (" + com.saa.ejb.crd.service.MoraTramosSql.vista(inicioDevengo != null) + ") t ON t.DTPRCDGO = d.DTPRCDGO " : "";
         // D-017 (H4): mora BRUTA al corte de cada cuota vencida impaga (fórmula del proceso
         // diario, la misma de calcularMoraCuota) menos lo ya reconocido en el libro MVIC
         // (tipo 5 devengo, del cierre o del excedente de un cobro, menos tipo 6), con fecha
@@ -703,6 +736,7 @@ public class CierreCarteraDaoServiceImpl implements CierreCarteraDaoService {
                 + "   FROM   CRD.DTPR d "
                 + "   JOIN   CRD.PRST p  ON p.PRSTCDGO = d.PRSTCDGO "
                 + "   JOIN   CRD.PRDC pr ON pr.PRDCCDGO = p.PRDCCDGO "
+                + joinMora
                 + "   WHERE  " + universo(corte)
                 + "   AND    " + pendiente(corte)
                 + "   AND    TRUNC(d.DTPRFCVN) < :corte "

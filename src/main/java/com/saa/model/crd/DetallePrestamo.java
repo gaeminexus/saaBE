@@ -179,6 +179,10 @@ public class DetallePrestamo implements Serializable {
     @Column(name = "DTPRDSMR")
     private Long diasMora;
 
+    /** D-325: la mora cuenta desde max(vencimiento, esta fecha). Ver {@link #getFechaInicioMora()}. */
+    @Column(name = "DTPRFCIM")
+    private java.time.LocalDate fechaInicioMora;
+
     /** Estado */
     @Basic
     @Column(name = "DTPRESTD")
@@ -541,6 +545,19 @@ public class DetallePrestamo implements Serializable {
 
     public void setValorSeguroIncendio(Double valorSeguroIncendio) {
         this.valorSeguroIncendio = valorSeguroIncendio;
+    }
+
+    /**
+     * D-325: fecha desde la cual la mora de la cuota empieza a contarse (DTPRFCIM, DATE, NULL). Vacía = la mora cuenta
+     * desde el vencimiento, como siempre. Con valor, la mora corre desde {@code max(vencimiento, fechaInicioMora)}. La
+     * cuota sigue vencida desde su vencimiento: no cambia DTPRFCVN ni el estado.
+     */
+    public java.time.LocalDate getFechaInicioMora() {
+        return fechaInicioMora;
+    }
+
+    public void setFechaInicioMora(java.time.LocalDate fechaInicioMora) {
+        this.fechaInicioMora = fechaInicioMora;
     }
 
     public Double getSaldoInicialCapital() {

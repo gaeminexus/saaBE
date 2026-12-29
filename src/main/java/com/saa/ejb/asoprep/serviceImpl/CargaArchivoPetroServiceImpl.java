@@ -6916,7 +6916,7 @@ private void validarNovedadesFase2(ParticipeXCargaArchivo participe,
 								estadoCuota != com.saa.rubros.EstadoCuotaPrestamo.CANCELADA_ANTICIPADA) {
 								cuotaEncontrada = true;
 								registrarNovedad(participe, ASPNovedadesCargaArchivo.SIN_DESCUENTOS,
-									"Error al buscar cuota #" + cuota.getNumeroCuota() + ". La cuota pasará a mora",
+									"Petro no realizó el descuento. La cuota #" + cuota.getNumeroCuota() + " queda pendiente y pasará a mora",
 									prestamo.getProducto().getCodigo(),
 									prestamo.getCodigo(),
 									totalBaseCuota(cuota),

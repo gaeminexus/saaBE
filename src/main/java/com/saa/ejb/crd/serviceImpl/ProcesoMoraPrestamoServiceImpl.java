@@ -710,12 +710,31 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
         }
         double moraBase = 0.0;
         double moraPagado = nvl(cuota.getMoraPagado());
-        if (moraPagado > 0.0) {
+        // D-325 (ítem 4): con la fórmula por tramos, la rama de "mora cobrada" se activa si la cuota tiene algún PGPR
+        // vigente con mora distinta de 0 (un AJUSTE_D326 puede dejar la mora cobrada neta en 0: lo quitado no reaparece),
+        // no solo si DTPRMRPG > 0. Con la fórmula de siempre, como antes (moraPagado > 0).
+        List<PagoPrestamo> pagosMora = null;
+        boolean conMoraCobrada = moraPagado > 0.0;
+        if (!conMoraCobrada && porTramos && cuota.getCodigo() != null) {
+            pagosMora = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
+            if (pagosMora != null) {
+                for (PagoPrestamo pago : pagosMora) {
+                    if (nvl(pago.getMoraPagada()) != 0.0) {
+                        conMoraCobrada = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (conMoraCobrada) {
             LocalDate ultimoCobro = null;
-            List<PagoPrestamo> pagos = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
+            List<PagoPrestamo> pagos = pagosMora != null ? pagosMora
+                : pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
             double capitalPagadoReal = com.saa.ejb.crd.service.CuotaDesdePagos.capitalPagado(pagos);
+            double moraNetaPgpr = 0.0;
             if (pagos != null) {
                 for (PagoPrestamo pago : pagos) {
+                    moraNetaPgpr += nvl(pago.getMoraPagada());
                     if (nvl(pago.getMoraPagada()) > 0.0 && pago.getFecha() != null
                             && (ultimoCobro == null || pago.getFecha().toLocalDate().isAfter(ultimoCobro))) {
                         ultimoCobro = pago.getFecha().toLocalDate();
@@ -727,7 +746,16 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
                     + " sin PGPR con fecha; se conserva la fórmula de siempre");
                 return calcularMoraCuota(cuota, tasaDiaria, fecha, porTramos);
             }
-            moraBase = moraPagado;
+            if (porTramos) {
+                // La mora cobrada es la suma NETA de los PGPR vigentes (puede ser 0 tras un ajuste negativo, nunca menos).
+                if (moraNetaPgpr < -0.004) {
+                    System.out.println("      ⚠️ D-325 Cuota #" + cuota.getNumeroCuota() + ": mora neta de los PGPR negativa ($"
+                        + redondear(moraNetaPgpr) + "); se toma 0");
+                }
+                moraBase = Math.max(0.0, redondear(moraNetaPgpr));
+            } else {
+                moraBase = moraPagado;
+            }
             if (ultimoCobro.isAfter(inicio)) {
                 inicio = ultimoCobro;
             }
@@ -756,6 +784,18 @@ public class ProcesoMoraPrestamoServiceImpl implements ProcesoMoraPrestamoServic
 
     @Override
     public double calcularMoraCuota(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha, boolean porTramos) {
+        double hasta = moraBrutaCuota(cuota, tasaDiaria, fecha, porTramos);
+        // D-325 (ítem 3): con DTPRFCIM, la mora cuenta desde max(vencimiento, DTPRFCIM) = f(fecha) - f(DTPRFCIM), con la
+        // MISMA fórmula (porTramos) de f(fecha). Vacía, o anterior al vencimiento: como siempre.
+        if (cuota != null && cuota.getFechaInicioMora() != null && cuota.getFechaVencimiento() != null && hasta > 0.0
+                && cuota.getFechaInicioMora().isAfter(cuota.getFechaVencimiento().toLocalDate())) {
+            return Math.max(0.0, redondear(hasta - moraBrutaCuota(cuota, tasaDiaria, cuota.getFechaInicioMora(), porTramos)));
+        }
+        return hasta;
+    }
+
+    /** Fórmula de mora desde el vencimiento (sin DTPRFCIM): capital completo o por tramos según {@code porTramos}. */
+    private double moraBrutaCuota(DetallePrestamo cuota, double tasaDiaria, LocalDate fecha, boolean porTramos) {
         if (cuota == null || cuota.getFechaVencimiento() == null || fecha == null) {
             return 0.0;
         }

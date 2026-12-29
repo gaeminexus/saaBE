@@ -32,4 +32,12 @@ public interface PrimeraCuotaPetroService {
      * cuota no está en CXPG de esa generación, lanza {@code IncomeException} (422) pidiendo regenerar la tabla.
      */
     void validarAlAprobar(Prestamo prestamo) throws Throwable;
+
+    /**
+     * D-325 (ítem 6): al pasar a VIGENTE por desembolso, la MISMA revisión que {@link #validarAlAprobar} pero sin lanzar: si la
+     * primera cuota vence en el mes de inicio, el archivo Petro de ese mes y filial ya se generó y la cuota no está en él,
+     * devuelve el último día del mes SIGUIENTE (desde ahí corre su mora, {@code DTPRFCIM}); si no, {@code null}. No mueve la
+     * tabla: el contrato y el asiento de entrega ya la tienen.
+     */
+    java.time.LocalDate inicioMoraPrimeraCuotaFueraDelArchivo(Prestamo prestamo) throws Throwable;
 }

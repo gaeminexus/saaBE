@@ -479,6 +479,55 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 		return resultado;
 	}
 
+	/**
+	 * D-325: mora de UNA cuota al corte {@code hasta}. Capital completo (como siempre, SIN redondear) o, con {@code porTramos},
+	 * sobre el capital pendiente de cada tramo ({@code PrelacionCuotas.moraSobreCapitalPendiente}, la misma de
+	 * {@code calcularMoraCuota}). Con {@code fechaInicioMora} (DTPRFCIM) posterior al vencimiento, la mora cuenta desde ahí:
+	 * f(hasta) - f(DTPRFCIM) con la misma fórmula.
+	 */
+	static double moraCuotaAlCorte(double capital, java.time.LocalDate vencimiento, java.time.LocalDate fechaInicioMora,
+			double tasaDiaria, java.time.LocalDate hasta, boolean porTramos, List<Object[]> pagosCapital) {
+		boolean conInicio = fechaInicioMora != null && fechaInicioMora.isAfter(vencimiento);
+		if (porTramos) {
+			double f = com.saa.ejb.crd.service.PrelacionCuotas.moraSobreCapitalPendiente(capital, vencimiento, pagosCapital, tasaDiaria, hasta);
+			if (conInicio) {
+				f = Math.max(0.0, f - com.saa.ejb.crd.service.PrelacionCuotas.moraSobreCapitalPendiente(capital, vencimiento,
+					pagosCapital, tasaDiaria, fechaInicioMora));
+			}
+			return f;
+		}
+		long diasMora = ChronoUnit.DAYS.between(conInicio ? fechaInicioMora : vencimiento, hasta);
+		return diasMora > 0 ? capital * tasaDiaria * diasMora : 0.0;
+	}
+
+	/**
+	 * D-325: pagos de capital vigentes (PGPRANUL nulo o 0) con fecha {@code <= hasta} (o sin fecha) de las cuotas de {@code filas}
+	 * (el código de la cuota está en la columna {@code colCodigo}), como pares {fecha, capital} por cuota. En bloques de 500.
+	 */
+	@SuppressWarnings("unchecked")
+	private java.util.Map<Long, List<Object[]>> pagosCapitalPorCuota(List<Object[]> filas, int colCodigo, java.time.LocalDate hasta) {
+		java.util.Map<Long, List<Object[]>> r = new java.util.HashMap<>();
+		List<Long> codigos = new ArrayList<>();
+		for (Object[] f : filas) {
+			if (f[colCodigo] != null) {
+				codigos.add((Long) f[colCodigo]);
+			}
+		}
+		for (int i = 0; i < codigos.size(); i += 500) {
+			Query q = em.createQuery(
+				" select p.detallePrestamo.codigo, p.fecha, p.capitalPagado from PagoPrestamo p " +
+				" where p.detallePrestamo.codigo in :codigos and (p.anulado is null or p.anulado = 0) " +
+				"   and (p.fecha is null or p.fecha < :sig) ");
+			q.setParameter("codigos", codigos.subList(i, Math.min(i + 500, codigos.size())));
+			q.setParameter("sig", hasta.plusDays(1).atStartOfDay());
+			for (Object[] p : (List<Object[]>) q.getResultList()) {
+				r.computeIfAbsent((Long) p[0], k -> new ArrayList<>()).add(new Object[] {
+					p[1] != null ? ((LocalDateTime) p[1]).toLocalDate() : null, p[2] });
+			}
+		}
+		return r;
+	}
+
 	@Override
 	@SuppressWarnings("unchecked")
 	public List<Object[]> calcularInteresMoraBatch(List<Long> codigosCuotas, java.time.LocalDateTime fechaHasta) throws Throwable {
@@ -502,7 +551,7 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 		// El filtro numeroCuota >= numeroCuotaOrigen se aplica en el SQL mediante subconsulta,
 		// evitando traer cuotas anteriores a la cuota en mora.
 		Query queryMora = em.createQuery(
-			" select d.prestamo.codigo, d.capital, d.fechaVencimiento, d.prestamo.interesNominal " +
+			" select d.prestamo.codigo, d.capital, d.fechaVencimiento, d.prestamo.interesNominal, d.codigo, d.fechaInicioMora " +
 			" from DetallePrestamo d " +
 			" where d.prestamo.codigo in (" +
 			"     select d0.prestamo.codigo from DetallePrestamo d0 where d0.codigo in :codigosCuotas" +
@@ -526,6 +575,13 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 			cuotasPorPrestamo.computeIfAbsent(codPrest, k -> new java.util.ArrayList<>()).add(row);
 		}
 
+		// D-325: con la fecha de corte >= saa.cartera.moraSobreCapitalPendienteDesde la mora es la de tramos (capital pendiente),
+		// con los pagos de capital vigentes de cada cuota; antes, capital completo como siempre. DTPRFCIM en ambos casos.
+		final java.time.LocalDate hastaMora = fechaHasta.toLocalDate();
+		final boolean porTramos = com.saa.ejb.crd.service.PrelacionCuotas.moraPorTramosAplica(hastaMora);
+		final java.util.Map<Long, List<Object[]>> pagosCapital = porTramos
+			? pagosCapitalPorCuota(cuotasMora, 4, hastaMora) : new java.util.HashMap<>();
+
 		// Calcular mora por cuota origen (la fórmula requiere días por fila, no se puede hacer SUM en BD)
 		List<Object[]> resultado = new java.util.ArrayList<>();
 		for (Long codCuotaOrigen : codigosCuotas) {
@@ -543,11 +599,9 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 					Double interesNominal = cuota[3] != null ? ((Number) cuota[3]).doubleValue() : 0.0;
 					if (capital <= 0.0 || fechaVenc == null) continue;
 					if (interesNominal <= 0.0) interesNominal = 9.0;
-					long diasMora = ChronoUnit.DAYS.between(
-						fechaVenc.toLocalDate(), fechaHasta.toLocalDate()
-					);
-					if (diasMora <= 0) continue;
-					totalMora += capital * (interesNominal / 100.0 / 360.0) * diasMora;
+					java.time.LocalDate fcim = (java.time.LocalDate) cuota[5];
+					totalMora += moraCuotaAlCorte(capital, fechaVenc.toLocalDate(), fcim, interesNominal / 100.0 / 360.0,
+						hastaMora, porTramos, pagosCapital.get((Long) cuota[4]));
 				}
 			}
 			resultado.add(new Object[]{codCuotaOrigen, totalMora});
@@ -651,7 +705,7 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 		// Obtiene la cuota cuya fechaVencimiento cae dentro del mes (BETWEEN fechaInicio y fechaFin)
 		// con el menor numeroCuota por préstamo, para calcular la mora solo de esa cuota.
 		Query query = em.createQuery(
-			" select d.prestamo.codigo, d.capital, d.fechaVencimiento, d.prestamo.interesNominal " +
+			" select d.prestamo.codigo, d.capital, d.fechaVencimiento, d.prestamo.interesNominal, d.codigo, d.fechaInicioMora " +
 			" from DetallePrestamo d " +
 			" where d.prestamo.codigo IN :codigosPrestamos " +
 			"   and d.fechaVencimiento >= :fechaInicio " +
@@ -672,6 +726,11 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 		System.out.println("  → Cuotas del mes para mora individual obtenidas: " + filas.size());
 
 		List<Object[]> resultado = new java.util.ArrayList<>();
+		// D-325: igual que calcularInteresMoraBatch, por la fecha de corte (fechaFin).
+		final java.time.LocalDate hastaMora = fechaFin.toLocalDate();
+		final boolean porTramos = com.saa.ejb.crd.service.PrelacionCuotas.moraPorTramosAplica(hastaMora);
+		final java.util.Map<Long, List<Object[]>> pagosCapital = porTramos
+			? pagosCapitalPorCuota(filas, 4, hastaMora) : new java.util.HashMap<>();
 		for (Object[] fila : filas) {
 			Long   codPrest       = (Long)   fila[0];
 			Double capital        = fila[1] != null ? ((Number) fila[1]).doubleValue() : 0.0;
@@ -681,12 +740,8 @@ public class DetallePrestamoDaoServiceImpl extends EntityDaoImpl<DetallePrestamo
 
 			double mora = 0.0;
 			if (capital > 0.0 && fechaVenc != null) {
-				long diasMora = ChronoUnit.DAYS.between(
-					fechaVenc.toLocalDate(), fechaFin.toLocalDate()
-				);
-				if (diasMora > 0) {
-					mora = capital * (interesNominal / 100.0 / 360.0) * diasMora;
-				}
+				mora = moraCuotaAlCorte(capital, fechaVenc.toLocalDate(), (java.time.LocalDate) fila[5],
+					interesNominal / 100.0 / 360.0, hastaMora, porTramos, pagosCapital.get((Long) fila[4]));
 			}
 			resultado.add(new Object[]{codPrest, mora});
 		}

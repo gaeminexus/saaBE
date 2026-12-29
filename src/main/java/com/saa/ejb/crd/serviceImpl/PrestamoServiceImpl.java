@@ -799,6 +799,31 @@ public class PrestamoServiceImpl implements PrestamoService {
             }
         }
 
+        // D-325 (ítem 6): si el archivo Petro del mes de la primera cuota ya se generó y la cuota no está en él (se generó entre
+        // la aprobación y el desembolso), no se mueve la tabla (el contrato y el asiento de entrega ya la tienen): la mora de la
+        // primera cuota corre desde el fin del mes siguiente (DTPRFCIM) y se deja la advertencia para Crédito.
+        LocalDate inicioMoraPrimera = primeraCuotaPetroService.inicioMoraPrimeraCuotaFueraDelArchivo(prestamo);
+        if (inicioMoraPrimera != null) {
+            DetallePrestamo primera = null;
+            for (DetallePrestamo c : cuotas) {
+                if (c.getNumeroCuota() != null && c.getNumeroCuota() >= 0
+                        && (primera == null || c.getNumeroCuota() < primera.getNumeroCuota())) {
+                    primera = c;
+                }
+            }
+            if (primera != null) {
+                primera.setFechaInicioMora(inicioMoraPrimera);
+                detallePrestamoDaoService.save(primera, primera.getCodigo());
+                if (advertencia.length() > 0) {
+                    advertencia.append(" ");
+                }
+                advertencia.append("Primera cuota fuera del archivo Petro: el archivo del mes de la primera cuota (#")
+                    .append(primera.getNumeroCuota() != null ? primera.getNumeroCuota().intValue() : 0)
+                    .append(") ya se generó sin ella; su mora corre desde el ").append(inicioMoraPrimera)
+                    .append(". Crédito: la cuota se cobra en el archivo del mes siguiente.");
+            }
+        }
+
         prestamo.setIdEstado(Long.valueOf(EstadoPrestamo.VIGENTE));
         prestamo.setIdAsientoEntrega(idAsiento); // AN4: sin este id no hay cómo reversar
         // PRSTFCAC/PRSTUSAC: desde ahora son la fecha y el usuario del DESEMBOLSO (sin escritor hasta este cambio).

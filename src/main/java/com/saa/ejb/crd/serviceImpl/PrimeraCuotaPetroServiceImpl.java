@@ -71,22 +71,45 @@ public class PrimeraCuotaPetroServiceImpl implements PrimeraCuotaPetroService {
     public void validarAlAprobar(Prestamo prestamo) throws Throwable {
         System.out.println("PrimeraCuotaPetroServiceImpl.validarAlAprobar préstamo "
             + (prestamo != null ? prestamo.getCodigo() : null));
+        LocalDate siguiente = mesSiguienteSiPrimeraCuotaFueraDelArchivo(prestamo);
+        if (siguiente == null) {
+            return;
+        }
+        LocalDate inicio = prestamo.getFechaInicio().toLocalDate();
+        throw new IncomeException("El archivo Petro de " + MESES[inicio.getMonthValue() - 1] + " " + inicio.getYear()
+            + " ya se generó; regenere la tabla de amortización (la primera cuota pasará a "
+            + MESES[siguiente.getMonthValue() - 1] + " " + siguiente.getYear() + ")");
+    }
+
+    @Override
+    public LocalDate inicioMoraPrimeraCuotaFueraDelArchivo(Prestamo prestamo) throws Throwable {
+        System.out.println("PrimeraCuotaPetroServiceImpl.inicioMoraPrimeraCuotaFueraDelArchivo préstamo "
+            + (prestamo != null ? prestamo.getCodigo() : null));
+        LocalDate siguiente = mesSiguienteSiPrimeraCuotaFueraDelArchivo(prestamo);
+        return siguiente != null ? siguiente.withDayOfMonth(siguiente.lengthOfMonth()) : null;
+    }
+
+    /**
+     * La revisión común: el mes siguiente al de inicio (cualquier día de él) si la primera cuota vence en el mes de inicio,
+     * el archivo Petro de ese mes y filial ya se generó y la cuota no está en CXPG; {@code null} en cualquier otro caso.
+     */
+    private LocalDate mesSiguienteSiPrimeraCuotaFueraDelArchivo(Prestamo prestamo) throws Throwable {
         if (prestamo == null || prestamo.getCodigo() == null || prestamo.getFechaInicio() == null
                 || prestamo.getEntidad() == null) {
-            return;
+            return null;
         }
         DetallePrestamo primera = primeraCuota(prestamo.getCodigo());
         if (primera == null || primera.getFechaVencimiento() == null) {
-            return;
+            return null;
         }
         LocalDate inicio = prestamo.getFechaInicio().toLocalDate();
         LocalDate vence = primera.getFechaVencimiento().toLocalDate();
         if (vence.getYear() != inicio.getYear() || vence.getMonthValue() != inicio.getMonthValue()) {
-            return; // la primera cuota no cae en el mes de inicio: nada que validar
+            return null; // la primera cuota no cae en el mes de inicio: nada que validar
         }
         Long filial = codigoFilialDe(prestamo.getEntidad().getCodigo());
         if (filial == null || !archivoPetroGenerado(inicio, filial)) {
-            return;
+            return null;
         }
         // Respaldo: la primera cuota (con su número real) sí está en el archivo: préstamos que el archivo tomó (estaban en estado 1 antes de que el archivo dejara de cobrarlos).
         Long enArchivo = em.createQuery("SELECT COUNT(c) FROM CuotaXParticipeGeneracion c "
@@ -105,12 +128,9 @@ public class PrimeraCuotaPetroServiceImpl implements PrimeraCuotaPetroService {
             .setParameter("estados", ESTADOS_GENERADO)
             .getSingleResult();
         if (enArchivo != null && enArchivo > 0) {
-            return;
+            return null;
         }
-        LocalDate siguiente = inicio.plusMonths(1);
-        throw new IncomeException("El archivo Petro de " + MESES[inicio.getMonthValue() - 1] + " " + inicio.getYear()
-            + " ya se generó; regenere la tabla de amortización (la primera cuota pasará a "
-            + MESES[siguiente.getMonthValue() - 1] + " " + siguiente.getYear() + ")");
+        return inicio.plusMonths(1);
     }
 
     /** Primera cuota de la tabla (la de menor número, INCLUIDA la 0 de gracia), o null si no tiene tabla. */
