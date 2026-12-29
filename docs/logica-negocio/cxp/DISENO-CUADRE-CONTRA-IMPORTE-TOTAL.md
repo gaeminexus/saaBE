@@ -201,3 +201,17 @@ no que se absorba. Se puede revisar si el usuario lo pide, pero por defecto no e
    que corregirlas, es un trabajo aparte y con su propio script.
 3. **`com.saa.ejb.cnt` es territorio compartido** con `omen-saa-2`. Verificado sin cambios ajenos
    desde el 2026-08-27 (`5594f8a`); se avisa antes de escribir.
+
+---
+
+## 8. Nota de crédito de compra con cargos que no se devuelven (2026-12-29)
+
+Una NC puede traer un cobro (por ejemplo «Derecho de emisión») como línea positiva que la cabecera resta, porque el XML
+del SRI no admite valores negativos. Con la suma de los detalles en el HABER de gasto, el asiento de la NC se descuadraba
+por dos veces el cargo y, si superaba la tolerancia de 0,50, no se podía registrar.
+
+`generarAsientoNotaCreditoCompra` ahora detecta esos detalles con `ReglaCargosNotaCreditoCompra` (subconjunto exacto y único
+en centavos; si no se puede saber cuál es el cargo, sigue el error de antes), los resta del reverso de gasto y cuadra
+contra el importeTotal con `Σ HABER − Σ DEBE de los cargos`. El mensaje de diferencia de la NC cita ahora el importeTotal
+del XML y la suma de las líneas en su lugar. La tolerancia, el IVA de la cabecera, la factura, la nota de débito y la NC de
+intermediario no cambian. Detalle completo: `NC-COMPRA-CARGOS-NO-DEVUELTOS.md`.

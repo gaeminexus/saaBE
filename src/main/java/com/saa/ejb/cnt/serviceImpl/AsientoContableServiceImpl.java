@@ -3142,15 +3142,26 @@ public class AsientoContableServiceImpl implements AsientoContableService {
      */
     private void agregarDiferenciaRedondeoSri(List<DetalleAsiento> lineas, double importeTotal,
             double totalDebe, String etiquetaDocumento, Long idEmpresa) throws Throwable {
+        agregarDiferenciaRedondeoSri(lineas, importeTotal, totalDebe, etiquetaDocumento, idEmpresa, false);
+    }
+
+    /**
+     * Igual que la anterior; {@code argumentosCruzados} es true en la nota de crédito de compra, que pasa (suma de las líneas,
+     * importeTotal) en lugar de (importeTotal, suma): el cálculo no cambia y el MENSAJE cita cada valor en su lugar.
+     */
+    private void agregarDiferenciaRedondeoSri(List<DetalleAsiento> lineas, double importeTotal,
+            double totalDebe, String etiquetaDocumento, Long idEmpresa, boolean argumentosCruzados) throws Throwable {
 
         double diferencia = redondear2(importeTotal - totalDebe);
         double absDiferencia = Math.abs(diferencia);
 
         if (absDiferencia > TOLERANCIA_MAXIMA_REDONDEO_SRI) {
+            double importeMensaje = argumentosCruzados ? totalDebe : importeTotal;
+            double sumaMensaje = argumentosCruzados ? importeTotal : totalDebe;
             throw new IncomeException(etiquetaDocumento + ": el importeTotal ($"
-                    + String.format(java.util.Locale.US, "%.2f", importeTotal)
+                    + String.format(java.util.Locale.US, "%.2f", importeMensaje)
                     + ") difiere de la suma contabilizada ($"
-                    + String.format(java.util.Locale.US, "%.2f", totalDebe)
+                    + String.format(java.util.Locale.US, "%.2f", sumaMensaje)
                     + ") en $" + String.format(java.util.Locale.US, "%.2f", diferencia)
                     + ", mas de la tolerancia de redondeo ($"
                     + String.format(java.util.Locale.US, "%.2f", TOLERANCIA_MAXIMA_REDONDEO_SRI)
@@ -3378,12 +3389,32 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         }
 
         // ── HABER: reverso del gasto, por la cuenta del grupo del producto de cada detalle ──
+        // Cargos que la cabecera resta y el XML trae como línea positiva (NC-COMPRA-CARGOS-NO-DEVUELTOS.md): entran con signo negativo.
+        List<Double> subtotalesNc = new ArrayList<>();
+        List<Double> ivasNc = new ArrayList<>();
+        for (com.saa.model.cxp.DetalleNotaCreditoCompra d : detalles) {
+            subtotalesNc.add(d.getSubTotal());
+            ivasNc.add(d.getValorIVA());
+        }
+        double totalNcCab = redondear2(nvl(nc.getTotal()));
+        double baseCabeceraNc = nc.getvIVA() != null ? redondear2(totalNcCab - nc.getvIVA()) : totalNcCab;
+        java.util.Set<Integer> indicesCargo = com.saa.ejb.cnt.util.ReglaCargosNotaCreditoCompra.detecta(subtotalesNc, ivasNc, baseCabeceraNc, nc.getvIVA());
+        if (indicesCargo == null) indicesCargo = java.util.Collections.emptySet();
+        boolean hayCargos = !indicesCargo.isEmpty();
         Map<Long, Double> baseCuenta = new LinkedHashMap<>();
         Map<Long, PlanCuenta> cuentaPorId = new LinkedHashMap<>();
         double baseSinProducto = 0.0;
+        int posDetalle = -1;
         for (com.saa.model.cxp.DetalleNotaCreditoCompra d : detalles) {
+            posDetalle++;
+            boolean esCargo = indicesCargo.contains(Integer.valueOf(posDetalle));
+            double subtotalDetalle = esCargo ? -nvl(d.getSubTotal()) : nvl(d.getSubTotal());
+            if (esCargo) {
+                System.out.println("NC compra " + idNotaCreditoCompra + ": el detalle '" + d.getDescripcion() + "' ($" + nvl(d.getSubTotal())
+                        + ") es un cargo que la cabecera resta; entra con signo negativo.");
+            }
             if (d.getProducto() == null) {
-                baseSinProducto += nvl(d.getSubTotal());
+                baseSinProducto += subtotalDetalle;
                 continue;
             }
             com.saa.model.cxp.ProductoPago producto = em.find(com.saa.model.cxp.ProductoPago.class, d.getProducto());
@@ -3397,11 +3428,11 @@ public class AsientoContableServiceImpl implements AsientoContableService {
             if (grupo.getPlanCuenta() == null)
                 throw new IncomeException("GrupoProductoPago '" + grupo.getNombre() + "' no tiene cuenta contable.");
             Long idCuenta = grupo.getPlanCuenta().getCodigo();
-            baseCuenta.merge(idCuenta, nvl(d.getSubTotal()), Double::sum);
+            baseCuenta.merge(idCuenta, subtotalDetalle, Double::sum);
             cuentaPorId.putIfAbsent(idCuenta, grupo.getPlanCuenta());
         }
         baseSinProducto = redondear2(baseSinProducto);
-        if (baseSinProducto > 0.0) {
+        if (baseSinProducto > 0.0 || (hayCargos && baseSinProducto != 0.0)) {
             // Detalle sin producto: se reparte en proporción entre las cuentas de gasto del asiento de la factura modificada.
             Map<PlanCuenta, Double> gastoFactura = cuentasDeGastoDelAsientoDeFactura(facturaModificada, cuentaProv);
             double totalGasto = 0.0;
@@ -3423,10 +3454,22 @@ public class AsientoContableServiceImpl implements AsientoContableService {
                 cuentaPorId.putIfAbsent(idCuenta, e.getKey());
             }
         }
+        double totalDebeCargos = 0.0;
         for (Map.Entry<Long, Double> e : baseCuenta.entrySet()) {
             double valor = redondear2(e.getValue());
-            if (valor <= 0.0) continue;
+            if (valor == 0.0 || (valor < 0.0 && !hayCargos)) continue;
             PlanCuenta pc = cuentaPorId.get(e.getKey());
+            if (valor < 0.0) {
+                // Neto negativo: el cargo supera lo devuelto en esa cuenta; queda al DEBE por su valor absoluto.
+                DetalleAsiento debeCargo = new DetalleAsiento();
+                debeCargo.setPlanCuenta(pc); debeCargo.setNumeroCuenta(pc.getCuentaContable());
+                debeCargo.setNombreCuenta(pc.getNombre());
+                debeCargo.setDescripcion("NC Compra cargo no devuelto");
+                debeCargo.setValorDebe(-valor); debeCargo.setValorHaber(0.0);
+                lineas.add(debeCargo);
+                totalDebeCargos += -valor;
+                continue;
+            }
             DetalleAsiento haberGasto = new DetalleAsiento();
             haberGasto.setPlanCuenta(pc); haberGasto.setNumeroCuenta(pc.getCuentaContable());
             haberGasto.setNombreCuenta(pc.getNombre());
@@ -3466,10 +3509,11 @@ public class AsientoContableServiceImpl implements AsientoContableService {
         // (docs/logica-negocio/cxp/DISENO-CUADRE-CONTRA-IMPORTE-TOTAL.md §6.1). agregarDiferenciaRedondeoSri(a, b) pone la
         // diferencia a - b en el DEBE si es positiva y en el HABER si es negativa; acá se le pasa (totalHaber, importeTotalNc)
         // CRUZADO respecto de la factura a propósito.
-        double totalHaber = lineas.stream().mapToDouble(l -> nvl(l.getValorHaber())).sum();
+        // Con cargos, el cuadre usa Σ HABER − Σ DEBE de los cargos (el DEBE del proveedor no cuenta).
+        double totalHaber = lineas.stream().mapToDouble(l -> nvl(l.getValorHaber())).sum() - totalDebeCargos;
         double importeTotalNc = redondear2(nvl(nc.getTotal()));
         agregarDiferenciaRedondeoSri(lineas, totalHaber, importeTotalNc,
-                "NotaCreditoCompra " + idNotaCreditoCompra + " (N° " + nc.getNumero() + ")", idEmpresa);
+                "NotaCreditoCompra " + idNotaCreditoCompra + " (N° " + nc.getNumero() + ")", idEmpresa, true);
         debe.setValorDebe(importeTotalNc);
 
         return generarAsiento(idEmpresa, codigoAltTipoAsiento,
