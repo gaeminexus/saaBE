@@ -115,6 +115,11 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
   `subtotal` ya incluye la base 0. En la liquidación emitida (03) no la incluye, y ahí la suma es correcta.
 - Diseño y consulta R1, que lista las retenciones afectadas: `cxc/RETENCION-BASE-RENTA-DUPLICA-BASE-CERO.md` (espejo
   en saaFE). Prompt enviado a `lap-saa-2-fe` el 2026-12-29.
+- Código: FE `4c10179e`, `ng build` OK, revisado por el árbitro.
+- **R1 dio 6 falsos positivos**, todos anteriores al 2026-08-04, fecha en que entró la suma. Se escribió R2, que
+  compara contra el subtotal del documento.
+- EAR: prod-1229b (`C:\ears\Asoprep\prod-1229b\SaaEAR.ear`, SHA-256 `1693B60C…E2281EDE`). Es prod-1229 más FE
+  `4c10179e`.
 - **El asiento de la ND a clientes** (`AsientoContableServiceImpl` l.~2154, con la misma suma) se revisó y **está
   bien**: la pantalla de emisión de la ND graba en `subtotal` solo la base gravada.
 

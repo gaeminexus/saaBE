@@ -2,7 +2,22 @@
 
 **Lo despliega el líder.** El equipo `lap-saa-2` no despliega.
 
-# prod-1229 (2026-12-29, reemplaza a prod-1228)
+# prod-1229b (2026-12-29, reemplaza a prod-1229 y a prod-1228)
+
+- **Archivo:** `C:\ears\Asoprep\prod-1229b\SaaEAR.ear`, SHA-256
+  `1693B60C6F14170C47FE91E5B85FD72721712A76E7EBB6BB52F8C741E2281EDE`, 64.142.547 bytes.
+- **Backend:** el mismo `saaBE.war` de prod-1229 (prod-1228 más `b038ff42`), comprobado byte a byte.
+  **Frontend:** saaFE `4c10179e`, con `ng build` de producción. Desde `f7a4a828` (prod-1228) solo cambió esta
+  corrección y documentos. La estructura del `SaaFE.war` es igual a la de prod-1229, salvo los hashes de los
+  `.js`, y `index.html` está en la raíz.
+- **Es prod-1229 más:** la base de renta de la retención emitida ya no duplica la base 0 %
+  (`cxc/RETENCION-BASE-RENTA-DUPLICA-BASE-CERO.md`).
+- **Scripts y propiedades:** ninguno.
+- **Después de desplegar:**
+  1. abrir `/Saa/`;
+  2. lo mismo que prod-1229: volver a subir el XML de la NC 001-004-000082614 y revisar su asiento;
+  3. emitir la retención de la nota de venta 001-001-000006767: la base de renta debe salir 9,90 y no 19,80.
+- **Vuelta atrás:** prod-1228.
 
 - **Archivo:** `C:\ears\Asoprep\prod-1229\SaaEAR.ear`, SHA-256
   `2B94E615F7CE71A9EAA20FD1E7F46CE647C2EAEDF4E03B39A938436EC2C0B503`, 64.142.379 bytes.
