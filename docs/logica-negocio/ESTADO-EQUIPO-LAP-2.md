@@ -119,7 +119,7 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
 - **R1 dio 6 falsos positivos**, todos anteriores al 2026-08-04, fecha en que entró la suma. Se escribió R2, que
   compara contra el subtotal del documento.
 - EAR: prod-1229b (`C:\ears\Asoprep\prod-1229b\SaaEAR.ear`, SHA-256 `1693B60C…E2281EDE`). Es prod-1229 más FE
-  `4c10179e`.
+  `4c10179e`. **Desplegado por el usuario el 2026-12-29.**
 - **R2 (corrida por el usuario el 2026-12-29), 21 filas:**
   - **2 retenciones infladas por el defecto**, las dos con base = subtotal + subcero: la 7439, del 2026-12-01 (0,06 de
     más), y la 7464, del 2026-12-22 (3,54 de más; base 354 sobre una factura de 177 toda al 0 %);
