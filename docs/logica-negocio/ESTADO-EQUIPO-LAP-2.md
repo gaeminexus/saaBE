@@ -120,6 +120,12 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
   compara contra el subtotal del documento.
 - EAR: prod-1229b (`C:\ears\Asoprep\prod-1229b\SaaEAR.ear`, SHA-256 `1693B60C…E2281EDE`). Es prod-1229 más FE
   `4c10179e`.
+- **R2 (corrida por el usuario el 2026-12-29), 21 filas:**
+  - **2 retenciones infladas por el defecto**, las dos con base = subtotal + subcero: la 7439, del 2026-12-01 (0,06 de
+    más), y la 7464, del 2026-12-22 (3,54 de más; base 354 sobre una factura de 177 toda al 0 %);
+  - el resto es base repartida entre dos códigos (suman el subtotal) o base menor digitada a mano. Un proveedor
+    retenido solo sobre la parte gravada aparece 6 veces. No es el defecto; lo revisa el contador;
+  - la 7432 tiene estado 0.
 - **El asiento de la ND a clientes** (`AsientoContableServiceImpl` l.~2154, con la misma suma) se revisó y **está
   bien**: la pantalla de emisión de la ND graba en `subtotal` solo la base gravada.
 
