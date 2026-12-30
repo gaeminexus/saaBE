@@ -108,6 +108,16 @@ Lo mantiene **solo** este equipo. No compartir con otros equipos.
 - **Después:** volver a registrar la NC. El depósito del proveedor va por CXP → Pagos → «Devolución
   Saldo a Favor», en la sección de notas de crédito.
 
+### §6 — La retención emitida duplica la base 0 % en la base de renta (2026-12-29)
+- **Caso.** Dos proveedores reclamaron: una nota de venta de 9,90 salió con una base de 19,80, y una factura con base 0 %
+  también salió inflada.
+- **Causa:** `retencionesv2.component.ts` l.~321 suma `subtotal + subcero`, pero en los documentos de compra el
+  `subtotal` ya incluye la base 0. En la liquidación emitida (03) no la incluye, y ahí la suma es correcta.
+- Diseño y consulta R1, que lista las retenciones afectadas: `cxc/RETENCION-BASE-RENTA-DUPLICA-BASE-CERO.md` (espejo
+  en saaFE). Prompt enviado a `lap-saa-2-fe` el 2026-12-29.
+- **El asiento de la ND a clientes** (`AsientoContableServiceImpl` l.~2154, con la misma suma) se revisó y **está
+  bien**: la pantalla de emisión de la ND graba en `subtotal` solo la base gravada.
+
 ## Hallazgos
 
 ### H-2 — El valor del día de vacaciones cuenta días de meses sin base (2026-12-23, sin corregir)
