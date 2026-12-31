@@ -75,10 +75,17 @@ public class DestinoSobranteRest {
     @GET
     @Path("/estimacion/{idCarga}/{idEntidad}")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response estimacion(@PathParam("idCarga") Long idCarga, @PathParam("idEntidad") Long idEntidad) {
-        System.out.println("estimacion de DestinoSobrante - carga: " + idCarga + " - entidad: " + idEntidad);
+    public Response estimacion(@PathParam("idCarga") Long idCarga, @PathParam("idEntidad") Long idEntidad,
+            @QueryParam("tipoDestino") Integer tipoDestino) {
+        System.out.println("estimacion de DestinoSobrante - carga: " + idCarga + " - entidad: " + idEntidad + " - tipoDestino: " + tipoDestino);
         try {
-            java.util.Map<String, Object> estimacion = cargaArchivoPetroService.estimarDestinoSobrante(idCarga, idEntidad);
+            // 6b: tipoDestino opcional (1, 2 o 3): estima como si fuera el destino activo, sin registrar nada.
+            if (tipoDestino != null && (tipoDestino < 1 || tipoDestino > 3)) {
+                return Response.status(Response.Status.BAD_REQUEST)
+                        .entity("tipoDestino debe ser 1 (siguiente cuota), 2 (aporte) o 3 (devolución); llegó " + tipoDestino + ".")
+                        .type(MediaType.APPLICATION_JSON).build();
+            }
+            java.util.Map<String, Object> estimacion = cargaArchivoPetroService.estimarDestinoSobrante(idCarga, idEntidad, tipoDestino);
             if (estimacion == null) {
                 return Response.status(Response.Status.NOT_FOUND)
                         .entity("No existe la carga " + idCarga + " o el partícipe " + idEntidad + ".")

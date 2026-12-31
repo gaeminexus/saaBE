@@ -6070,7 +6070,7 @@ private static double a2(double v) {
 
 @Override
 @TransactionAttribute(TransactionAttributeType.REQUIRED)
-public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) throws Throwable {
+public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad, Integer tipoDestinoSimulado) throws Throwable {
 	System.out.println("estimarDestinoSobrante (solo lectura) - carga: " + idCarga + " - entidad: " + idEntidad);
 	CargaArchivo carga = cargaArchivoDaoService.find(new CargaArchivo(), idCarga);
 	Entidad entidad = entidadDaoService.find(new Entidad(), idEntidad);
@@ -6088,7 +6088,16 @@ public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) 
 	// Misma condición que recalcularMoraAlCorteDeLaCarga: la mora se lleva al corte solo si el corte ya pasó.
 	final boolean moraAlCorte = !modoReproceso && corte.toLocalDate().isBefore(java.time.LocalDate.now());
 	com.saa.model.crd.DestinoSobrante destino = destinoSobranteDaoService.selectActivoByCargaYEntidad(idCarga, idEntidad);
-	int tipoDestino = destino != null && destino.getTipoDestino() != null ? destino.getTipoDestino().intValue() : 0;
+	Long tipoRegistrado = destino != null ? destino.getTipoDestino() : null;
+	// 6b: con tipoDestinoSimulado se estima COMO SI ese fuera el destino activo (no se registra nada); sin él, el registrado.
+	if (tipoDestinoSimulado != null && tipoDestinoSimulado.intValue() != com.saa.rubros.DestinoSobrante.SIGUIENTE_CUOTA
+			&& tipoDestinoSimulado.intValue() != com.saa.rubros.DestinoSobrante.APORTE
+			&& tipoDestinoSimulado.intValue() != com.saa.rubros.DestinoSobrante.DEVOLUCION) {
+		throw new IllegalArgumentException("tipoDestino debe ser 1 (siguiente cuota), 2 (aporte) o 3 (devolución); llegó " + tipoDestinoSimulado + ".");
+	}
+	int tipoDestino = tipoDestinoSimulado != null ? tipoDestinoSimulado.intValue()
+		: (tipoRegistrado != null ? tipoRegistrado.intValue() : 0);
+	boolean hayDestino = tipoDestino != 0;
 	boolean antes = ReglaDestinoAntesDeCascada.actuaAntesDeLaCascada(tipoDestino);
 
 	List<Map<String, Object>> filas = new ArrayList<>();
@@ -6116,7 +6125,7 @@ public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) 
 			}
 			// AVPC + destino (§2.4): la afectación manual manda; la fila no se estima.
 			if (tieneAfectacionesManuales(participe)) {
-				if (destino != null) {
+				if (hayDestino) {
 					avisos.add("Fila " + codigoProducto + ": tiene afectación manual y destino del sobrante «"
 						+ ReglaDestinoAntesDeCascada.nombreDestino(tipoDestino) + "» a la vez; la afectación manual manda y el destino no se aplicaría. Anule el destino o la afectación manual.");
 				}
@@ -6178,11 +6187,11 @@ public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) 
 			}
 			if (lineaArchSinPrestamo) {
 				avisos.add("Fila " + codigoProducto + ": el préstamo de la línea ARCH ya no está activo; "
-					+ (destino != null ? "todo lo descontado va al destino del sobrante." : "queda como valor sin destino."));
+					+ (hayDestino ? "todo lo descontado va al destino del sobrante." : "queda como valor sin destino."));
 				fila.put("recibido", a2(monto));
 				fila.put("incluyeHs", false);
 				fila.put("prestamos", prestamosJson);
-				filaSobrante = destino != null ? monto : 0.0;
+				filaSobrante = hayDestino ? monto : 0.0;
 				fila.put("sobrante", a2(filaSobrante));
 				filas.add(fila);
 				totRecibido += monto;
@@ -6209,7 +6218,7 @@ public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) 
 				} else {
 					hsAlDestino = hsFila;
 					avisos.add("Fila " + codigoProducto + ": el HS de $" + String.format(java.util.Locale.ROOT, "%.2f", hsFila)
-						+ " no tiene seguro de incendio en la cuota a pagar; " + (destino != null ? "va entero al destino del sobrante." : "queda como valor sin destino."));
+						+ " no tiene seguro de incendio en la cuota a pagar; " + (hayDestino ? "va entero al destino del sobrante." : "queda como valor sin destino."));
 				}
 			}
 			List<Prestamo> enOrden = antes && prestamos.size() > 1
@@ -6235,7 +6244,7 @@ public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) 
 				prestamosJson.add(p);
 				filaExigible += exigibles[i];
 			}
-			filaSobrante = partes[enOrden.size()] + (destino != null ? hsAlDestino : 0.0);
+			filaSobrante = partes[enOrden.size()] + (hayDestino ? hsAlDestino : 0.0);
 			fila.put("recibido", a2(monto));
 			fila.put("incluyeHs", incluyeHs);
 			fila.put("prestamos", prestamosJson);
@@ -6249,7 +6258,7 @@ public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) 
 	if (hayAportes) {
 		avisos.add("Las filas de aportes (AH) no entran en esta estimación: su sobrante depende del devengo y se ve al procesar.");
 	}
-	if (destino == null) {
+	if (!hayDestino) {
 		avisos.add("El partícipe no tiene destino del sobrante registrado en esta carga: no hay sobrante que estimar (todo va al motor de pagos).");
 	}
 	if (filas.isEmpty()) {
@@ -6258,7 +6267,8 @@ public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) 
 	Map<String, Object> resultado = new LinkedHashMap<>();
 	resultado.put("idCarga", idCarga);
 	resultado.put("idEntidad", idEntidad);
-	resultado.put("tipoDestino", destino != null ? destino.getTipoDestino() : null);
+	resultado.put("tipoDestino", hayDestino ? Long.valueOf(tipoDestino) : null);
+	resultado.put("tipoDestinoRegistrado", tipoRegistrado);
 	resultado.put("corte", corte.toLocalDate().toString());
 	resultado.put("recibido", a2(totRecibido));
 	resultado.put("exigible", a2(totExigible));

@@ -95,8 +95,11 @@ public interface CargaArchivoPetroService {
      * P5b (§2.5, 6a): estimación del sobrante de un partícipe en una carga, ANTES de procesar. SOLO LECTURA: no graba mora, ni
      * reverso de provisión, ni marca cuotas, ni aplica pagos. Misma regla de la aplicación (exigible al corte, reparto entre
      * préstamos, HS). {@code null} si la carga o el partícipe no existen. Es una estimación: la mora puede variar en centavos.
+     *
+     * @param tipoDestinoSimulado opcional (1, 2 o 3): estima COMO SI ese fuera el destino activo, sin registrarlo (6b); {@code null}
+     *                            usa el destino registrado. Otro valor lanza {@link IllegalArgumentException}.
      */
-    Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) throws Throwable;
+    Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad, Integer tipoDestinoSimulado) throws Throwable;
 
     /**
      * Tope de afectación manual de UN partícipe en una carga — VALIDACION-TOPE-AFECTACION-
