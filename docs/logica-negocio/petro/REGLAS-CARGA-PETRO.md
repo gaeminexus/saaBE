@@ -1112,6 +1112,17 @@ Con un destino activo de **devolución (3)** o **aporte (2)** del partícipe en 
 Fuera de alcance (sin cambio): el reproceso sigue mandando el excedente devuelto D-010 a un aporte `EXCEDENTE_PETRO` y no vuelve a aplicar el DSSB.
 Pruebas: `tools/pruebas/correr-pruebas-p5destino.sh` (reglas puras, incluido el reparto). Control de solo lectura para el cuadre: `crd/sql/426`.
 
+**Estimación antes de procesar (P5b, 6a):** `GET /rest/dssb/estimacion/{idCarga}/{idEntidad}`
+(`estimarDestinoSobrante`).
+- Es solo lectura. Usa variantes sin efecto de la selección de cuota y de los saldos (`buscarCuotaAPagarSoloLectura`,
+  `saldosRealesCuotaSoloLectura`), con la mora al corte calculada en memoria con la misma fórmula y las mismas guardas
+  que `recalcularMoraAlCorteDeLaCarga`. Reutiliza `exigibleAlCorte`, `repartirSobreExigibles` y `ordenDelReparto`,
+  las mismas que usa la aplicación.
+- ⚠️ **La aritmética de saldos de `saldosRealesCuotaSoloLectura` es una copia de la de `calcularSaldosRealesCuota`.**
+  Un cambio en una tiene que hacerse también en la otra, o la estimación se aparta del proceso.
+- No estima las filas AH.
+- Contrato: `API-ESTIMACION-DESTINO-SOBRANTE.md`.
+
 ## Avance en vivo de la aplicación de pagos (2026-12-01)
 
 La pantalla «procesar archivo Petro» muestra el avance mientras corre `POST /rest/asgn/aplicarPagosArchivoPetro/{idCarga}`.

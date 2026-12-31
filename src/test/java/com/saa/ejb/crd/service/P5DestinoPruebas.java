@@ -60,6 +60,11 @@ public class P5DestinoPruebas {
         double[] r8 = ReglaDestinoAntesDeCascada.repartirSobreExigibles(50.0, new double[0]);
         verifica("reparto 8: sin prestamos todo es sobrante", r8.length == 1 && r8[0] == 50.0);
 
+        // P5b: orden del reparto = el de la primera cuota con saldo primero, el resto en el orden de la lista, sin repetir.
+        java.util.List<Long> orden = ReglaDestinoAntesDeCascada.ordenDelReparto(7L, java.util.Arrays.asList(5L, 7L, 9L), x -> x);
+        verifica("orden: primero el de la cuota, luego la lista sin repetirlo", orden.equals(java.util.Arrays.asList(7L, 5L, 9L)));
+        verifica("orden: lista vacia deja solo el primero", ReglaDestinoAntesDeCascada.ordenDelReparto(7L, null, x -> x).equals(java.util.Arrays.asList(7L)));
+
         String m = ReglaDestinoAntesDeCascada.mensajeSinEfecto(3, 80.0, 0.0, "exceso sobre lo exigible");
         verifica("el mensaje de destino sin efecto lo dice y nombra lo que falta", m.contains("Destino elegido sin efecto") && m.contains("devolución") && m.contains("faltan $80.00"));
         verifica("nombre de los destinos", "aporte".equals(ReglaDestinoAntesDeCascada.nombreDestino(2)) && "siguiente cuota".equals(ReglaDestinoAntesDeCascada.nombreDestino(1)));

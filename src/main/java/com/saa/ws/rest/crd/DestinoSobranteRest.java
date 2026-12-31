@@ -35,6 +35,9 @@ public class DestinoSobranteRest {
     @EJB
     private DestinoSobranteService destinoSobranteService;
 
+    @EJB
+    private com.saa.ejb.asoprep.service.CargaArchivoPetroService cargaArchivoPetroService;
+
     @GET
     @Path("/getAll")
     @Produces(MediaType.APPLICATION_JSON)
@@ -61,6 +64,30 @@ public class DestinoSobranteRest {
         } catch (Throwable e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                     .entity("Error al obtener el destino del sobrante: " + e.getMessage())
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+    }
+
+    /**
+     * P5b (6a): estimación del sobrante del partícipe en la carga, ANTES de procesar. SOLO LECTURA. 404 si la carga o el
+     * partícipe no existen (el cuerpo de error sale como {@code {"mensaje": ...}} por MensajeErrorJsonFilter).
+     */
+    @GET
+    @Path("/estimacion/{idCarga}/{idEntidad}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response estimacion(@PathParam("idCarga") Long idCarga, @PathParam("idEntidad") Long idEntidad) {
+        System.out.println("estimacion de DestinoSobrante - carga: " + idCarga + " - entidad: " + idEntidad);
+        try {
+            java.util.Map<String, Object> estimacion = cargaArchivoPetroService.estimarDestinoSobrante(idCarga, idEntidad);
+            if (estimacion == null) {
+                return Response.status(Response.Status.NOT_FOUND)
+                        .entity("No existe la carga " + idCarga + " o el partícipe " + idEntidad + ".")
+                        .type(MediaType.APPLICATION_JSON).build();
+            }
+            return Response.ok(estimacion).type(MediaType.APPLICATION_JSON).build();
+        } catch (Throwable e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity("Error al estimar el sobrante del destino: " + e.getMessage())
                     .type(MediaType.APPLICATION_JSON).build();
         }
     }

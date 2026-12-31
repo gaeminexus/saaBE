@@ -92,6 +92,13 @@ public interface CargaArchivoPetroService {
     List<Map<String, Object>> obtenerValoresSinDestino(Long codigoCargaArchivo) throws Throwable;
 
     /**
+     * P5b (§2.5, 6a): estimación del sobrante de un partícipe en una carga, ANTES de procesar. SOLO LECTURA: no graba mora, ni
+     * reverso de provisión, ni marca cuotas, ni aplica pagos. Misma regla de la aplicación (exigible al corte, reparto entre
+     * préstamos, HS). {@code null} si la carga o el partícipe no existen. Es una estimación: la mora puede variar en centavos.
+     */
+    Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) throws Throwable;
+
+    /**
      * Tope de afectación manual de UN partícipe en una carga — VALIDACION-TOPE-AFECTACION-
      * MANUAL.md §8. Única fuente de verdad: reutiliza la misma regla que
      * {@code validarTopeAfectacionManualPorParticipe} (la validación que efectivamente bloquea

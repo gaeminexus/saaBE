@@ -42,6 +42,26 @@ public final class ReglaDestinoAntesDeCascada {
         return partes;
     }
 
+    /**
+     * P5b: orden del reparto entre varios préstamos de una fila. Primero {@code primero} (el préstamo de la primera cuota con
+     * saldo, con el que se validó el HS) y después los demás de {@code lista} en el orden en que vienen, sin repetir el primero.
+     * La usan la aplicación de la carga y la estimación, para que no puedan divergir.
+     */
+    public static <T> java.util.List<T> ordenDelReparto(T primero, java.util.List<T> lista, java.util.function.Function<T, Long> id) {
+        java.util.List<T> orden = new java.util.ArrayList<>();
+        orden.add(primero);
+        Long idPrimero = id.apply(primero);
+        if (lista != null) {
+            for (T t : lista) {
+                Long i = t != null ? id.apply(t) : null;
+                if (i != null && !i.equals(idPrimero)) {
+                    orden.add(t);
+                }
+            }
+        }
+        return orden;
+    }
+
     /** ¿El tipo de destino se ejecuta antes de la cascada? Solo devolución (3) y aporte (2); la siguiente cuota (1) no. */
     public static boolean actuaAntesDeLaCascada(int tipoDestino) {
         return tipoDestino == DestinoSobrante.DEVOLUCION || tipoDestino == DestinoSobrante.APORTE;

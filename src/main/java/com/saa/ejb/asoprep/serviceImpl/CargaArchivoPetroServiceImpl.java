@@ -5920,13 +5920,7 @@ private void aplicarPagoNormalConMotor(Prestamo prestamo, double monto, CargaArc
  */
 private void aplicarPagoRepartidoEntrePrestamos(List<Prestamo> prestamos, Prestamo primero, double monto, CargaArchivo cargaArchivo,
 		ParticipeXCargaArchivo participe, String sufijoObservacion, int tipoDestino) throws Throwable {
-	List<Prestamo> enOrden = new ArrayList<>();
-	enOrden.add(primero);
-	for (Prestamo p : prestamos) {
-		if (p != null && p.getCodigo() != null && !primero.getCodigo().equals(p.getCodigo())) {
-			enOrden.add(p);
-		}
-	}
+	List<Prestamo> enOrden = ReglaDestinoAntesDeCascada.ordenDelReparto(primero, prestamos, Prestamo::getCodigo);
 	double[] exigibles = new double[enOrden.size()];
 	for (int i = 0; i < enOrden.size(); i++) {
 		// B1: la mora al corte antes de calcular lo exigible (una vez por préstamo y carga: prestamosConMoraRecalculadaCargaActual).
@@ -5960,6 +5954,318 @@ private void aplicarPagoRepartidoEntrePrestamos(List<Prestamo> prestamos, Presta
 		novedadSiDestinoSinEfecto(participe, tipoDestino, sobrante, conDestino, primero.getCodigo(),
 			"exceso sobre lo exigible, " + enOrden.size() + " préstamos");
 	}
+}
+
+// ========================================================================
+// P5b (§2.5, 6a) — ESTIMACIÓN del sobrante: SOLO LECTURA. Nada de lo de abajo graba, hace merge, asiento ni aplicarPago, y
+// ninguna entidad administrada se modifica (el contexto de persistencia la grabaría al cerrar la transacción).
+// ========================================================================
+
+/**
+ * Saldos de una cuota al corte SIN escribir nada. Es {@link #calcularSaldosRealesCuota} menos la «autocorrección» (que marca
+ * PAGADA y graba), y con la mora al corte en memoria cuando {@code tasaDiariaMora != null}: la MISMA decisión que la aplicación
+ * toma al correr {@code recalcularMoraAlCorteDeLaCarga} ({@code ProcesoMoraPrestamoServiceImpl.evaluarCuotaALaFechaDePago}:
+ * no toca PAGADA/CANCELADA_ANTICIPADA ni una cuota con pago posterior al corte; vencida = {@code calcularMoraCuota} a la fecha,
+ * la misma fórmula de la simulación de precancelación; no vencida = 0; total = total − mora anterior + mora nueva), pero sin grabarla.
+ */
+private SaldosRealesCuota saldosRealesCuotaSoloLectura(DetallePrestamo cuota, java.time.LocalDateTime corte, Double tasaDiariaMora)
+		throws Throwable {
+	SaldosRealesCuota saldos = new SaldosRealesCuota();
+	List<PagoPrestamo> pagos = pagoPrestamoDaoService.selectVigentesByIdDetallePrestamo(cuota.getCodigo());
+	if (pagos == null) {
+		pagos = new ArrayList<>();
+	}
+	List<PagoPrestamo> pagosAlCorte = PrelacionCuotas.alCorte(pagos, corte);
+
+	Double moraEf = cuota.getMora();
+	Double totalEf = cuota.getTotal();
+	Long estadoCuota = cuota.getEstado();
+	boolean noSeToca = estadoCuota != null && (estadoCuota.longValue() == com.saa.rubros.EstadoCuotaPrestamo.PAGADA
+		|| estadoCuota.longValue() == com.saa.rubros.EstadoCuotaPrestamo.CANCELADA_ANTICIPADA);
+	if (tasaDiariaMora != null && corte != null && cuota.getFechaVencimiento() != null && !noSeToca) {
+		java.time.LocalDate fechaCorte = corte.toLocalDate();
+		if (!com.saa.ejb.crd.service.RecalculoMoraAFecha.tienePagoPosterior(pagos, fechaCorte)) {
+			boolean vencida = cuota.getFechaVencimiento().toLocalDate().isBefore(fechaCorte);
+			double moraCalculada = vencida ? procesoMoraPrestamoService.calcularMoraCuota(cuota, tasaDiariaMora, fechaCorte) : 0.0;
+			com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada actual = new com.saa.ejb.crd.service.RecalculoMoraAFecha.Entrada();
+			actual.mora = cuota.getMora();
+			actual.total = cuota.getTotal();
+			actual.moraPagado = cuota.getMoraPagado();
+			actual.estado = cuota.getEstado();
+			com.saa.ejb.crd.service.RecalculoMoraAFecha.Salida nueva = com.saa.ejb.crd.service.RecalculoMoraAFecha.evaluar(
+				actual, vencida, moraCalculada,
+				vencida ? java.time.temporal.ChronoUnit.DAYS.between(cuota.getFechaVencimiento().toLocalDate(), fechaCorte) : 0L);
+			moraEf = nueva.moraNueva;
+			totalEf = nueva.total;
+		}
+	}
+
+	if (pagosAlCorte.isEmpty()) {
+		saldos.saldoDesgravamen = nullSafe(cuota.getDesgravamen());
+		saldos.saldoInteres = nullSafe(cuota.getInteres());
+		saldos.saldoCapital = nullSafe(cuota.getCapital());
+		saldos.saldoSeguroIncendio = nullSafe(cuota.getValorSeguroIncendio());
+		saldos.saldoMora = nullSafe(moraEf);
+		saldos.saldoInteresVencido = nullSafe(cuota.getInteresVencido());
+		saldos.totalPendiente = totalEf != null
+			? nullSafe(totalEf) + saldos.saldoInteresVencido
+			: (0.0 - nullSafe(moraEf) - saldos.saldoInteresVencido) + saldos.saldoMora + saldos.saldoInteresVencido;
+		return saldos;
+	}
+	double desgravamenPagado = 0.0, interesPagado = 0.0, capitalPagado = 0.0, seguroPagado = 0.0, moraPagada = 0.0, interesVencidoPagado = 0.0;
+	for (PagoPrestamo pago : pagosAlCorte) {
+		desgravamenPagado += nullSafe(pago.getDesgravamen());
+		interesPagado += nullSafe(pago.getInteresPagado());
+		capitalPagado += nullSafe(pago.getCapitalPagado());
+		seguroPagado += nullSafe(pago.getValorSeguroIncendio());
+		moraPagada += nullSafe(pago.getMoraPagada());
+		interesVencidoPagado += nullSafe(pago.getInteresVencidoPagado());
+	}
+	saldos.saldoDesgravamen = Math.max(0, nullSafe(cuota.getDesgravamen()) - desgravamenPagado);
+	saldos.saldoInteres = Math.max(0, nullSafe(cuota.getInteres()) - interesPagado);
+	saldos.saldoCapital = Math.max(0, nullSafe(cuota.getCapital()) - capitalPagado);
+	saldos.saldoSeguroIncendio = Math.max(0, nullSafe(cuota.getValorSeguroIncendio()) - seguroPagado);
+	saldos.saldoMora = Math.max(0, nullSafe(moraEf) - moraPagada);
+	saldos.saldoInteresVencido = Math.max(0, nullSafe(cuota.getInteresVencido()) - interesVencidoPagado);
+	saldos.totalPendiente = saldos.saldoDesgravamen + saldos.saldoInteres + saldos.saldoCapital
+		+ saldos.saldoSeguroIncendio + saldos.saldoMora + saldos.saldoInteresVencido;
+	return saldos;
+}
+
+/** {@link #buscarCuotaAPagar} SIN el efecto de marcar PAGADA: la primera cuota con saldo (mismo corte, mismo orden de la lista). */
+private DetallePrestamo buscarCuotaAPagarSoloLectura(List<Prestamo> prestamos, CargaArchivo cargaArchivo) throws Throwable {
+	final java.time.LocalDateTime corte = corteSaldosCarga(cargaArchivo);
+	for (Prestamo prestamo : prestamos) {
+		List<DetallePrestamo> candidatas = detallePrestamoDaoService.selectCuotasConSaldoPosibleOrdenadas(
+			prestamo.getCodigo(), PrelacionCuotas.desde(), corte);
+		DetallePrestamo cuota = PrelacionCuotas.primeraConSaldo(candidatas,
+			c -> saldosRealesCuotaSoloLectura(c, corte, null).totalPendiente, null);
+		if (cuota != null) {
+			return cuota;
+		}
+	}
+	return null;
+}
+
+/** {@link #exigibleAlCorte(Prestamo, CargaArchivo)} sin escribir, con la mora al corte en memoria si {@code moraAlCorte}. */
+private double exigibleAlCorteSoloLectura(Prestamo prestamo, CargaArchivo cargaArchivo, boolean moraAlCorte) throws Throwable {
+	final java.time.LocalDateTime corte = corteSaldosCarga(cargaArchivo);
+	final Double tasa = moraAlCorte ? Double.valueOf(procesoMoraPrestamoService.tasaDiariaDelPrestamo(prestamo, false)) : null;
+	List<DetallePrestamo> candidatas = detallePrestamoDaoService.selectCuotasConSaldoPosibleOrdenadas(
+		prestamo.getCodigo(), PrelacionCuotas.desde(), corte);
+	double exigible = 0.0;
+	if (candidatas != null) {
+		for (DetallePrestamo cuota : candidatas) {
+			if (ReglaDestinoAntesDeCascada.exigibleAlCorte(cuota.getFechaVencimiento(), corte)) {
+				exigible += Math.max(0.0, saldosRealesCuotaSoloLectura(cuota, corte, tasa).totalPendiente);
+			}
+		}
+	}
+	return Math.round(exigible * 100.0) / 100.0;
+}
+
+private static double a2(double v) {
+	return Math.round(v * 100.0) / 100.0;
+}
+
+@Override
+@TransactionAttribute(TransactionAttributeType.REQUIRED)
+public Map<String, Object> estimarDestinoSobrante(Long idCarga, Long idEntidad) throws Throwable {
+	System.out.println("estimarDestinoSobrante (solo lectura) - carga: " + idCarga + " - entidad: " + idEntidad);
+	CargaArchivo carga = cargaArchivoDaoService.find(new CargaArchivo(), idCarga);
+	Entidad entidad = entidadDaoService.find(new Entidad(), idEntidad);
+	if (carga == null || entidad == null) {
+		return null;
+	}
+	final java.time.LocalDateTime corte = corteSaldosCarga(carga);
+	if (corte == null) {
+		throw new IncomeException("La carga " + idCarga + " no tiene mes y año de afectación: no hay corte para estimar.");
+	}
+	List<String> avisos = new ArrayList<>();
+	if (carga.getEstado() != null && carga.getEstado().longValue() == com.saa.rubros.CrdEstadoCargaArchivo.PROCESADO) {
+		avisos.add("La carga ya fue procesada: el destino del sobrante se elige antes de procesar (o con el reproceso); esta cifra es solo referencial.");
+	}
+	// Misma condición que recalcularMoraAlCorteDeLaCarga: la mora se lleva al corte solo si el corte ya pasó.
+	final boolean moraAlCorte = !modoReproceso && corte.toLocalDate().isBefore(java.time.LocalDate.now());
+	com.saa.model.crd.DestinoSobrante destino = destinoSobranteDaoService.selectActivoByCargaYEntidad(idCarga, idEntidad);
+	int tipoDestino = destino != null && destino.getTipoDestino() != null ? destino.getTipoDestino().intValue() : 0;
+	boolean antes = ReglaDestinoAntesDeCascada.actuaAntesDeLaCascada(tipoDestino);
+
+	List<Map<String, Object>> filas = new ArrayList<>();
+	double totRecibido = 0.0, totExigible = 0.0, totSobrante = 0.0;
+	Map<String, List<Producto>> productosCache = new HashMap<>();
+	boolean hayAportes = false;
+	List<DetalleCargaArchivo> detallesCarga = detalleCargaArchivoDaoService.selectByCargaArchivo(idCarga);
+	if (detallesCarga == null) {
+		detallesCarga = new ArrayList<>();
+	}
+	for (DetalleCargaArchivo detalle : detallesCarga) {
+		String codigoProducto = detalle.getCodigoPetroProducto();
+		List<ParticipeXCargaArchivo> participes = participeXCargaArchivoDaoService.selectByDetalleCargaArchivo(detalle.getCodigo());
+		if (codigoProducto == null || participes == null) {
+			continue;
+		}
+		for (ParticipeXCargaArchivo participe : participes) {
+			if (entidad.getRolPetroComercial() == null || !entidad.getRolPetroComercial().equals(participe.getCodigoPetro())) {
+				continue;
+			}
+			// La aplicación toma la primera entidad del rol: si el rol tiene varias y no es esta, la fila no es de este partícipe.
+			List<Entidad> delRol = entidadesPorCodigoPetro(participe.getCodigoPetro());
+			if (delRol == null || delRol.isEmpty() || !idEntidad.equals(delRol.get(0).getCodigo())) {
+				continue;
+			}
+			// AVPC + destino (§2.4): la afectación manual manda; la fila no se estima.
+			if (tieneAfectacionesManuales(participe)) {
+				if (destino != null) {
+					avisos.add("Fila " + codigoProducto + ": tiene afectación manual y destino del sobrante «"
+						+ ReglaDestinoAntesDeCascada.nombreDestino(tipoDestino) + "» a la vez; la afectación manual manda y el destino no se aplicaría. Anule el destino o la afectación manual.");
+				}
+				continue;
+			}
+			if (CODIGO_PRODUCTO_APORTES.equalsIgnoreCase(codigoProducto)) {
+				hayAportes = true;
+				continue;
+			}
+			if (CODIGO_PRODUCTO_HS.equalsIgnoreCase(codigoProducto)) {
+				continue; // el HS viaja con su fila PH/PP
+			}
+			double monto = nullSafe(participe.getTotalDescontado());
+			double hsFila = hsDeLaFila(participe, codigoProducto, carga);
+			if (Math.abs(monto) < 0.01 && hsFila <= 0.01) {
+				continue; // fila en $0: la aplicación no paga nada
+			}
+			Map<String, Object> fila = new LinkedHashMap<>();
+			fila.put("producto", codigoProducto);
+			List<Map<String, Object>> prestamosJson = new ArrayList<>();
+			boolean incluyeHs = false;
+			double filaExigible = 0.0;
+			double filaSobrante = 0.0;
+
+			List<Producto> productos = resolverProductosPorCodigo(codigoProducto, productosCache);
+			List<Prestamo> prestamos = new ArrayList<>();
+			if (productos != null) {
+				for (Producto producto : productos) {
+					List<Prestamo> delProducto = prestamoDaoService.selectByEntidadYProductoActivosById(idEntidad, producto.getCodigo());
+					if (delProducto != null) {
+						prestamos.addAll(delProducto);
+					}
+				}
+			}
+			if (prestamos.isEmpty()) {
+				avisos.add("Fila " + codigoProducto + ": el partícipe no tiene préstamo activo; $" + String.format(java.util.Locale.ROOT, "%.2f", monto)
+					+ " no tienen dónde aplicarse (la carga lo marcará como valor sin destino).");
+				fila.put("recibido", a2(monto));
+				fila.put("incluyeHs", false);
+				fila.put("prestamos", prestamosJson);
+				fila.put("sobrante", 0.0);
+				filas.add(fila);
+				totRecibido += monto;
+				continue;
+			}
+			boolean lineaArchSinPrestamo = false;
+			if (participe.getPrestamo() != null && participe.getPrestamo().getCodigo() != null) {
+				final Long idLinea = participe.getPrestamo().getCodigo();
+				List<Prestamo> delaLinea = new ArrayList<>();
+				for (Prestamo candidato : prestamos) {
+					if (idLinea.equals(candidato.getCodigo())) {
+						delaLinea.add(candidato);
+					}
+				}
+				if (delaLinea.isEmpty()) {
+					lineaArchSinPrestamo = true;
+				}
+				prestamos = delaLinea;
+			}
+			if (lineaArchSinPrestamo) {
+				avisos.add("Fila " + codigoProducto + ": el préstamo de la línea ARCH ya no está activo; "
+					+ (destino != null ? "todo lo descontado va al destino del sobrante." : "queda como valor sin destino."));
+				fila.put("recibido", a2(monto));
+				fila.put("incluyeHs", false);
+				fila.put("prestamos", prestamosJson);
+				filaSobrante = destino != null ? monto : 0.0;
+				fila.put("sobrante", a2(filaSobrante));
+				filas.add(fila);
+				totRecibido += monto;
+				totSobrante += filaSobrante;
+				continue;
+			}
+			DetallePrestamo cuotaAPagar = buscarCuotaAPagarSoloLectura(prestamos, carga);
+			if (cuotaAPagar == null || cuotaAPagar.getPrestamo() == null) {
+				avisos.add("Fila " + codigoProducto + ": sin cuota pendiente en " + prestamos.size() + " préstamo(s) activo(s) al corte.");
+				fila.put("recibido", a2(monto));
+				fila.put("incluyeHs", false);
+				fila.put("prestamos", prestamosJson);
+				fila.put("sobrante", 0.0);
+				filas.add(fila);
+				totRecibido += monto;
+				continue;
+			}
+			// HS (PH/PP): se suma a la fila si la cuota a pagar lleva seguro (la misma regla de la aplicación); si no, va entero al destino.
+			double hsAlDestino = 0.0;
+			if (hsFila > 0.01) {
+				if (nullSafe(cuotaAPagar.getValorSeguroIncendio()) > 0.01) {
+					monto += hsFila;
+					incluyeHs = true;
+				} else {
+					hsAlDestino = hsFila;
+					avisos.add("Fila " + codigoProducto + ": el HS de $" + String.format(java.util.Locale.ROOT, "%.2f", hsFila)
+						+ " no tiene seguro de incendio en la cuota a pagar; " + (destino != null ? "va entero al destino del sobrante." : "queda como valor sin destino."));
+				}
+			}
+			List<Prestamo> enOrden = antes && prestamos.size() > 1
+				? ReglaDestinoAntesDeCascada.ordenDelReparto(cuotaAPagar.getPrestamo(), prestamos, Prestamo::getCodigo)
+				: java.util.Collections.singletonList(cuotaAPagar.getPrestamo());
+			double[] exigibles = new double[enOrden.size()];
+			for (int i = 0; i < enOrden.size(); i++) {
+				exigibles[i] = exigibleAlCorteSoloLectura(enOrden.get(i), carga, moraAlCorte);
+			}
+			double[] partes;
+			if (antes) {
+				partes = ReglaDestinoAntesDeCascada.repartirSobreExigibles(monto, exigibles);
+			} else {
+				// Destino 1 o sin destino: todo al motor, sin sobrante (el reparto no rige).
+				partes = new double[enOrden.size() + 1];
+				partes[0] = a2(monto);
+			}
+			for (int i = 0; i < enOrden.size(); i++) {
+				Map<String, Object> p = new LinkedHashMap<>();
+				p.put("idPrestamo", enOrden.get(i).getCodigo());
+				p.put("exigible", exigibles[i]);
+				p.put("alPrestamo", partes[i]);
+				prestamosJson.add(p);
+				filaExigible += exigibles[i];
+			}
+			filaSobrante = partes[enOrden.size()] + (destino != null ? hsAlDestino : 0.0);
+			fila.put("recibido", a2(monto));
+			fila.put("incluyeHs", incluyeHs);
+			fila.put("prestamos", prestamosJson);
+			fila.put("sobrante", a2(filaSobrante));
+			filas.add(fila);
+			totRecibido += monto;
+			totExigible += filaExigible;
+			totSobrante += filaSobrante;
+		}
+	}
+	if (hayAportes) {
+		avisos.add("Las filas de aportes (AH) no entran en esta estimación: su sobrante depende del devengo y se ve al procesar.");
+	}
+	if (destino == null) {
+		avisos.add("El partícipe no tiene destino del sobrante registrado en esta carga: no hay sobrante que estimar (todo va al motor de pagos).");
+	}
+	if (filas.isEmpty()) {
+		avisos.add("El partícipe no tiene filas de préstamo en esta carga.");
+	}
+	Map<String, Object> resultado = new LinkedHashMap<>();
+	resultado.put("idCarga", idCarga);
+	resultado.put("idEntidad", idEntidad);
+	resultado.put("tipoDestino", destino != null ? destino.getTipoDestino() : null);
+	resultado.put("corte", corte.toLocalDate().toString());
+	resultado.put("recibido", a2(totRecibido));
+	resultado.put("exigible", a2(totExigible));
+	resultado.put("sobrante", a2(totSobrante));
+	resultado.put("filas", filas);
+	resultado.put("avisos", avisos);
+	return resultado;
 }
 
 /** P5: el destino del sobrante activo de la carga para el partícipe, o {@code null}. */
