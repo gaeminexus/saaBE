@@ -1094,3 +1094,15 @@ el otro equipo termine.
   - Se rechaza AVPC + destino de **cualquier** tipo; está a confirmar por el usuario.
 - EAR A = prod-1229b (`34c3dc57` + `b038ff42`) + P5b por cherry-pick; los archivos de Petro difieren de `main` en una
   sola línea. Después, EAR B = `main` con D-325, antes del 10-ene.
+- **Entregado (31-dic):**
+  - BE `c60b7a40`: ítems 0 a 4. El árbitro repitió la compilación y las pruebas: p5destino 28/0.
+  - EAR **prod-1231** (`BEA57C25…E9E6AAF7`, `0e305681`), con el FE de prod-1229b sin cambios y sin D-325.
+  - Ítem 6 (estimación) despachado al BE.
+- **Hallazgo, error del diseño del árbitro:** `buscarCuotaAPagar` no ordena por vencimiento. Toma el primer préstamo
+  de la lista que tenga saldo. El BE se detuvo porque, con el orden del diseño, el HS podía pagar otro préstamo. Se
+  corrigió: primero el préstamo de `cuotaAPagar` y después la lista, en su orden.
+  **Por qué costaba verlo:** el criterio «vencimiento más antiguo + `PRSTCDGO`» existe en el mismo archivo, pero en
+  `aplicarSobranteASiguienteCuota`.
+- `buscarCuotaAPagar` **graba**: marca como PAGADA la cuota con saldo ≤ 0,01. La estimación no puede usarlo tal cual.
+- Worktree temporal `C:\work\saaBE\wt\ear-p5b`: quedó en estado de cherry-pick con un conflicto en un `.md`, que no
+  afecta al WAR. Se borra después del despliegue.
