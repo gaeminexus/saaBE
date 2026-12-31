@@ -3,27 +3,43 @@ package com.saa.ejb.crd.service;
 import com.saa.rubros.DestinoSobrante;
 
 /**
- * P5 parte 2 (pedido del líder, 2026-11-29): el destino del sobrante elegido por el operador (CRD.DSSB) actúa ANTES de la
- * cascada del motor, no solo sobre lo que el motor no logra colocar.
+ * P5 / P5b (2026-12-31): el destino del sobrante elegido por el operador (CRD.DSSB) actúa ANTES de la cascada del motor, no
+ * solo sobre lo que el motor no logra colocar. Rige siempre: ya no hay propiedad que lo encienda ni lo apague.
  * <ul>
  * <li>Con un destino activo de tipo 3 (devolución) o 2 (aporte), al motor va solo lo exigible al corte de la carga (saldo de las
  * cuotas que vencen hasta el último día del mes de afectación); lo que sobre pasa por {@code aplicarDestinoSobrante}.</li>
+ * <li>Con varios préstamos en la fila, lo recibido se reparte entre ellos sobre lo exigible de cada uno
+ * ({@link #repartirSobreExigibles}); solo lo que queda después de cubrirlos a todos es sobrante.</li>
  * <li>En aportes (AH) con esos destinos el devengo no anticipa meses posteriores al de la carga: el exceso va al destino.</li>
- * <li>Destino «aporte» con la propiedad encendida: una sola fila APRT EXCEDENTE_PETRO sin devengo y con la marca del producto.</li>
+ * <li>Destino «aporte»: una sola fila APRT EXCEDENTE_PETRO sin devengo y con la marca del producto.</li>
  * <li>Al registrar un destino «aporte» se valida que el partícipe tenga ese tipo (vigencia o aportes previos).</li>
  * <li>Un destino que no aplica nada es una novedad bloqueante explícita, nunca silencio.</li>
  * </ul>
- * Con la propiedad apagada (por defecto), o con destino 1 (siguiente cuota) o sin destino, todo queda exactamente como antes.
+ * Con destino 1 (siguiente cuota), sin destino, o en reproceso, todo queda exactamente como antes.
  */
 public final class ReglaDestinoAntesDeCascada {
-
-    public static final String PROPIEDAD = "saa.petro.destinoAntesDeCascada";
 
     private ReglaDestinoAntesDeCascada() {
     }
 
-    public static boolean activa() {
-        return Boolean.parseBoolean(System.getProperty(PROPIEDAD, "false").trim());
+    /**
+     * P5b (varios préstamos en la fila): reparte lo recibido sobre lo exigible de cada préstamo, en el orden dado. Devuelve un
+     * arreglo de largo n+1: las posiciones [0..n-1] son lo que va a cada préstamo, {@code min(restante, exigible_i)} a
+     * centavos (un exigible negativo cuenta como 0); la posición [n] es el sobrante, 0 si no pasa de 0,01. Nunca cascada hacia
+     * cuotas futuras: ningún préstamo recibe más que su exigible.
+     */
+    public static double[] repartirSobreExigibles(double recibido, double[] exigiblesEnOrden) {
+        int n = exigiblesEnOrden == null ? 0 : exigiblesEnOrden.length;
+        double[] partes = new double[n + 1];
+        double restante = Math.round(recibido * 100.0) / 100.0;
+        for (int i = 0; i < n; i++) {
+            double exigible = Math.max(0.0, Math.round(exigiblesEnOrden[i] * 100.0) / 100.0);
+            double parte = Math.max(0.0, Math.min(restante, exigible));
+            partes[i] = Math.round(parte * 100.0) / 100.0;
+            restante = Math.round((restante - partes[i]) * 100.0) / 100.0;
+        }
+        partes[n] = restante > 0.01 ? restante : 0.0;
+        return partes;
     }
 
     /** ¿El tipo de destino se ejecuta antes de la cascada? Solo devolución (3) y aporte (2); la siguiente cuota (1) no. */

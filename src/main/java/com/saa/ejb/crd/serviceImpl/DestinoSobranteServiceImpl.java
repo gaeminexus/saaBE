@@ -15,6 +15,7 @@ import com.saa.ejb.crd.service.DestinoSobranteService;
 import com.saa.model.crd.CargaArchivo;
 import com.saa.model.crd.DestinoSobrante;
 import com.saa.model.crd.Entidad;
+import com.saa.model.crd.ParticipeXCargaArchivo;
 import com.saa.model.crd.NombreEntidadesCredito;
 import com.saa.model.crd.Prestamo;
 import com.saa.model.crd.TipoAporte;
@@ -50,6 +51,12 @@ public class DestinoSobranteServiceImpl implements DestinoSobranteService {
 
     @EJB
     private TipoAporteDelParticipeService tipoAporteDelParticipeService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.AfectacionValoresParticipeCargaDaoService afectacionValoresParticipeCargaDaoService;
+
+    @EJB
+    private com.saa.ejb.crd.dao.ParticipeXCargaArchivoDaoService participeXCargaArchivoDaoService;
 
     @EJB
     private UsuarioValidacionService usuarioValidacionService;
@@ -128,6 +135,23 @@ public class DestinoSobranteServiceImpl implements DestinoSobranteService {
             throw new IncomeException("No existe el partícipe " + idEntidad + ".");
         }
 
+        // P5b (§2.4): la afectación manual (AVPC) manda sobre todo lo demás en la fila; un destino registrado junto a ella
+        // no se aplicaría nunca. Se rechaza al elegirlo. Se usa la consulta que ya existe (PXCA con AVPC por carga).
+        if (entidad.getRolPetroComercial() != null) {
+            List<Long> participesConAvpc = afectacionValoresParticipeCargaDaoService.selectParticipesConAfectacionPorCarga(idCarga);
+            if (participesConAvpc != null) {
+                for (Long idParticipeCarga : participesConAvpc) {
+                    ParticipeXCargaArchivo fila = participeXCargaArchivoDaoService.selectById(idParticipeCarga,
+                        NombreEntidadesCredito.PARTICIPE_X_CARGA_ARCHIVO);
+                    if (fila != null && entidad.getRolPetroComercial().equals(fila.getCodigoPetro())) {
+                        throw new IncomeException("El partícipe " + idEntidad + " ya tiene afectación manual en esta carga: "
+                            + "la afectación manual manda y el destino no se aplicaría. "
+                            + "Anule la afectación manual o no registre el destino.");
+                    }
+                }
+            }
+        }
+
         Prestamo prestamo = null;
         TipoAporte tipoAporte = null;
         switch (tipo) {
@@ -161,9 +185,8 @@ public class DestinoSobranteServiceImpl implements DestinoSobranteService {
             if (tipoAporte == null) {
                 throw new IncomeException("No existe el tipo de aporte " + idTipo + ".");
             }
-            // P5 (saa.petro.destinoAntesDeCascada): el partícipe debe tener ese tipo (vigencia o aportes previos).
-            if (com.saa.ejb.crd.service.ReglaDestinoAntesDeCascada.activa()
-                    && !tipoAporteDelParticipeService.tiene(idEntidad, idTipo)) {
+            // P5b: el partícipe debe tener ese tipo (vigencia o aportes previos).
+            if (!tipoAporteDelParticipeService.tiene(idEntidad, idTipo)) {
                 throw new IncomeException("El partícipe " + idEntidad + " no tiene aporte de " + tipoAporte.getNombre()
                     + " (ni vigencia de ese tipo ni aportes previos): elija el tipo que el partícipe tiene.");
             }

@@ -73,8 +73,18 @@ P5 devolvería dinero que se debe.
 
 1. Para cada préstamo de la lista `prestamos` de la fila (ya filtrada por la línea ARCH, si la hay), se recalcula la
    mora al corte y se calcula su exigible.
-2. Los préstamos se ordenan por el vencimiento de su cuota exigible más antigua, que es el mismo criterio de
-   `buscarCuotaAPagar`. A igual fecha, por `PRSTCDGO`.
+2. **Orden (corregido el 2026-12-31 tras el reporte del BE):** primero el préstamo de `cuotaAPagar`, y después los
+   demás **en el orden de la lista `prestamos`**. Ese es el orden real de `buscarCuotaAPagar` (l. 5757): recorre la
+   lista y se queda con el primer préstamo que tenga una cuota con saldo; no ordena por vencimiento. El vencimiento
+   más antiguo con desempate por `PRSTCDGO`, que decía la primera versión, es el criterio de
+   `aplicarSobranteASiguienteCuota`, no el de este método.
+   **Por qué así:** el HS de PH/PP se valida contra el seguro de la cuota de `cuotaAPagar` (l. 5364-5367) y se suma
+   a lo recibido. Si ese préstamo va primero, el HS paga el préstamo que lleva el seguro, igual que hoy. Además, con
+   un solo préstamo el resultado sale idéntico al del P5 actual.
+   Los préstamos con exigible 0 no reciben nada.
+   `prestamos` puede traer préstamos de **varios productos con el mismo código Petro**
+   (`resolverProductosPorCodigo`): la fila de Petro los cubre a todos, así que entran en el reparto. Con línea ARCH,
+   la lista ya viene reducida a uno solo.
 3. Se reparte lo recibido: cada préstamo, en ese orden, recibe `min(restante, exigible_i)` por el motor.
 4. Lo que queda después de cubrir **todos** los préstamos es el sobrante, y va a `aplicarDestinoSobrante`.
 5. Si lo recibido no alcanza para todos, nada va al destino. El último préstamo que recibe dinero recibe solo lo que

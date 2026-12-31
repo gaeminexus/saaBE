@@ -3331,6 +3331,24 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 					+ (cuota.getPrestamo() != null ? cuota.getPrestamo().getCodigo() : null) + " no tiene seguro de incendio; requiere distribución manual (AVPC)");
 			}
 		}
+		// P5b (§2.4): afectación manual (AVPC) y destino del sobrante a la vez, en CUALQUIER fila de la carga (no solo las de HS o
+		// línea ARCH que recorre el bucle de arriba). La fase aplica solo las AVPC y el destino se perdería sin aviso, con cualquiera
+		// de los tres tipos. Un caso por fila (PXCA). tieneDestinoSobrante ya devuelve false en reproceso.
+		List<Long> filasConAvpc = afectacionValoresParticipeCargaDaoService.selectParticipesConAfectacionPorCarga(cargaArchivo.getCodigo());
+		if (filasConAvpc != null && !modoReproceso) {
+			for (Long idFila : filasConAvpc) {
+				ParticipeXCargaArchivo fila = participeXCargaArchivoDaoService.selectById(idFila, NombreEntidadesCredito.PARTICIPE_X_CARGA_ARCHIVO);
+				if (fila == null || !tieneDestinoSobrante(cargaArchivo, fila)) {
+					continue;
+				}
+				com.saa.model.crd.DestinoSobrante destinoActivo = destinoSobranteActivoDe(fila, cargaArchivo);
+				int tipoDestino = destinoActivo != null && destinoActivo.getTipoDestino() != null ? destinoActivo.getTipoDestino().intValue() : 0;
+				String producto = fila.getDetalleCargaArchivo() != null ? fila.getDetalleCargaArchivo().getCodigoPetroProducto() : null;
+				casos.add("Rol " + fila.getCodigoPetro() + " " + fila.getNombre() + " (" + producto + "): tiene afectación manual y destino del sobrante «"
+					+ ReglaDestinoAntesDeCascada.nombreDestino(tipoDestino) + "» a la vez; la afectación manual manda y el destino no se aplicaría. "
+					+ "Anule el destino o la afectación manual.");
+			}
+		}
 		if (casos.isEmpty()) {
 			System.out.println("✅ Ningún caso sin destino en la fase de pagos");
 			return;
@@ -5457,8 +5475,22 @@ public class CargaArchivoPetroServiceImpl implements CargaArchivoPetroService {
 
 	   if (cuotaAPagar != null) {
 	       System.out.println("✅ Cuota a pagar encontrada: #" + cuotaAPagar.getNumeroCuota());
-	       aplicarPagoNormalConMotor(cuotaAPagar.getPrestamo(), montoArchivo, cargaArchivo, participe,
-	           hsSinSeguroEnCuotaFila ? " " + MARCA_D023 : "");
+	       // P5b (§2.3): con destino 2/3 y varios préstamos en la fila, lo recibido se reparte sobre lo exigible de cada uno.
+	       // Con UN préstamo (o destino 1 / sin destino / reproceso) sigue el camino de siempre, sin tocarlo.
+	       int tipoDestinoFila = 0;
+	       if (prestamos.size() > 1 && !modoReproceso && !aplicandoDestinoSobrante && participe != null
+	           && cuotaAPagar.getPrestamo() != null && cuotaAPagar.getPrestamo().getCodigo() != null) {
+	           com.saa.model.crd.DestinoSobrante destinoFila = destinoSobranteActivoDe(participe, cargaArchivo);
+	           tipoDestinoFila = destinoFila != null && destinoFila.getTipoDestino() != null
+	               ? destinoFila.getTipoDestino().intValue() : 0;
+	       }
+	       if (ReglaDestinoAntesDeCascada.actuaAntesDeLaCascada(tipoDestinoFila)) {
+	           aplicarPagoRepartidoEntrePrestamos(prestamos, cuotaAPagar.getPrestamo(), montoArchivo, cargaArchivo, participe,
+	               hsSinSeguroEnCuotaFila ? " " + MARCA_D023 : "", tipoDestinoFila);
+	       } else {
+	           aplicarPagoNormalConMotor(cuotaAPagar.getPrestamo(), montoArchivo, cargaArchivo, participe,
+	               hsSinSeguroEnCuotaFila ? " " + MARCA_D023 : "");
+	       }
 	       if (hsSinSeguroEnCuotaFila) {
 	           montoHsSinSeguroEnCuota += montoHS;
 	           hsSinSeguroEnCuota.add("Rol " + participe.getCodigoPetro() + " (" + codigoProducto + "): HS $"
@@ -5847,11 +5879,11 @@ private void aplicarPagoNormalConMotor(Prestamo prestamo, double monto, CargaArc
 	if (sufijoObservacion != null && !sufijoObservacion.isEmpty()) {
 		ctx.setObservacion(ctx.getObservacion() + sufijoObservacion);
 	}
-	// P5 (saa.petro.destinoAntesDeCascada, apagada): con un destino activo de devolución (3) o aporte (2), al motor va solo
-	// lo exigible al corte; lo que sobre pasa por el destino. Apagada, o con destino 1 / sin destino: todo al motor, como antes.
+	// P5b: con un destino activo de devolución (3) o aporte (2), al motor va solo lo exigible al corte; lo que sobre pasa
+	// por el destino. Con destino 1 / sin destino / reproceso: todo al motor, como antes.
 	double alDestino = 0.0;
 	int tipoDestinoAntes = 0;
-	if (ReglaDestinoAntesDeCascada.activa() && !modoReproceso && !aplicandoDestinoSobrante && participe != null) {
+	if (!modoReproceso && !aplicandoDestinoSobrante && participe != null) {
 		com.saa.model.crd.DestinoSobrante destinoActivo = destinoSobranteActivoDe(participe, cargaArchivo);
 		tipoDestinoAntes = destinoActivo != null && destinoActivo.getTipoDestino() != null
 			? destinoActivo.getTipoDestino().intValue() : 0;
@@ -5877,6 +5909,56 @@ private void aplicarPagoNormalConMotor(Prestamo prestamo, double monto, CargaArc
 			"exceso sobre lo exigible al corte (préstamo " + prestamo.getCodigo() + ")");
 		novedadSiDestinoSinEfecto(participe, tipoDestinoAntes, alDestino, conDestino, prestamo.getCodigo(),
 			"exceso sobre lo exigible, préstamo " + prestamo.getCodigo());
+	}
+}
+
+/**
+ * P5b (§2.3): varios préstamos en la fila con destino 2 o 3. Orden del reparto: primero el préstamo de {@code cuotaAPagar} (el
+ * que se usó para validar el HS) y después los demás de {@code prestamos} en el orden de la lista (el de buscarCuotaAPagar). Cada
+ * uno recibe por el motor {@code min(restante, exigible)}; sin cascada hacia cuotas futuras. Lo que queda tras cubrirlos a todos
+ * es el sobrante y va al destino. Los de exigible 0 no reciben nada (ni llamada al motor con 0,01 o menos).
+ */
+private void aplicarPagoRepartidoEntrePrestamos(List<Prestamo> prestamos, Prestamo primero, double monto, CargaArchivo cargaArchivo,
+		ParticipeXCargaArchivo participe, String sufijoObservacion, int tipoDestino) throws Throwable {
+	List<Prestamo> enOrden = new ArrayList<>();
+	enOrden.add(primero);
+	for (Prestamo p : prestamos) {
+		if (p != null && p.getCodigo() != null && !primero.getCodigo().equals(p.getCodigo())) {
+			enOrden.add(p);
+		}
+	}
+	double[] exigibles = new double[enOrden.size()];
+	for (int i = 0; i < enOrden.size(); i++) {
+		// B1: la mora al corte antes de calcular lo exigible (una vez por préstamo y carga: prestamosConMoraRecalculadaCargaActual).
+		recalcularMoraAlCorteDeLaCarga(enOrden.get(i).getCodigo(), cargaArchivo);
+		exigibles[i] = exigibleAlCorte(enOrden.get(i), cargaArchivo);
+	}
+	double[] partes = ReglaDestinoAntesDeCascada.repartirSobreExigibles(monto, exigibles);
+	for (int i = 0; i < enOrden.size(); i++) {
+		if (partes[i] <= 0.01) {
+			continue;
+		}
+		Prestamo p = enOrden.get(i);
+		ContextoPago ctx = crearContextoPagoCarga(cargaArchivo, "PAGO_NORMAL");
+		if (sufijoObservacion != null && !sufijoObservacion.isEmpty()) {
+			ctx.setObservacion(ctx.getObservacion() + sufijoObservacion);
+		}
+		System.out.println("    P5b: préstamo " + p.getCodigo() + " - exigible al corte $" + exigibles[i] + ": recibe $" + partes[i]
+			+ " de $" + monto + " (reparto entre " + enOrden.size() + " préstamos)");
+		ResultadoAplicacionPago resultado = motorPagoPrestamoService.aplicarPago(p.getCodigo(), partes[i], ctx);
+		System.out.println("    ✅ Pago aplicado vía motor - Recibido: $" + resultado.getValorRecibido() +
+		                   " - Aplicado: $" + resultado.getValorAplicado() +
+		                   " - Cuotas afectadas: " + resultado.getCuotasAfectadas().size());
+		manejarExcedenteNoAplicado(resultado, p, cargaArchivo, participe);
+	}
+	double sobrante = partes[enOrden.size()];
+	if (sobrante > 0.0) {
+		System.out.println("    P5b: sobrante $" + sobrante + " tras cubrir lo exigible de " + enOrden.size()
+			+ " préstamos: va al destino del sobrante (tipo " + tipoDestino + ")");
+		double conDestino = aplicarDestinoSobrante(participe, cargaArchivo, sobrante,
+			"exceso sobre lo exigible al corte (préstamos " + enOrden.size() + ", primero " + primero.getCodigo() + ")");
+		novedadSiDestinoSinEfecto(participe, tipoDestino, sobrante, conDestino, primero.getCodigo(),
+			"exceso sobre lo exigible, " + enOrden.size() + " préstamos");
 	}
 }
 
@@ -5911,11 +5993,11 @@ private double exigibleAlCorte(Prestamo prestamo, CargaArchivo cargaArchivo) thr
 
 /**
  * P5: si el destino elegido (devolución o aporte) no aplicó todo lo que le tocaba, novedad bloqueante «destino elegido sin
- * efecto» con lo que faltó. Nunca en silencio. No hace nada con la propiedad apagada.
+ * efecto» con lo que faltó. Nunca en silencio.
  */
 private void novedadSiDestinoSinEfecto(ParticipeXCargaArchivo participe, int tipoDestino, double debia, double aplicado,
 		Long codigoPrestamo, String contexto) {
-	if (!ReglaDestinoAntesDeCascada.activa() || debia - aplicado <= 0.01) {
+	if (debia - aplicado <= 0.01) {
 		return;
 	}
 	String descripcion = ReglaDestinoAntesDeCascada.mensajeSinEfecto(tipoDestino, debia, aplicado, contexto);
@@ -6174,36 +6256,19 @@ private double aplicarSobranteAAporte(com.saa.model.crd.DestinoSobrante destino,
 	if (destino.getTipoAporte() == null || destino.getTipoAporte().getCodigo() == null) {
 		throw new IncomeException("El destino del sobrante " + destino.getCodigo() + " es «aporte» pero no tiene tipo de aporte.");
 	}
-	if (ReglaDestinoAntesDeCascada.activa()) {
-		// P5: una sola fila APRT EXCEDENTE_PETRO, sin devengo, con la marca del producto de entrada (AH si no se sabe): el
-		// asiento de aplicación acredita la línea del tipo y debita la puente de origen (3 si entró por AH, 4 si por préstamo).
-		double montoUnico = Math.round(monto * 100.0) / 100.0;
-		Aporte unico = crearNuevoAporte(entidad, destino.getTipoAporte().getCodigo(),
-			nombreTipoAporteDevengo(destino.getTipoAporte().getCodigo()), montoUnico, null, cargaArchivo,
-			com.saa.rubros.CrdTipoMovimientoAporte.EXCEDENTE_PETRO);
-		unico.setGlosa(truncarTexto(com.saa.rubros.EntradaExcedentePetro.marca(
-			productoEntrada != null ? productoEntrada : com.saa.rubros.EntradaExcedentePetro.PRODUCTO_APORTES) + " "
-			+ unico.getGlosa() + " - DSSB " + destino.getCodigo(), 2000));
-		aporteDaoService.save(unico, unico.getCodigo());
-		crearRegistroPagoAporte(unico, montoUnico, cargaArchivo, participe);
-		return montoUnico;
-	}
-	final double[] colocado = { 0.0 };
-	// Mismo criterio que aplicarAfectacionAAporte: si el dinero entró por una fila de préstamo, el aporte conserva el
-	// tipo EXCEDENTE_PETRO con la marca del producto para que el asiento de aplicación debite la puente de préstamos.
-	int tipoMovimiento = entroPorAportes ? com.saa.rubros.CrdTipoMovimientoAporte.APORTE_MENSUAL
-			: com.saa.rubros.CrdTipoMovimientoAporte.EXCEDENTE_PETRO;
-	final Long idDestino = destino.getCodigo();
-	distribuirAportePorDevengo(entidad, monto, cargaArchivo, participe, null, null,
-		java.util.Collections.singletonList(destino.getTipoAporte().getCodigo()), tipoMovimiento, aporte -> {
-			colocado[0] += nullSafe(aporte.getValor());
-			if (productoEntrada != null) {
-				aporte.setGlosa(truncarTexto(com.saa.rubros.EntradaExcedentePetro.marca(productoEntrada) + " "
-						+ aporte.getGlosa() + " - DSSB " + idDestino, 2000));
-				aporteDaoService.save(aporte, aporte.getCodigo());
-			}
-		});
-	return colocado[0];
+	// P5b: una sola fila APRT EXCEDENTE_PETRO, sin devengo, con la marca del producto de entrada (AH si no se sabe): el
+	// asiento de aplicación acredita la línea del tipo y debita la puente de origen (3 si entró por AH, 4 si por préstamo).
+	// (entroPorAportes ya no cambia el movimiento: el reparto por devengo del destino «aporte» se retiró.)
+	double montoUnico = Math.round(monto * 100.0) / 100.0;
+	Aporte unico = crearNuevoAporte(entidad, destino.getTipoAporte().getCodigo(),
+		nombreTipoAporteDevengo(destino.getTipoAporte().getCodigo()), montoUnico, null, cargaArchivo,
+		com.saa.rubros.CrdTipoMovimientoAporte.EXCEDENTE_PETRO);
+	unico.setGlosa(truncarTexto(com.saa.rubros.EntradaExcedentePetro.marca(
+		productoEntrada != null ? productoEntrada : com.saa.rubros.EntradaExcedentePetro.PRODUCTO_APORTES) + " "
+		+ unico.getGlosa() + " - DSSB " + destino.getCodigo(), 2000));
+	aporteDaoService.save(unico, unico.getCodigo());
+	crearRegistroPagoAporte(unico, montoUnico, cargaArchivo, participe);
+	return montoUnico;
 }
 
 /** B8, destino 1: aplica el sobrante por el motor al préstamo elegido o a la cuota pendiente más antigua; devuelve lo aplicado. */
@@ -7986,11 +8051,11 @@ private int distribuirAportePorDevengo(Entidad entidad, double montoRecibido,
 	int aportesCreados = 0;
 	mes = inicio;
 	guard = 0;
-	// P5 (saa.petro.destinoAntesDeCascada, apagada): con destino activo de devolución (3) o aporte (2) el devengo AUTOMÁTICO
+	// P5b: con destino activo de devolución (3) o aporte (2) el devengo AUTOMÁTICO
 	// del archivo no anticipa meses posteriores al de la carga: el exceso va al destino. La afectación manual y el propio
 	// destino (tiposAporte distinto de ORDEN_TIPOS_APORTE) no cambian.
 	int tipoDestinoSinAnticipo = 0;
-	if (ReglaDestinoAntesDeCascada.activa() && !modoReproceso && !aplicandoDestinoSobrante
+	if (!modoReproceso && !aplicandoDestinoSobrante
 			&& tiposAporte == ORDEN_TIPOS_APORTE && participe != null) {
 		com.saa.model.crd.DestinoSobrante destinoActivo = destinoSobranteActivoDe(participe, cargaArchivo);
 		int tipoActivo = destinoActivo != null && destinoActivo.getTipoDestino() != null
