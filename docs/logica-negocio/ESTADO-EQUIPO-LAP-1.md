@@ -808,7 +808,9 @@ hizo que ninguno de los tres llegara a la base.
   igual (`a9d25ef`). La rama local quedó sin borrar.
 - 35 worktrees de `cuadre/*` en `C:\work\saaBE\wt\` y 10 en `saaFE\wt\`, todos limpios. Sin fusionar:
   `c27b-resumen-intereses` (WIP del 11-11) y `c19-balances-oficiales`. No son de este equipo.
-- **Esta máquina sigue sin Maven** (§1.1). `ng` sí.
+- ~~**Esta máquina sigue sin Maven** (§1.1).~~ **Corregido 2026-12-31:** Maven 3.9.8 se instaló ese mismo
+  2026-12-18 en `C:\Program Files\maven` (fila de `CLAUDE.md`, laptop GN-LIDE01); `mvn -v` lo confirma. El §1.1
+  es histórico. `ng` sí.
 
 **Lección:** el estado de este documento tenía tres meses y el checkout también. Leer el código del
 árbol de trabajo habría dado un inventario falso; se midió todo contra `origin/main` con
@@ -1046,3 +1048,49 @@ el otro equipo termine.
   backend (`seguridad/PROPUESTA-PERMISOS-BACKEND.md`). Los dos sin cambiar código.
 - Riesgo a resolver antes de encender el interruptor: es GLOBAL. Todo usuario que no esté en la matriz (crédito,
   sistemas, gerencia) queda sin acceso el día que pase a 1.
+
+### 14.12 2026-12-29: perfiles de Crédito (P1-P4) y matriz de permisos para devolver
+
+- Insumo: 4 formularios FOR-CRE-SEG-01 de Crédito, del 17-sep-2026: P1 Asistente Operativo, P2 Asistente Senior,
+  P3 Jefatura y P4 Solo consulta. Tienen 45 opciones de Créditos. Traen nombres y cédulas, así que NO se copian al
+  repo.
+- Los formularios están hechos sobre el menú de septiembre:
+  - Traen 2 pantallas ya retiradas: Pago Cuota y Asignación de Seguros, que hoy es Seguros.
+  - Traen 4 pantallas que hoy solo ve el usuario 1.
+  - Les faltan 20 pantallas vigentes: Solicitudes (6), Desembolsos (5), Niveles de Aprobación, Documentos/Aprobación
+    desembolsos, Pruebas Security Data, CxC herederos, Préstamos Cancelados, Valores de Seguro, Plazo Vencido y App
+    Móvil.
+- Solicitudes Ingreso/Aprobación y Por desembolsar usan el nodo 1438 (Préstamos Ingreso). P1 tiene R en ese nodo, así
+  que abriría la aprobación de solicitudes y los desembolsos. Esas pantallas necesitan nodo propio antes de activar.
+- Contradicciones entre las descripciones y los niveles:
+  - P1 dice "no aplica pagos", pero tiene R en Cobros Personales y M en Proceso de Crédito.
+  - P3 "autoriza reversos", pero el Reversar está en Consulta de Cobros, donde tiene C.
+  - Condonación: la pantalla registra en firme, sin paso de aprobación.
+  - Seguimiento de Cobros es solo lectura, pero tiene R/M.
+- Entregable al cliente, FUERA del repo:
+  `C:\Docs\Clientes\Asoprep\Permisos\Matriz-Permisos-SAA-por-perfil-2026-12-29.xlsx`.
+  - Contenido:
+    - las 194 pantallas del menú vigente, extraídas del código de saaFE con el AST de TypeScript;
+    - las columnas F1-F4 (matriz financiera, 189 filas), P1-P4 (44 filas), Gerencia y Sistemas;
+    - observaciones por pantalla, hoja de Usuarios y 16 preguntas.
+  - Las celdas en amarillo las llena el cliente.
+  - Los generadores están en el scratchpad (`extraer.js`, `unir.js`, `unir2.js`, `filas.js`, `crear-xlsx.ps1`).
+- Siguiente paso cuando vuelva el Excel lleno y `lap1-21` corrido: nodos nuevos (ids desde MAX), SQL de asignación
+  por perfil y prompts FE/BE.
+
+### 14.13 2026-12-31: P5b — «Devolución al partícipe» sin propiedad (urgente, antes de la carga de diciembre)
+
+- Pedido del 29/31-dic. Diseño en `petro/P5B-DESTINO-SOBRANTE-SIEMPRE.md`. Prompt BACKEND (ítems 1-5, luego 6a) dado
+  al usuario para lap-saa-1-be.
+- Verificado en el código: P5 está entero detrás de `saa.petro.destinoAntesDeCascada`, escrita en `false` en
+  producción, en los 5 lugares que dice el pedido. Fuera de esos cinco, las guardas (`!modoReproceso`, tipo 2/3) ya
+  garantizan que «siguiente cuota», sin destino y reproceso queden iguales.
+- **Hallazgos que el pedido no traía:**
+  - `DSSBPGTR` ya guarda la orden de pago. El 6b es solo de pantalla.
+  - La estimación (6a) no puede reutilizar `recalcularMoraAlCorteDeLaCarga`, que **escribe**: mora y reverso de
+    provisión.
+  - Varios préstamos: hoy todo el dinero va al préstamo de `buscarCuotaAPagar`. El reparto por exigible es una regla
+    nueva, solo con destino 2/3.
+  - Se rechaza AVPC + destino de **cualquier** tipo; está a confirmar por el usuario.
+- EAR A = prod-1229b (`34c3dc57` + `b038ff42`) + P5b por cherry-pick; los archivos de Petro difieren de `main` en una
+  sola línea. Después, EAR B = `main` con D-325, antes del 10-ene.
